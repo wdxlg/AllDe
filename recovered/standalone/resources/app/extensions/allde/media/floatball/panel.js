@@ -3699,6 +3699,7 @@
   }
   (function installFbTooltips() {
     let tipEl = null, curTarget = null, pendingTarget = null, showTimer = 0, watchTimer = 0, lastMoveAt = 0;
+    const observedRoots = new WeakSet();
     const hideTip = () => {
       clearTimeout(showTimer);
       showTimer = 0;
@@ -3713,7 +3714,7 @@
     const isFbOccluded = (node) => {
       try { if (document.querySelector("select:open")) return true; } catch {}
       try {
-        for (const pop of document.querySelectorAll(".ctxm, .oc-mp, .cx, :popover-open:not(.fb-tip)")) {
+        for (const pop of document.querySelectorAll(".ctxm, .oc-mp, .oc-themed-select-menu, .cx, :popover-open:not(.fb-tip)")) {
           if (pop.offsetWidth > 2 && pop.offsetHeight > 2) {
             const cs = getComputedStyle(pop);
             if (cs.display !== "none" && cs.visibility !== "hidden" && Number(cs.opacity) > 0.05) {
@@ -3728,8 +3729,22 @@
       lastMoveAt = 0;
       hideTip();
     };
+    const isSvgTitle = (n) => !!n && n.nodeType === 1 && String(n.tagName || "").toLowerCase() === "title" && (n.namespaceURI === "http://www.w3.org/2000/svg" || (typeof n.closest === "function" && !!n.closest("svg")));
+    const stripSvgTitle = (tNode) => {
+      if (!isSvgTitle(tNode)) return "";
+      const txt = String(tNode.textContent || "").trim();
+      const parent = tNode.parentElement;
+      try { tNode.remove(); } catch {}
+      if (parent && txt) {
+        parent.setAttribute("data-fb-tip", txt);
+        if (!parent.getAttribute("aria-label")) parent.setAttribute("aria-label", txt);
+      }
+      return txt;
+    };
     const stripTitle = (t) => {
       if (!t || typeof t.getAttribute !== "function") return "";
+      const tg = String(t.tagName || "").toLowerCase();
+      if (tg === "title") return isSvgTitle(t) ? stripSvgTitle(t) : "";
       const raw = t.getAttribute("title");
       if (raw !== null) {
         const trimmed = raw.trim();
@@ -3741,36 +3756,49 @@
           t.removeAttribute("data-fb-tip");
         }
       }
-      return (t.getAttribute("data-fb-tip") || "").trim();
+      return (t.getAttribute("data-fb-tip") || t.getAttribute("data-ad-tip") || "").trim();
     };
-    const sanitizeFbSubtree = (root) => {
-      if (!root || root.nodeType !== 1) return;
-      if (root.hasAttribute("title")) stripTitle(root);
-      if (root.querySelectorAll) {
-        for (const n of root.querySelectorAll("[title]")) stripTitle(n);
-      }
-    };
-    sanitizeFbSubtree(document.documentElement);
-    if (typeof MutationObserver === "function" && document.documentElement) {
-      const fbMut = new MutationObserver((records) => {
-        for (const m of records) {
-          if (m.type === "attributes" && m.target && m.target.nodeType === 1 && m.target.hasAttribute("title")) {
-            const nx = stripTitle(m.target);
-            if (m.target === curTarget && tipEl && tipEl.classList.contains("is-open")) {
-              if (nx) tipEl.textContent = nx;
-              else hideTip();
-            }
-          } else if (m.type === "childList") {
-            for (const added of m.addedNodes) {
-              if (added && added.nodeType === 1) sanitizeFbSubtree(added);
+    const observeFbRoot = (root) => {
+      if (!root || observedRoots.has(root)) return;
+      observedRoots.add(root);
+      sanitizeFbSubtree(root);
+      if (typeof MutationObserver === "function") {
+        const fbMut = new MutationObserver((records) => {
+          for (const m of records) {
+            if (m.type === "attributes" && m.target && m.target.nodeType === 1 && m.target.hasAttribute("title")) {
+              const nx = stripTitle(m.target);
+              if (m.target === curTarget && tipEl && tipEl.classList.contains("is-open")) {
+                if (nx) tipEl.textContent = nx;
+                else hideTip();
+              }
+            } else if (m.type === "childList") {
+              for (const added of m.addedNodes) {
+                if (added && added.nodeType === 1) sanitizeFbSubtree(added);
+              }
             }
           }
+        });
+        try { fbMut.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ["title"] }); } catch {}
+      }
+    };
+    const sanitizeFbSubtree = (root) => {
+      if (!root || (root.nodeType !== 1 && root.nodeType !== 11)) return;
+      try {
+        if (root.nodeType === 1) {
+          if (isSvgTitle(root)) { stripSvgTitle(root); return; }
+          if (root.hasAttribute("title")) stripTitle(root);
+          if (root.shadowRoot) observeFbRoot(root.shadowRoot);
         }
-      });
-      fbMut.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["title"] });
-    }
+        if (root.querySelectorAll) {
+          for (const n of root.querySelectorAll("[title]")) stripTitle(n);
+          for (const tn of root.querySelectorAll("title")) { if (isSvgTitle(tn)) stripSvgTitle(tn); }
+          for (const n of root.querySelectorAll("*")) { if (n.shadowRoot) observeFbRoot(n.shadowRoot); }
+        }
+      } catch {}
+    };
+    observeFbRoot(document.documentElement);
     const showFor = (node) => {
-      const txt = (node.getAttribute("data-fb-tip") || "").trim();
+      const txt = (node.getAttribute("data-fb-tip") || node.getAttribute("data-ad-tip") || "").trim();
       if (!txt || document.visibilityState === "hidden" || isFbOccluded(node)) { hideTip(); return; }
       const r = node.getBoundingClientRect();
       if (r.width <= 0 && r.height <= 0) { hideTip(); return; }
@@ -3818,7 +3846,20 @@
     }, true);
     document.addEventListener("pointerover", (ev) => {
       if (ev.buttons !== 0) { hideTip(); return; }
-      const t = ev.target && ev.target.closest ? ev.target.closest("[title],[data-fb-tip]") : null;
+      let t = null;
+      const path = typeof ev.composedPath === "function" ? ev.composedPath() : null;
+      if (path) {
+        for (const n of path) {
+          if (!n || n === document || n === window || n === document.documentElement || n === document.body) break;
+          if (n.nodeType === 11 && n.host) { observeFbRoot(n); continue; }
+          if (n.nodeType === 1 && typeof n.hasAttribute === "function" && (n.hasAttribute("title") || n.hasAttribute("data-fb-tip") || n.hasAttribute("data-ad-tip"))) {
+            t = n;
+            break;
+          }
+        }
+      } else {
+        t = ev.target && ev.target.closest ? ev.target.closest("[title],[data-fb-tip],[data-ad-tip]") : null;
+      }
       if (!t) { if (curTarget || pendingTarget) hideTip(); return; }
       const txt = stripTitle(t);
       if (!txt) { if (curTarget) hideTip(); return; }

@@ -2,6 +2,7 @@
   'use strict';
   // 团队协作：画布页（连线/排布）+ 成员页（成员增删改、岗位、子代理）+ 聊天页（统一复用原生 ChatWidget；群聊默认全员可见，点击上方头像固定 @ 指定成员回复）。
   const vscode=acquireVsCodeApi(),$=id=>document.getElementById(id),pending=new Map(),SVG='http://www.w3.org/2000/svg';
+  const setSvgTip=(el,text)=>{const t=String(text||'').trim();if(!el||!t)return el;el.setAttribute('data-ad-tip',t);if(!el.getAttribute?.('aria-label'))el.setAttribute('aria-label',t);return el;};
   window.__ocVs=vscode; // canvas-console 共用同一个 webview API 句柄（acquireVsCodeApi 只能调用一次）
   const panelKey=typeof window.__ALLDE_BOOT__?.panelKey==='string'&&window.__ALLDE_BOOT__.panelKey?window.__ALLDE_BOOT__.panelKey:'allde.collaboration';
   /* collab-restyle-20261125: 原生 Chat / 侧栏风格样式表（与 automation.css 同目录），追加在 automation.css 之后；加载完成前先不显示，避免旧样式闪一下 */
@@ -237,7 +238,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
       const pick=event=>{event.stopPropagation();selectedEdge=sel?null:key;selection.clear();drawCanvas();updateHint();};
       const hit=svg('path',{d,class:'tc-edge-hit'});hit.addEventListener('click',pick);hit.addEventListener('contextmenu',event=>{event.preventDefault();event.stopPropagation();edgeMenu(edge,event);});
       const mid=svg('circle',{r:4.5,class:'tc-edge-dot tc-edge-dot-'+edge.type+(sel?' selected':'')});mid.addEventListener('pointerdown',event=>event.stopPropagation());mid.addEventListener('click',pick);mid.addEventListener('contextmenu',event=>{event.preventDefault();event.stopPropagation();edgeMenu(edge,event);});
-      const title=svg('title');title.textContent=edge.type==='manage'?`${memberName(edge.from)} 管理 ${memberName(edge.to)}`:`${memberName(edge.from)} ⇄ ${memberName(edge.to)}`;hit.append(title);
+      setSvgTip(hit,edge.type==='manage'?`${memberName(edge.from)} 管理 ${memberName(edge.to)}`:`${memberName(edge.from)} ⇄ ${memberName(edge.to)}`);
       edges.append(path,hit,mid);placeDot(mid,path,edgeMidpoint(a,b,edge.type));
       // collab-style: 新连线「画出来」；两端有人在发言/执行时连线上有流动的光点
       {const ek=key+':'+edge.type;fxNext.add(ek);if(edgeAnim&&!fxEdges.has(ek)){path.style.animation='cs-edge-in .15s ease-out both';setTimeout(()=>{path.style.animation='';},200);}
@@ -366,7 +367,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
   function portLinked(id,side){const es=nodeEdges();return side==='out'?es.some(e=>e.type==='manage'&&e.from===id):side==='in'?es.some(e=>e.type==='manage'&&e.to===id):es.some(e=>e.type==='peer'&&(e.from===id||e.to===id));}
   function drawPorts(g,m,p){for(const side of ['in','out','left','right']){const at=portXY({x:0,y:0,h:p.h,c:p.c},side);
       const pg=svg('g',{class:'tc-port tc-port-'+side+(wire&&wire.id===m.id&&wire.side===side?' active':'')+(portLinked(m.id,side)?' linked':''),transform:`translate(${at.x},${at.y})`,'data-side':side});
-      pg.append(svg('circle',{r:10,class:'tc-port-hit'}),svg('circle',{r:PORT_R,class:'tc-port-dot'}));const t=svg('title');t.textContent=PORT_TIPS[side];pg.append(t);
+      pg.append(svg('circle',{r:10,class:'tc-port-hit'}),svg('circle',{r:PORT_R,class:'tc-port-dot'}));setSvgTip(pg,PORT_TIPS[side]);
       pg.addEventListener('pointerdown',event=>{if(event.button!==0||spaceDown)return;event.preventDefault();event.stopPropagation();wireStart(m.id,side,event);});
       pg.addEventListener('click',event=>event.stopPropagation());pg.addEventListener('dblclick',event=>event.stopPropagation());
       g.append(pg);}}
@@ -846,13 +847,13 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
       rg.append(svg('rect',{x:6,y:1,width:NODE_W-12,height:PROW-2,rx:6,class:'tc-prow-box'}),svg('circle',{cx:0,cy:PROW/2,r:PORT_R,class:'tc-prow-dot'}));
       const l=svg('text',{x:14,y:PROW/2+4,class:'tc-prow-label'});l.textContent=ports[port]?.label||port;const list=ports[port]?.kind==='list',mode=list&&fs.some(f=>f.mode==='override')?'覆盖':list?'合并':'覆盖';
       const v=svg('text',{x:NODE_W-12,y:PROW/2+4,class:'tc-prow-value','text-anchor':'end'});v.textContent=fit('← '+fs.map(feedLabel).join('、')+(fs.length?' · '+mode:''),NODE_W-70,11);
-      const t=svg('title');t.textContent=`${ports[port]?.label||port}：${ports[port]?.hint||''}\n由 ${fs.map(feedLabel).join('、')} 提供（${mode}）\n点一下选中这根线，Delete 断开；右键可切换覆盖 / 合并`;rg.append(l,v,t);
+      setSvgTip(rg,`${ports[port]?.label||port}：${ports[port]?.hint||''}\n由 ${fs.map(feedLabel).join('、')} 提供（${mode}）\n点一下选中这根线，Delete 断开；右键可切换覆盖 / 合并`);rg.append(l,v);
       rg.addEventListener('pointerdown',event=>{if(event.button!==0||spaceDown)return;event.stopPropagation();});
       rg.addEventListener('click',event=>{event.stopPropagation();selectFeed(selectedFeed===fs[0]?.id?null:fs[0]?.id);});
       rg.addEventListener('contextmenu',event=>{event.preventDefault();event.stopPropagation();feedMenu(fs[0],event,fs);});
       g.append(rg);});}
   function drawOutPorts(g,m){if(m.temporary)return;for(const o of OUT_PORTS){const linked=feedsOf().some(f=>baseOf(f.from)===m.memberId&&f.out===o.out),pg=svg('g',{class:'tc-port tc-oport'+(linked?' linked':'')+(fwire&&fwire.from===m.id&&fwire.out===o.out?' active':''),transform:`translate(${NODE_W},${o.y})`,'data-out':o.out});
-      pg.append(svg('circle',{r:9,class:'tc-port-hit'}),svg('rect',{x:-4,y:-4,width:8,height:8,transform:'rotate(45)',class:'tc-port-dot tc-oport-dot'}));const t=svg('title');t.textContent=`${o.label}：拖到另一位成员上，接进它的「知识」口（${o.out==='artifact'?'对方会一直拿到这位成员最新交付的任务结果':'对方会一直拿到这位成员最新的一条发言'}）`;pg.append(t);
+      pg.append(svg('circle',{r:9,class:'tc-port-hit'}),svg('rect',{x:-4,y:-4,width:8,height:8,transform:'rotate(45)',class:'tc-port-dot tc-oport-dot'}));setSvgTip(pg,`${o.label}：拖到另一位成员上，接进它的「知识」口（${o.out==='artifact'?'对方会一直拿到这位成员最新交付的任务结果':'对方会一直拿到这位成员最新的一条发言'}）`);
       pg.addEventListener('pointerdown',event=>{if(event.button!==0||spaceDown)return;event.preventDefault();event.stopPropagation();fwireStart({from:m.id,out:o.out,port:'knowledge',a:{x:NODE_W,y:o.y},owner:m.id},event);});
       pg.addEventListener('click',event=>event.stopPropagation());pg.addEventListener('dblclick',event=>event.stopPropagation());g.append(pg);}}
   function pLayer(id,before){let g=$(id);if(!g){g=svg('g',{id,class:id});$('tc-world').insertBefore(g,before?$(before):null);}return g;}
@@ -950,9 +951,9 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     for(const w of pWidgets(id,p)){const wg=svg('g',{class:'tc-pw tc-pw-'+w.kind+(w.kind!=='log'?' editable':'')+(w.empty?' empty':''),transform:`translate(10,${y})`,'data-pw':w.key});
       if(w.kind==='combo'||w.kind==='multi'||w.kind==='text'||w.kind==='num'){wg.append(svg('rect',{width:W,height:w.h,rx:w.h/2,class:'tc-widget-box'}));const l=svg('text',{x:w.kind==='num'?22:10,y:w.h/2+4,class:'tc-widget-label'});l.textContent=w.label;wg.append(l);const lw=(w.kind==='num'?22:10)+w.label.length*11+8;
         if(w.kind==='num'){pField(wg,id,w,lw,1,W-22-lw,w.h-2,{align:'right',commit:pCommit(id,w)});
-          for(const [dir,hx,d] of [[-1,0,`M13,${w.h/2-4} l-4,4 l4,4`],[1,W-20,`M${W-13},${w.h/2-4} l4,4 l-4,4`]]){const b=svg('g',{class:'tc-pw-step','data-dir':dir});b.append(svg('rect',{x:hx,y:0,width:20,height:w.h,rx:w.h/2,class:'tc-pw-step-hit'}),svg('path',{d,class:'tc-widget-chev'}));const t=svg('title');t.textContent=dir<0?'减小':'增大';b.append(t);b.addEventListener('pointerdown',ev=>{if(ev.button!==0)return;ev.stopPropagation();});b.addEventListener('click',ev=>{ev.stopPropagation();stepPWidget(id,w,dir);});b.addEventListener('dblclick',ev=>ev.stopPropagation());wg.append(b);}}
+          for(const [dir,hx,d] of [[-1,0,`M13,${w.h/2-4} l-4,4 l4,4`],[1,W-20,`M${W-13},${w.h/2-4} l4,4 l-4,4`]]){const b=svg('g',{class:'tc-pw-step','data-dir':dir});b.append(svg('rect',{x:hx,y:0,width:20,height:w.h,rx:w.h/2,class:'tc-pw-step-hit'}),svg('path',{d,class:'tc-widget-chev'}));setSvgTip(b,dir<0?'减小':'增大');b.addEventListener('pointerdown',ev=>{if(ev.button!==0)return;ev.stopPropagation();});b.addEventListener('click',ev=>{ev.stopPropagation();stepPWidget(id,w,dir);});b.addEventListener('dblclick',ev=>ev.stopPropagation());wg.append(b);}}
         else if(w.kind==='text')pField(wg,id,w,lw,1,W-lw-8,w.h-2,{align:'right',commit:pCommit(id,w)});
-        else{const v=svg('text',{x:W-24,y:w.h/2+4,class:'tc-widget-value'+(w.empty?' muted':''),'text-anchor':'end'});v.textContent=fit(w.value||'',W-24-lw,11);wg.append(v);wg.append(svg('path',{d:`M${W-16},${w.h/2-2} l3.5,3.5 l3.5,-3.5`,class:'tc-widget-chev'}));const t=svg('title');t.textContent=`点一下选${w.label}`;wg.append(t);
+        else{const v=svg('text',{x:W-24,y:w.h/2+4,class:'tc-widget-value'+(w.empty?' muted':''),'text-anchor':'end'});v.textContent=fit(w.value||'',W-24-lw,11);wg.append(v);wg.append(svg('path',{d:`M${W-16},${w.h/2-2} l3.5,3.5 l3.5,-3.5`,class:'tc-widget-chev'}));setSvgTip(wg,`点一下选${w.label}`);
           wg.addEventListener('pointerdown',ev=>{if(ev.button!==0||spaceDown)return;ev.stopPropagation();});wg.addEventListener('click',ev=>{ev.stopPropagation();openPWidgetPop(id,w);});wg.addEventListener('dblclick',ev=>ev.stopPropagation());}}
       else if(w.kind==='area'){const l=svg('text',{x:2,y:10,class:'tc-widget-label'});l.textContent=w.label;wg.append(l);pField(wg,id,w,0,14,W,w.h-14,{multi:true,commit:pCommit(id,w)});}
       else if(w.kind==='log'){const l=svg('text',{x:2,y:10,class:'tc-widget-label'});l.textContent=`最新记录 · 共 ${w.total} 条（点此查看 / 添加）`;wg.append(l);wg.style.cursor='pointer';const logHit=svg('rect',{x:0,y:0,width:W,height:w.h,rx:6,fill:'transparent'});wg.append(logHit);if(!w.entries.length){const t=svg('text',{x:2,y:26,class:'tc-pw-line muted'});t.textContent='成员写「#看板 …」或点此手动记录';wg.append(t);}
@@ -974,7 +975,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
   async function saveVia(f,via,label){const before=f.via||[];try{await act('portFeedVia',{id:f.id,via});record(label,()=>api('portFeedVia',{id:f.id,via:before}),()=>api('portFeedVia',{id:f.id,via}));}catch{}viaLocal={};lastCanvasSig='';drawCanvas();}
   let viaLocal={},viaDrag=null;
   const viaOf=f=>viaLocal[f.id]||f.via||[];
-  function drawVia(layer,f,ends){const pts=viaOf(f),color=PORT_COLORS[f.port]||'#888';pts.forEach((q,i)=>{const c=svg('circle',{cx:q.x,cy:q.y,r:6,class:'tc-reroute','data-fid':f.id,'data-i':i});c.style.setProperty('--port-color',color);const t=svg('title');t.textContent='中继点：拖动移动 · 双击或右键删除';c.append(t);
+  function drawVia(layer,f,ends){const pts=viaOf(f),color=PORT_COLORS[f.port]||'#888';pts.forEach((q,i)=>{const c=svg('circle',{cx:q.x,cy:q.y,r:6,class:'tc-reroute','data-fid':f.id,'data-i':i});c.style.setProperty('--port-color',color);setSvgTip(c,'中继点：拖动移动 · 双击或右键删除');
     c.addEventListener('pointerdown',ev=>{if(ev.button!==0)return;ev.preventDefault();ev.stopPropagation();viaDrag={f,i,sx:ev.clientX,sy:ev.clientY,orig:pts.map(p=>({...p})),pathEls:[...$('tc-feeds').querySelectorAll(`[data-fid="${CSS.escape(f.id)}"]:not(circle)`)],raf:0,pendingEv:null,moved:false};try{c.setPointerCapture(ev.pointerId);}catch{}});
     const applyViaEv=ev=>{if(!viaDrag||viaDrag.f.id!==f.id||viaDrag.i!==i)return;const dx=(ev.clientX-viaDrag.sx)/view.k,dy=(ev.clientY-viaDrag.sy)/view.k;if(Math.abs(dx)+Math.abs(dy)>2)viaDrag.moved=true;const next=viaDrag.orig.map(p=>({...p}));next[i]={x:Math.round(viaDrag.orig[i].x+dx),y:Math.round(viaDrag.orig[i].y+dy)};viaLocal[f.id]=next;c.setAttribute('cx',next[i].x);c.setAttribute('cy',next[i].y);const e2=feedEnds(f,positions(canvasNodes()),providerPos());if(e2){const d=viaPath(e2.a,next,e2.b);for(const el of viaDrag.pathEls)el.setAttribute('d',d);}};
     c.addEventListener('pointermove',ev=>{if(!viaDrag||viaDrag.f.id!==f.id||viaDrag.i!==i)return;viaDrag.pendingEv={clientX:ev.clientX,clientY:ev.clientY};if(!viaDrag.raf)viaDrag.raf=requestAnimationFrame(()=>{if(!viaDrag)return;viaDrag.raf=0;const pev=viaDrag.pendingEv;viaDrag.pendingEv=null;if(pev)applyViaEv(pev);});});
@@ -1011,7 +1012,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
   function drawGroups(){if(gDrag)return;const layer=groupLayer();layer.replaceChildren();
     for(const g of groupsOf()){const G=svg('g',{class:'tc-group'+(gSel===g.id?' selected':''),transform:`translate(${g.x},${g.y})`,'data-gid':g.id});G.style.setProperty('--group-color',g.color||GROUP_COLORS[0][1]);
       G.append(svg('rect',{width:g.w,height:g.h,rx:8,class:'tc-group-box'}));const head=svg('path',{d:`M0,8 a8,8 0 0 1 8,-8 h${g.w-16} a8,8 0 0 1 8,8 v${GROUP_HEAD-8} h-${g.w} z`,class:'tc-group-head'});const t=svg('text',{x:12,y:20,class:'tc-group-title'});t.textContent=fit(g.title,g.w-24,14);
-      const tt=svg('title');tt.textContent='拖标题移动整组（组内节点一起走） · 双击选中组内所有节点 · F2 改名 · 右键换颜色 / 删除';head.append(tt);const rz=svg('path',{d:`M${g.w-2},${g.h-16} L${g.w-2},${g.h-2} L${g.w-16},${g.h-2} z`,class:'tc-group-resize'});const rt=svg('title');rt.textContent='拖动调整分组大小';rz.append(rt);G.append(head,t,rz);
+      setSvgTip(head,'拖标题移动整组（组内节点一起走） · 双击选中组内所有节点 · F2 改名 · 右键换颜色 / 删除');const rz=svg('path',{d:`M${g.w-2},${g.h-16} L${g.w-2},${g.h-2} L${g.w-16},${g.h-2} z`,class:'tc-group-resize'});setSvgTip(rz,'拖动调整分组大小');G.append(head,t,rz);
       head.addEventListener('pointerdown',ev=>{if(ev.button!==0||spaceDown)return;ev.preventDefault();ev.stopPropagation();closeMenus();const inner=nodesInGroup(g),rs=allNodeRects();gDrag={id:g.id,mode:'move',sx:ev.clientX,sy:ev.clientY,orig:{x:g.x,y:g.y,w:g.w,h:g.h},nodes:Object.fromEntries(inner.map(k=>[k,{x:rs[k].x,y:rs[k].y}])),movedSet:new Set(inner),els:inner.map(k=>[k,anyNodeEl(k)]),raf:0,pendingEv:null,moved:false};try{head.setPointerCapture(ev.pointerId);}catch{}});
       rz.addEventListener('pointerdown',ev=>{if(ev.button!==0)return;ev.preventDefault();ev.stopPropagation();gDrag={id:g.id,mode:'size',sx:ev.clientX,sy:ev.clientY,orig:{x:g.x,y:g.y,w:g.w,h:g.h},nodes:{},movedSet:null,els:[],raf:0,pendingEv:null,moved:false};try{rz.setPointerCapture(ev.pointerId);}catch{}});
       for(const h of [head,rz]){h.addEventListener('pointermove',gMove);h.addEventListener('pointerup',gUp);h.addEventListener('click',ev=>ev.stopPropagation());}
@@ -1076,11 +1077,11 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
       g.append(boxEl,headEl);
       if(isNote){
         const titleEl=svg('text',{x:24,y:16,class:'tc-pnode-kind tc-note-title'});titleEl.textContent=fit(p.name||'便签',W-48,12);
-        const th=svg('rect',{x:0,y:0,width:W,height:24,class:'tc-pnode-titlehit'});const tht=svg('title');tht.textContent='便签：双击改名 · 拖动移动 · 右键换色或删除';th.append(tht);
+        const th=svg('rect',{x:0,y:0,width:W,height:24,class:'tc-pnode-titlehit'});setSvgTip(th,'便签：双击改名 · 拖动移动 · 右键换色或删除');
         g.append(titleEl,th);
-        const swG=svg('g',{class:'tc-note-swatch-g',transform:`translate(${W-14},12)`});const swT=svg('title');swT.textContent='点击切换便签颜色';swG.append(svg('circle',{r:9,class:'tc-note-swatch-hit'}),svg('circle',{r:4.5,class:'tc-note-swatch'}),swT);
+        const swG=svg('g',{class:'tc-note-swatch-g',transform:`translate(${W-14},12)`});setSvgTip(swG,'点击切换便签颜色');swG.append(svg('circle',{r:9,class:'tc-note-swatch-hit'}),svg('circle',{r:4.5,class:'tc-note-swatch'}));
         swG.addEventListener('pointerdown',ev=>ev.stopPropagation());swG.addEventListener('click',ev=>{ev.stopPropagation();openNoteColorMenu(id,ev);});swG.addEventListener('dblclick',ev=>ev.stopPropagation());g.append(swG);
-        const tog=svg('g',{class:'tc-collapse'}),tr=svg('rect',{x:0,y:0,width:22,height:24,class:'tc-collapse-hit'}),ta=svg('path',{d:pc?'M8,8 L14,12 L8,16 z':'M7,9 L15,9 L11,15 z',class:'tc-collapse-arrow'}),tt2=svg('title');tt2.textContent=pc?'展开（Alt+C）':'折叠（Alt+C）';tog.append(tr,ta,tt2);tog.addEventListener('pointerdown',ev=>ev.stopPropagation());tog.addEventListener('click',ev=>{ev.stopPropagation();void setCollapsed([id],!pc);});tog.addEventListener('dblclick',ev=>ev.stopPropagation());g.append(tog);
+        const tog=svg('g',{class:'tc-collapse'}),tr=svg('rect',{x:0,y:0,width:22,height:24,class:'tc-collapse-hit'}),ta=svg('path',{d:pc?'M8,8 L14,12 L8,16 z':'M7,9 L15,9 L11,15 z',class:'tc-collapse-arrow'});setSvgTip(tog,pc?'展开（Alt+C）':'折叠（Alt+C）');tog.append(tr,ta);tog.addEventListener('pointerdown',ev=>ev.stopPropagation());tog.addEventListener('click',ev=>{ev.stopPropagation();void setCollapsed([id],!pc);});tog.addEventListener('dblclick',ev=>ev.stopPropagation());g.append(tog);
         if(!pc){
           const fo=svg('foreignObject',{x:8,y:30,width:Math.max(80,W-16),height:Math.max(40,H-38),class:'tc-pw-fo tc-note-fo'}),f=document.createElement('textarea');
           f.className='tc-pw-input area tc-note-area';f.placeholder='写下备注、思路、待办或说明…';f.spellcheck=false;f.maxLength=20000;f.dataset.pw='text';f.setAttribute('aria-label',p.name||'便签内容');
@@ -1090,7 +1091,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
           f.addEventListener('keydown',ev=>{ev.stopPropagation();if(ev.isComposing)return;if(ev.key==='Escape'){ev.preventDefault();f.value=orig;f.blur();}else if(ev.key==='Enter'&&(ev.ctrlKey||ev.metaKey)){ev.preventDefault();f.blur();}});
           f.addEventListener('keyup',ev=>ev.stopPropagation());f.addEventListener('blur',()=>{if(f.value===orig)return;orig=f.value;void saveProvider(id,{text:f.value},'编辑便签');});
           fo.append(f);g.append(fo);
-          const rz=svg('path',{d:`M${W-2},${H-14} L${W-2},${H-2} L${W-14},${H-2} z`,class:'tc-note-resize'}),rt=svg('title');rt.textContent='拖动调整便签大小';rz.append(rt);
+          const rz=svg('path',{d:`M${W-2},${H-14} L${W-2},${H-2} L${W-14},${H-2} z`,class:'tc-note-resize'});setSvgTip(rz,'拖动调整便签大小');
           rz.addEventListener('pointerdown',ev=>{if(ev.button!==0||spaceDown)return;ev.preventDefault();ev.stopPropagation();closeMenus();pResize={id,sx:ev.clientX,sy:ev.clientY,origW:W,origH:H,raf:0,pendingEv:null,moved:false};try{rz.setPointerCapture(ev.pointerId);}catch{}});
           const applyRz=ev=>{if(!pResize||pResize.id!==id)return;const dx=(ev.clientX-pResize.sx)/view.k,dy=(ev.clientY-pResize.sy)/view.k;if(Math.abs(ev.clientX-pResize.sx)+Math.abs(ev.clientY-pResize.sy)>2)pResize.moved=true;if(!pResize.moved)return;stageEl.classList.add('tc-node-dragging');const snap=ev.shiftKey?(v=>Math.round(v/GRID)*GRID):Math.round,nw=Math.max(NOTE_MIN_W,Math.min(NOTE_MAX_W,snap(pResize.origW+dx))),nh=Math.max(NOTE_MIN_H,Math.min(NOTE_MAX_H,snap(pResize.origH+dy)));pSizeLocal[id]={w:nw,h:nh};boxEl.setAttribute('width',nw);boxEl.setAttribute('height',nh);headEl.setAttribute('d',`M0,${NODE_R} a${NODE_R},${NODE_R} 0 0 1 ${NODE_R},-${NODE_R} h${nw-2*NODE_R} a${NODE_R},${NODE_R} 0 0 1 ${NODE_R},${NODE_R} v${24-NODE_R} h-${nw} z`);th.setAttribute('width',nw);titleEl.textContent=fit(p.name||'便签',nw-48,12);swG.setAttribute('transform',`translate(${nw-14},12)`);fo.setAttribute('width',Math.max(80,nw-16));fo.setAttribute('height',Math.max(40,nh-38));rz.setAttribute('d',`M${nw-2},${nh-14} L${nw-2},${nh-2} L${nw-14},${nh-2} z`);scheduleMini();};
           rz.addEventListener('pointermove',ev=>{if(!pResize||pResize.id!==id)return;pResize.pendingEv={clientX:ev.clientX,clientY:ev.clientY,shiftKey:ev.shiftKey};if(!pResize.raf)pResize.raf=requestAnimationFrame(()=>{if(!pResize)return;pResize.raf=0;const pev=pResize.pendingEv;pResize.pendingEv=null;if(pev)applyRz(pev);});});
@@ -1099,10 +1100,10 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
         }
       }else{
         const k=svg('text',{x:10,y:16,class:'tc-pnode-kind'});k.textContent=cat.providers?.[p.type]?.label||p.type;const n=svg('text',{x:PW-10,y:16,class:'tc-pnode-name','text-anchor':'end'});n.textContent=fit(p.name,PW-90,12);
-        const th=svg('rect',{x:0,y:0,width:PW,height:24,class:'tc-pnode-titlehit'});const tht=svg('title');tht.textContent='双击改名 · 拖动移动';th.append(tht);
+        const th=svg('rect',{x:0,y:0,width:PW,height:24,class:'tc-pnode-titlehit'});setSvgTip(th,'双击改名 · 拖动移动');
         const o=svg('text',{x:PW-16,y:P_OUT_Y+4,class:'tc-pnode-out','text-anchor':'end'});o.textContent='→ 成员的「'+(cat.ports?.[port]?.label||port)+'」'+(users?' · '+users+' 位':'');
-        const tt=svg('title');tt.textContent=`${cat.providers?.[p.type]?.label||p.type}「${p.name}」→ 成员的「${cat.ports?.[port]?.label||port}」口\n${cat.ports?.[port]?.hint||''}\n接给了 ${users} 位成员 · 从右侧圆点拖到成员上接线`;o.append(tt);g.append(k,n,th,o);
-        {const tog=svg('g',{class:'tc-collapse'}),tr=svg('rect',{x:0,y:0,width:22,height:24,class:'tc-collapse-hit'}),ta=svg('path',{d:pc?'M8,8 L14,12 L8,16 z':'M7,9 L15,9 L11,15 z',class:'tc-collapse-arrow'}),tt2=svg('title');tt2.textContent=pc?'展开（Alt+C）':'折叠（Alt+C）';tog.append(tr,ta,tt2);tog.addEventListener('pointerdown',ev=>{ev.stopPropagation();});tog.addEventListener('click',ev=>{ev.stopPropagation();void setCollapsed([id],!pc);});tog.addEventListener('dblclick',ev=>ev.stopPropagation());g.append(tog);k.setAttribute('x',22);}
+        setSvgTip(o,`${cat.providers?.[p.type]?.label||p.type}「${p.name}」→ 成员的「${cat.ports?.[port]?.label||port}」口\n${cat.ports?.[port]?.hint||''}\n接给了 ${users} 位成员 · 从右侧圆点拖到成员上接线`);g.append(k,n,th,o);
+        {const tog=svg('g',{class:'tc-collapse'}),tr=svg('rect',{x:0,y:0,width:22,height:24,class:'tc-collapse-hit'}),ta=svg('path',{d:pc?'M8,8 L14,12 L8,16 z':'M7,9 L15,9 L11,15 z',class:'tc-collapse-arrow'});setSvgTip(tog,pc?'展开（Alt+C）':'折叠（Alt+C）');tog.append(tr,ta);tog.addEventListener('pointerdown',ev=>{ev.stopPropagation();});tog.addEventListener('click',ev=>{ev.stopPropagation();void setCollapsed([id],!pc);});tog.addEventListener('dblclick',ev=>ev.stopPropagation());g.append(tog);k.setAttribute('x',22);}
         if(p.bypass){if(!pc){const b=svg('text',{x:PW-10,y:P_OUT_Y+20,class:'tc-pnode-bypass','text-anchor':'end'});b.textContent='已跳过';g.append(b);}else n.textContent='已跳过 · '+fit(p.name,PW-140,12);}
         if(!pc)drawPWidgets(g,id,p);else o.remove();
         const OY=pc?12:P_OUT_Y,pg=svg('g',{class:'tc-port tc-pout'+(users?' linked':''),transform:`translate(${PW},${OY})`});pg.append(svg('circle',{r:10,class:'tc-port-hit'}),svg('circle',{r:PORT_R,class:'tc-port-dot'}));
@@ -1120,14 +1121,14 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
   function drawFeeds(){const layer=pLayer('tc-feeds','tc-nodes'),pos=positions(canvasNodes()),ppos=providerPos();layer.replaceChildren();
     const vias=[];for(const f of feedsOf()){const ends=feedEnds(f,pos,ppos);if(!ends)continue;const vp=viaOf(f),d=vp.length?viaPath(ends.a,vp,ends.b):spline(ends.a,'right',ends.b,'left'),sel=selectedFeed===f.id,color=PORT_COLORS[f.port]||'#888';if(vp.length)vias.push([f,ends]);
       const path=svg('path',{d,'data-fid':f.id,class:'tc-feed'+(sel?' selected':'')+(f.mode==='override'?' override':'')+(isBypassed(f.from)?' bypassed':'')});path.style.setProperty('--port-color',color);
-      const hit=svg('path',{d,'data-fid':f.id,class:'tc-edge-hit tc-feed-hit'});const t=svg('title');t.textContent=`${feedLabel(f)} → ${memberName(baseOf(f.to))} 的「${pcat().ports?.[f.port]?.label||f.port}」口`;hit.append(t);
+      const hit=svg('path',{d,'data-fid':f.id,class:'tc-edge-hit tc-feed-hit'});setSvgTip(hit,`${feedLabel(f)} → ${memberName(baseOf(f.to))} 的「${pcat().ports?.[f.port]?.label||f.port}」口`);
       hit.addEventListener('click',event=>{event.stopPropagation();selectFeed(sel?null:f.id);});hit.addEventListener('contextmenu',event=>{event.preventDefault();event.stopPropagation();feedMenu(f,event);});hit.addEventListener('dblclick',event=>{event.preventDefault();event.stopPropagation();addVia(f,event);});
       layer.append(path,hit);}
     for(const [f,ends] of vias)drawVia(layer,f,ends);
     drawAdhoc(layer,pos);}
   /** AI 临时拉人协作（没有画好的连线）：10 分钟内的用虚线，越旧越淡。 */
   function drawAdhoc(layer,pos){const now=Date.now(),seen=new Set();for(const e of [...(pstate().events||[])].reverse()){if(e.kind!=='adhoc')continue;const age=now-Date.parse(e.at||0);if(!(age<600000))break;const k=[e.from,e.to].sort().join('|');if(seen.has(k))continue;seen.add(k);const a=pos[e.from],b=pos[e.to];if(!a||!b)continue;
-      const p=svg('path',{d:edgePath(a,b,'peer'),class:'tc-adhoc'});p.style.opacity=String(Math.max(.15,1-age/600000));const t=svg('title');t.textContent=`${memberName(e.from)} 临时拉 ${memberName(e.to)} 协作：${e.text||''}`;p.append(t);layer.append(p);}}
+      const p=svg('path',{d:edgePath(a,b,'peer'),class:'tc-adhoc'});p.style.opacity=String(Math.max(.15,1-age/600000));setSvgTip(p,`${memberName(e.from)} 临时拉 ${memberName(e.to)} 协作：${e.text||''}`);layer.append(p);}}
   function selectFeed(id){selectedFeed=id;selectedEdge=null;selection.clear();updateHint();lastCanvasSig='';drawCanvas();}
   async function unfeed(list){list=[].concat(list).filter(Boolean);if(!list.length)return;try{await act('portUnfeed',{id:list.map(f=>f.id)});record('断开接口',async()=>{for(const f of list)await api('portFeed',{from:f.from,to:f.to,port:f.port,out:f.out,mode:f.mode});},()=>api('portUnfeed',{id:list.map(f=>f.id)}));}catch{}selectedFeed=null;updateHint();}
   function feedMenu(f,event,all){if(!f)return;selectFeed(f.id);const list=pcat().ports?.[f.port]?.kind==='list',items=[{head:`${feedLabel(f)} → ${memberName(baseOf(f.to))}（${pcat().ports?.[f.port]?.label||f.port}）`}];
@@ -2478,7 +2479,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
       p.setAttribute('d', `M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}`);
       p.setAttribute('class', 'cv-link ' + (l.kind || 'chat') + (selected && (l.from === selected || l.to === selected) ? ' hot' : ''));
       if (l.kind !== 'manage') p.setAttribute('marker-end', 'url(#cv-arrow)');
-      const t = document.createElementNS('http://www.w3.org/2000/svg', 'title'); t.textContent = `${aiByKey(l.from)?.name || l.from} → ${aiByKey(l.to)?.name || l.to}：${l.label || ''}`; p.append(t);
+      setSvgTip(p, `${aiByKey(l.from)?.name || l.from} → ${aiByKey(l.to)?.name || l.to}：${l.label || ''}`);
       g.append(p);
     }
   }

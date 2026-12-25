@@ -85,6 +85,14 @@
     return node;
   }
 
+  function setSvgTip(el, text) {
+    const t = String(text || '').trim();
+    if (!el || !t) return el;
+    el.setAttribute('data-ad-tip', t);
+    if (!el.getAttribute?.('aria-label')) el.setAttribute('aria-label', t);
+    return el;
+  }
+
   function colorOf(key) {
     let h = 0;
     for (const ch of String(key || '')) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
@@ -276,11 +284,7 @@
     g.append(svg('line', { x1: 0, y1: TITLE_H, x2: NODE_W, y2: TITLE_H, class: 'tc-node-sep' }));
 
     const dot = svg('circle', { cx: 14, cy: TITLE_H / 2, r: 4.5, class: 'tc-node-dot' });
-    if (statusTip) {
-      const tip = svg('title');
-      tip.textContent = statusTip;
-      dot.append(tip);
-    }
+    if (statusTip) setSvgTip(dot, statusTip);
     g.append(dot);
 
     if (avatarUrl) {
@@ -310,11 +314,7 @@
     const nameX = 46;
     const nameEl = svg('text', { x: nameX, y: TITLE_H / 2 + 4.5, class: 'tc-node-name' });
     nameEl.textContent = fitText(name, Math.max(48, NODE_W - nameX - rightReserve - stateReserve), 13);
-    if (cardTip) {
-      const full = svg('title');
-      full.textContent = cardTip;
-      g.append(full);
-    }
+    if (cardTip) setSvgTip(g, cardTip);
     g.append(nameEl);
 
     if (statusText) {
@@ -336,9 +336,7 @@
         'text-anchor': 'end'
       });
       badge.textContent = '⑂';
-      const bt = svg('title');
-      bt.textContent = '可创建子代理';
-      badge.append(bt);
+      setSvgTip(badge, '可创建子代理');
       g.append(badge);
     }
 
@@ -357,9 +355,7 @@
         svg('circle', { cx: 15.5, cy: 10, r: 1.25, class: 'tc-wmore-ico' })
       );
       if (customized) mg.append(svg('circle', { cx: 18.5, cy: 4, r: 2.2, class: 'tc-wmore-dot' }));
-      const mtt = svg('title');
-      mtt.textContent = moreTip;
-      mg.append(mtt);
+      setSvgTip(mg, moreTip);
       mg.addEventListener('pointerdown', ev => { if (ev.button === 0 && !spaceDown()) ev.stopPropagation(); });
       mg.addEventListener('click', ev => { ev.stopPropagation(); onOpenMore(mg, ev); });
       mg.addEventListener('dblclick', ev => ev.stopPropagation());
@@ -373,9 +369,7 @@
       height: TITLE_H,
       class: 'tc-node-titlehit'
     });
-    const thTip = svg('title');
-    thTip.textContent = '双击改名 · 拖动移动';
-    titleHit.append(thTip);
+    setSvgTip(titleHit, '双击改名 · 拖动移动');
     g.append(titleHit);
 
     if (compact) {
@@ -410,11 +404,7 @@
             class: 'tc-widget-chev'
           }));
         }
-        if (wSpec.title) {
-          const t = svg('title');
-          t.textContent = wSpec.title;
-          w.append(t);
-        }
+        if (wSpec.title) setSvgTip(w, wSpec.title);
         if (editable) {
           w.addEventListener('pointerdown', ev => { if (ev.button === 0 && !spaceDown()) ev.stopPropagation(); });
           w.addEventListener('click', ev => { ev.stopPropagation(); wSpec.onClick(w, ev); });
@@ -447,9 +437,7 @@
           'data-side': side
         });
         pg.append(svg('circle', { r: 10, class: 'tc-port-hit' }), svg('circle', { r: PORT_R, class: 'tc-port-dot' }));
-        const t = svg('title');
-        t.textContent = tips[side] || '';
-        pg.append(t);
+        setSvgTip(pg, tips[side] || '');
         if (!isDisabled && typeof ports.onPortDown === 'function') {
           pg.addEventListener('pointerdown', ev => {
             if (ev.button !== 0 || spaceDown()) return;
@@ -495,9 +483,8 @@
         const labelFn = portRows.feedLabel || (f => f.from);
         const v = svg('text', { x: NODE_W - 12, y: PROW / 2 + 4, class: 'tc-prow-value', 'text-anchor': 'end' });
         v.textContent = fitText('← ' + fs.map(labelFn).join('、') + (fs.length ? ' · ' + modeText : ''), NODE_W - 70, 11);
-        const t = svg('title');
-        t.textContent = `${catPorts[port]?.label || port}：${catPorts[port]?.hint || ''}\n由 ${fs.map(labelFn).join('、')} 提供（${modeText}）\n点击选中连线，Delete 断开；右键可切换覆盖 / 合并`;
-        rg.append(l, v, t);
+        setSvgTip(rg, `${catPorts[port]?.label || port}：${catPorts[port]?.hint || ''}\n由 ${fs.map(labelFn).join('、')} 提供（${modeText}）\n点击选中连线，Delete 断开；右键可切换覆盖 / 合并`);
+        rg.append(l, v);
         rg.addEventListener('pointerdown', ev => { if (ev.button === 0 && !spaceDown()) ev.stopPropagation(); });
         rg.addEventListener('click', ev => { ev.stopPropagation(); portRows.onSelectFeed?.(fs[0]?.id); });
         rg.addEventListener('contextmenu', ev => { ev.preventDefault(); ev.stopPropagation(); portRows.onContextFeed?.(fs[0], ev, fs); });
@@ -519,9 +506,7 @@
           svg('circle', { r: 9, class: 'tc-port-hit' }),
           svg('rect', { x: -4, y: -4, width: 8, height: 8, transform: 'rotate(45)', class: 'tc-port-dot tc-oport-dot' })
         );
-        const t = svg('title');
-        t.textContent = `${o.label}：拖到另一节点上，接进它的「知识」口（${o.out === 'artifact' ? '对方会自动获取本节点最新的交付产物与变更文件' : '对方会自动获取本节点最新的回复结论'}）`;
-        pg.append(t);
+        setSvgTip(pg, `${o.label}：拖到另一节点上，接进它的「知识」口（${o.out === 'artifact' ? '对方会自动获取本节点最新的交付产物与变更文件' : '对方会自动获取本节点最新的回复结论'}）`);
         pg.addEventListener('pointerdown', ev => {
           if (ev.button !== 0 || spaceDown()) return;
           ev.preventDefault();
@@ -554,9 +539,7 @@
         const txt = svg('text', { x: 21, y: PILL_H / 2 + 4, class: 'tc-pill-text' });
         txt.textContent = cutText(s.name || '子代理', 6);
         pg.append(txt);
-        const tt = svg('title');
-        tt.textContent = `子代理「${s.name || ''}」\n任务：${cutText(s.task || '', 300)}`;
-        pg.append(tt);
+        setSvgTip(pg, `子代理「${s.name || ''}」\n任务：${cutText(s.task || '', 300)}`);
         if (s.onDelete) {
           const x2 = svg('g', { class: 'tc-pill-del', transform: `translate(${pw - 18},${PILL_H / 2})` });
           x2.append(svg('circle', { r: 8 }));
@@ -2689,9 +2672,7 @@
         });
         pathEl.style.setProperty('--port-color', color);
         const hit = svg('path', { d, 'data-fid': f.id, class: 'tc-edge-hit tc-feed-hit' });
-        const t = svg('title');
-        t.textContent = `${feedLabel(f)} → ${nodeNameOf(f.to)} 的「${pcat().ports?.[f.port]?.label || f.port}」口`;
-        hit.append(t);
+        setSvgTip(hit, `${feedLabel(f)} → ${nodeNameOf(f.to)} 的「${pcat().ports?.[f.port]?.label || f.port}」口`);
         hit.addEventListener('click', ev => {
           ev.stopPropagation();
           selectedFeed = sel ? null : f.id;
@@ -2723,9 +2704,7 @@
         pts.forEach((q, idx) => {
           const c = svg('circle', { cx: q.x, cy: q.y, r: 6, class: 'tc-reroute', 'data-fid': f.id, 'data-i': idx });
           c.style.setProperty('--port-color', color);
-          const tt = svg('title');
-          tt.textContent = '中继点：拖动移动 · 双击或右键删除';
-          c.append(tt);
+          setSvgTip(c, '中继点：拖动移动 · 双击或右键删除');
           c.addEventListener('pointerdown', ev => {
             if (ev.button !== 0) return;
             ev.preventDefault();
@@ -2910,17 +2889,14 @@
           const titleText = svg('text', { x: 24, y: 16, class: 'tc-pnode-kind tc-note-title' });
           titleText.textContent = fitText(p.name || '便签', W - 48, 12);
           const th = svg('rect', { x: 0, y: 0, width: W, height: 24, class: 'tc-pnode-titlehit' });
-          const tht = svg('title');
-          tht.textContent = '便签：双击标题改名 · 拖动移动 · 右键换色或删除';
-          th.append(tht);
+          setSvgTip(th, '便签：双击标题改名 · 拖动移动 · 右键换色或删除');
           g.append(titleText, th);
 
           const swG = svg('g', { class: 'tc-note-swatch-g', transform: `translate(${W - 14},12)` });
           const swHit = svg('circle', { r: 9, class: 'tc-note-swatch-hit' });
           const swDot = svg('circle', { r: 4.5, class: 'tc-note-swatch' });
-          const swT = svg('title');
-          swT.textContent = '点击切换便签颜色';
-          swG.append(swHit, swDot, swT);
+          setSvgTip(swG, '点击切换便签颜色');
+          swG.append(swHit, swDot);
           swG.addEventListener('pointerdown', ev => ev.stopPropagation());
           swG.addEventListener('click', ev => { ev.stopPropagation(); openNoteColorMenu(pid, ev); });
           swG.addEventListener('dblclick', ev => ev.stopPropagation());
@@ -2970,9 +2946,7 @@
               d: `M${W - 2},${at.h - 14} L${W - 2},${at.h - 2} L${W - 14},${at.h - 2} z`,
               class: 'tc-note-resize'
             });
-            const rt = svg('title');
-            rt.textContent = '拖动调整便签大小';
-            rz.append(rt);
+            setSvgTip(rz, '拖动调整便签大小');
             rz.addEventListener('pointerdown', ev => {
               if (ev.button !== 0 || spaceDown) return;
               ev.preventDefault();
@@ -3265,11 +3239,9 @@
           draw();
           adapter.onEdgeContextMenu?.(edge, ev, () => { selectedEdge = null; draw(); });
         });
-        const t = svg('title');
-        t.textContent = edge.type === 'manage'
+        setSvgTip(hit, edge.type === 'manage'
           ? `${fromNode?.name || edge.from} → ${toNode?.name || edge.to}`
-          : `${fromNode?.name || edge.from} ⇄ ${toNode?.name || edge.to}（协作）`;
-        hit.append(t);
+          : `${fromNode?.name || edge.from} ⇄ ${toNode?.name || edge.to}（协作）`);
         edgesG.append(pathEl, hit, mid);
         placeMidDot(mid, pathEl, edgeMidpoint(a, b, edge.type));
         if (fromNode?.tone === 'running' || toNode?.tone === 'running') {

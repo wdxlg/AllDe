@@ -633,9 +633,7 @@ function renderNodes(svg2, nodes, focusableElements) {
     g.setAttribute("aria-label", ariaLabel);
     focusableElements.set(node.id, g);
     if (node.tooltip) {
-      const title = document.createElementNS(SVG_NS, "title");
-      title.textContent = node.tooltip;
-      g.appendChild(title);
+      g.setAttribute("data-ad-tip", node.tooltip);
     }
     const color2 = getNodeColor2(node.kind, node.isError);
     const safeId = node.id.replace(/[^a-zA-Z0-9]/g, "_");

@@ -133,14 +133,21 @@
     const root = host.attachShadow({mode:'open'});
     make(doc, 'style', root, css);
     const main = make(doc, 'main', root), header = make(doc, 'header', main);
-    if (bindTitle) { header.className = 'panel-title'; header.title = '拖动移动窗口'; }
+    const setTip = (el, tip) => {
+      const t = String(tip || '').trim();
+      if (!el) return el;
+      if (t) { el.setAttribute('data-ad-tip', t); if (!el.getAttribute('aria-label')) el.setAttribute('aria-label', t); }
+      else el.removeAttribute('data-ad-tip');
+      return el;
+    };
+    if (bindTitle) { header.className = 'panel-title'; setTip(header, '拖动移动窗口'); }
     const releaseTitle = bindTitle?.(header, dlg);
     const article = make(doc, 'article', main), figure = make(doc, 'figure', article);
     const base = make(doc, 'canvas', figure), ink = make(doc, 'canvas', figure);
     const colors = make(doc, 'section', main), extra = make(doc, 'section', main);
     const footer = make(doc, 'footer', main);
     const caption = make(doc,'span',header,dlg.getAttribute('aria-label'));
-    caption.title = caption.textContent;
+    setTip(caption, caption.textContent);
     const note = make(doc, 'output', header);
     const ctx = ink.getContext('2d'), bg = base.getContext('2d', {willReadFrequently:true});
     let tool = 'pen', color = source ? '#ed303b' : '#141414';
@@ -150,7 +157,7 @@
     function message(text, error = false) { note.className = error ? 'error' : ''; note.textContent = text; }
     function button(parent, name, action, icon) {
       const b = make(doc, 'button', parent, icon ? '' : name);
-      b.type = 'button'; b.title = name; b.setAttribute('aria-label', name); b.onclick = action;
+      b.type = 'button'; setTip(b, name); b.setAttribute('aria-label', name); b.onclick = action;
       if (icon) {
         const svg = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
         svg.setAttribute('viewBox','0 0 24 24');
@@ -161,7 +168,7 @@
     }
     function field(parent, type, label, value) {
       const input = make(doc, 'input', parent);
-      input.type = type; input.value = value; input.title = label; input.setAttribute('aria-label', label);
+      input.type = type; input.value = value; setTip(input, label); input.setAttribute('aria-label', label);
       return input;
     }
     function close() {
@@ -194,7 +201,7 @@
     button(header,'缩小 (-)',() => magnify(.8),'minus');
     button(header,'适应预览 (0)',() => magnify(0),'fit');
     button(header,'放大 (+)',() => magnify(1.25),'plus');
-    button(header,'1:1',() => magnify('pixel')).title = '原始尺寸 (1)';
+    setTip(button(header,'1:1',() => magnify('pixel')), '原始尺寸 (1)');
     const undoBtn = button(header, '撤销 Ctrl+Z', () => step(history, redo), 'undo');
     const redoBtn = button(header, '重做 Ctrl+Shift+Z', () => step(redo, history), 'redo');
     const cancel = button(header, '取消 (Esc)', () => { if (!saving) close(); }, 'close');
@@ -242,10 +249,10 @@
       tools.set('key', button(nav, '移除背景', () => select('key'),'key'));
     }
     const save = button(footer, doneLabel, () => finish()); save.className = 'primary';
-    save.title = liveLayer ? '在电脑画面上保留标注 (Ctrl+Enter)' : '将标注图加入对话草稿 (Ctrl+Enter)';
+    setTip(save, liveLayer ? '在电脑画面上保留标注 (Ctrl+Enter)' : '将标注图加入对话草稿 (Ctrl+Enter)');
     const shortcuts = {p:'pen',b:'pen',a:'arrow',r:'rect',o:'oval',t:'text',e:'erase',c:'crop'};
     if (liveLayer) delete shortcuts.c;
-    for (const [key,id] of Object.entries(shortcuts)) if (key !== 'b') tools.get(id).title += ' ('+key.toUpperCase()+')';
+    for (const [key,id] of Object.entries(shortcuts)) if (key !== 'b') { const btn = tools.get(id); setTip(btn, (btn.getAttribute('data-ad-tip') || '') + ' ('+key.toUpperCase()+')'); }
     let ribbon;
     if (placement) {
       host.className = 'in-place'; main.className = 'placed'; header.hidden = true;

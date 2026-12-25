@@ -269,6 +269,23 @@
 		return card;
 	}
 
+	function dcConfirm(message) {
+		return new Promise(resolve => {
+			const bg = make('div', 'dc-dlg-bg'), box = make('div', 'dc-dlg');
+			box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true');
+			box.append(make('p', '', String(message || '')));
+			const act = make('div', 'dc-dlg-act');
+			const cancel = make('button', 'dc-dlg-btn', '取消'); cancel.type = 'button';
+			const ok = make('button', 'dc-dlg-btn pri', '确定'); ok.type = 'button';
+			act.append(cancel, ok); box.append(act); bg.append(box);
+			const done = v => { document.removeEventListener('keydown', onK, true); bg.remove(); resolve(v); };
+			const onK = e => { if (e.key === 'Escape') { e.preventDefault(); done(false); } else if (e.key === 'Enter') { e.preventDefault(); done(true); } };
+			cancel.onclick = () => done(false); ok.onclick = () => done(true);
+			bg.onclick = e => { if (e.target === bg) done(false); };
+			document.addEventListener('keydown', onK, true);
+			document.body.append(bg); ok.focus();
+		});
+	}
 	function copyButton(text) {
 		const button = action(make('button', ''), 'copy', '复制');
 		button.onclick = async () => {
@@ -276,7 +293,13 @@
 				await navigator.clipboard.writeText(text);
 				action(button, 'check', '已复制');
 				setTimeout(() => action(button, 'copy', '复制'), 1300);
-			} catch { window.prompt('请复制以下内容', text); }
+			} catch {
+				const ta = document.createElement('textarea');
+				ta.value = text; ta.style.cssText = 'position:fixed;left:-9999px;top:0';
+				document.body.append(ta); ta.select();
+				try { document.execCommand('copy'); action(button, 'check', '已复制'); setTimeout(() => action(button, 'copy', '复制'), 1300); } catch {}
+				ta.remove();
+			}
 		};
 		return button;
 	}
@@ -1639,8 +1662,8 @@
 		};
 		chatBtn.onclick = () => dock.hidden ? open() : hide();
 		retry.onclick = () => open(); fold.onclick = hide;
-		fresh.onclick = () => {
-			if ((working || busy || picture || input.value || log.querySelector('.dc-turn')) && !window.confirm('新建对话会停止当前回复，并清除消息和草稿。继续吗？')) return;
+		fresh.onclick = async () => {
+			if ((working || busy || picture || input.value || log.querySelector('.dc-turn')) && !(await dcConfirm('新建对话会停止当前回复，并清除消息和草稿。继续吗？'))) return;
 			end(); void open();
 		};
 		end();

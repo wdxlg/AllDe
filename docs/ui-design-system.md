@@ -39,6 +39,8 @@ AllDe 全端（主工作台、所有内置 Webview 面板、云服务器、设�
 - **禁止**在业务 CSS 中重复编写 `@supports (appearance: base-select)`、`input[type=number]::-webkit-inner-spin-button` 或 `::-webkit-scrollbar`（统一由宿主 `_alldeUiStyles` 或浏览器原生负责）。
 - **禁止**重新引入 `OC_VSC_CSS`、`oc-unified-ui-v1`、`panel.js` 内联 `<style>` 或已退役的 `workspace-hub.html` / `workspace-hub.css`。
 - **禁止**在 UI 按钮、输入框、下拉框、卡片上写 `border-radius: 2px`。
+- **禁止**在 SVG 内创建 `<title>` 子元素（`svg('title')`、`createElementNS(..., 'title')`、`<g><title>...</title>`）或在 Shadow DOM 中直接赋原生 `.title =`（两者都会触发 Win32 0px 白边黑框原生提示；统一改为 `data-ad-tip` + `aria-label`，并由宿主 Fluent Tooltip 拦截器自动兜底）。
+- **禁止**在 Webview、Web 远程、测试站与桌面控制层直接调用浏览器原生 `alert()` / `confirm()` / `prompt()`（统一使用 12px 圆角 Fluent 主题模态弹窗）。
 - **禁止**写死无法跟随浅色/深色主题的固定背景色（独立外部页如测试站除外，但须与 Dark 2026 保持同一中性灰阶与 `#297aa0` 强调色）。
 
 ## 4. 验证门禁

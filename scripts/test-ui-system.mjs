@@ -466,7 +466,7 @@ test("full-stack 38px toolbar unification, 5-way oc-mp model picker parity, tab 
     "recovered/web-remote-ui/oc-model-picker.js"
   ]) {
     const src = read(rel);
-    assert.match(src, /oc-model-picker-style-v8/, `${rel} must use oc-model-picker-style-v8`);
+    assert.match(src, /oc-model-picker-style-v9/, `${rel} must use oc-model-picker-style-v9`);
     assert.match(src, /border-radius:11px/, `${rel} .oc-mp must use 11px outer radius`);
     assert.match(src, /\.oc-mp-row\{[^}]*border-radius:6px/, `${rel} .oc-mp-row must use 6px inset pill rows`);
   }
@@ -856,7 +856,7 @@ test("Chat, Blueprint, and Collaboration share one native ChatWidget host and tu
   assert.match(wbSubAct, /ContextKeyExpr\.has\("alldeInCollabChat"\)\.negate\(\)/, "OcSubagentOptionsAction must hide subagent picker inside alldeInCollabChat");
   assert.match(wbForkAct, /ContextKeyExpr\.has\("alldeInCollabChat"\)\.negate\(\)/, "ForkToBlueprintAction must hide inside alldeInCollabChat");
   assert.match(wbSessCtrl, /const hidePersona = !!options\?\.hidePersona;/, "installAllDeChatSessionControls must support options.hidePersona");
-  assert.match(wbHost, /installAllDeChatSessionControls\(owner, widget, host, \{ hidePersona: isCollabPanel \}\)/, "module-2565 must hide persona chip in collaboration ChatWidget");
+  assert.match(wbHost, /installAllDeChatSessionControls\(owner, widget, host, \{ hidePersona: isCollabPanel\b/, "module-2565 must hide persona chip in collaboration ChatWidget");
   assert.match(wbHost, /\.allde-collab-chat-host \.allde-quota-chip\s*\{\s*display:\s*none !important;/, "module-2565 must hide single-model quota badge in collaboration ChatWidget");
   assert.match(extTurn, /const last = globalThis\.__ocLastChatModel;/, "resolveCollabSpeakerModel must resolve allde-follow-chat from Main Chat's last active model");
 
@@ -896,4 +896,67 @@ test("MCP tunnel proxy node table keeps vertical scrolling enabled in both workb
     /\$\{T\}\s*\{[^\n]*overflow-x:\s*hidden;\s*overflow-y:\s*auto;\s*max-height:/,
     "allde-tunnel-proxy-section.mjs must keep fixed-height vertical scroll on .allde-bridge-tunnel-proxy-table"
   );
+});
+
+test("zero native SVG <title> tooltips, Shadow DOM title leaks, or browser alert/confirm/prompt dialogs remain across AllDe UI", () => {
+  // 1. AllDe canvas, charts, and flowchart surfaces must never create native SVG <title> children (which trigger Win32 white-bordered OS tooltips)
+  for (const rel of [
+    "recovered/standalone/resources/app/extensions/allde/media/task-workbench/unified-canvas.js",
+    "recovered/standalone/resources/app/extensions/allde/media/task-workbench/collaboration.js",
+    "recovered/shared/provider-insights-ui.mjs",
+    "recovered/esm/000-extension.js/provider-insights-ui.mjs",
+    "recovered/esm/027-workbench.desktop.main.js/module-2613.mjs",
+    "recovered/esm/018-sessions.desktop.main.js/module-2588.mjs"
+  ]) {
+    const src = read(rel);
+    assert.doesNotMatch(src, /svg\(\s*['"]title['"]\s*\)/, `${rel} must use data-ad-tip instead of svg('title')`);
+    assert.doesNotMatch(src, /createElementNS\([^)]*['"]title['"]\)/, `${rel} must use data-ad-tip instead of createElementNS(..., 'title')`);
+    assert.doesNotMatch(src, /<(?:g|circle|rect|path)\b[^>]*>\s*<title>/i, `${rel} must use data-ad-tip instead of inline SVG <title>`);
+  }
+
+  // 2. All global tooltip interceptors (Webview, Workbench/Sessions, FloatBall, Web Remote) must sanitize SVG <title>, traverse open Shadow DOM, and respect .oc-themed-select-menu
+  for (const [name, rel] of [
+    ["pre/index.html", "assets/resources/app/out/vs/workbench/contrib/webview/browser/pre/index.html"],
+    ["allde-workbench-bridge.mjs", "recovered/shared/allde-workbench-bridge.mjs"],
+    ["floatball/panel.js", "recovered/standalone/resources/app/extensions/allde/media/floatball/panel.js"],
+    ["web-remote-ui/app.js", "recovered/web-remote-ui/app.js"]
+  ]) {
+    const src = read(rel);
+    assert.match(src, /stripSvgTitle/, `${name} tooltip interceptor must strip and migrate SVG <title> child elements`);
+    assert.match(src, /\.shadowRoot/, `${name} tooltip interceptor must traverse and observe open Shadow DOM roots`);
+    assert.match(src, /\.oc-themed-select-menu/, `${name} tooltip occlusion check must include .oc-themed-select-menu`);
+    assert.match(src, /composedPath/, `${name} tooltip pointerover handler must use composedPath() to pierce Shadow DOM`);
+  }
+
+  // 3. Shadow DOM ink-editor must use data-ad-tip instead of native .title assignments
+  for (const rel of [
+    "recovered/shared/ink-editor.mjs",
+    "recovered/esm/027-workbench.desktop.main.js/ink-editor.mjs",
+    "recovered/standalone/resources/app/extensions/allde/media/floatball/ink-editor.js"
+  ]) {
+    const src = read(rel);
+    assert.doesNotMatch(src, /\.\s*title\s*=/, `${rel} must use data-ad-tip instead of setting native .title inside Shadow DOM`);
+    assert.match(src, /data-ad-tip/, `${rel} must populate data-ad-tip for unified Fluent tooltips`);
+  }
+
+  // 4. Web Remote, Test Station, and Desktop Controls must use unified Fluent tooltips/dialogs and 6px input radii
+  const wrJs = read("recovered/web-remote-ui/app.js");
+  assert.match(wrJs, /installWrTooltips/, "web-remote-ui/app.js must install Fluent tooltips");
+  assert.match(wrJs, /function wrConfirm\(/, "web-remote-ui/app.js must provide themed wrConfirm modal");
+  assert.doesNotMatch(wrJs, /(?<!\.)\b(?:confirm|prompt)\s*\(|window\.(?:confirm|prompt)\s*\(/, "web-remote-ui/app.js must not call native confirm()/prompt()");
+
+  const wrCss = read("recovered/web-remote-ui/app.css");
+  assert.match(wrCss, /\.ad-wr-tip\s*\{/, "web-remote-ui/app.css must style .ad-wr-tip");
+  assert.match(wrCss, /\.ad-wr-modal\s*\{[^}]*border-radius:\s*12px/, "web-remote-ui/app.css must style 12px .ad-wr-modal");
+  assert.doesNotMatch(wrCss, /\.monaco-inputbox\s*\{[^}]*border-radius:\s*2px/, "web-remote-ui/app.css .monaco-inputbox must not use legacy 2px radius");
+  assert.doesNotMatch(wrCss, /\.oc-p40-filter-box\s*\{[^}]*border-radius:\s*2px/, "web-remote-ui/app.css .oc-p40-filter-box must not use legacy 2px radius");
+
+  const tsMjs = read("recovered/esm/000-extension.js/test-station.mjs");
+  assert.match(tsMjs, /installTsTips/, "test-station.mjs must install Fluent tooltips");
+  assert.match(tsMjs, /function tsConfirm\(/, "test-station.mjs must provide themed tsConfirm dialog");
+  assert.doesNotMatch(tsMjs, /if\s*\(\s*!confirm\(/, "test-station.mjs must not call native confirm()");
+
+  const dcJs = read("recovered/web-shim/overlay/desktop-controls.js");
+  assert.match(dcJs, /function dcConfirm\(/, "desktop-controls.js must provide themed dcConfirm dialog");
+  assert.doesNotMatch(dcJs, /window\.(?:confirm|prompt)\s*\(/, "desktop-controls.js must not call native window.confirm()/window.prompt()");
 });

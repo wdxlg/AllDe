@@ -314,7 +314,7 @@ function insTrend(series,metric,full){
     const label=r.label.length===10?r.label.slice(5):r.label;
     if(i===0||i===series.length-1||(i%Math.ceil(series.length/6)===0&&i<series.length-2))ticks+='<text x="'+x+'%" y="119" text-anchor="'+(!i?"start":i===series.length-1?"end":"middle")+'">'+esc(label)+'</text>';
     const rect=(height,y,fill)=>'<rect x="'+(x-width/2)+'%" y="'+y+'" width="'+width+'%" height="'+height+'" rx="2" fill="'+fill+'"/>';
-    return '<g><title>'+esc(tip)+'</title>'+rect(99,1,"transparent")+rect(h,100-h,metric==="errors"?"var(--mp-red)":"var(--mp-blue)")+(fail?rect(fail,100-h,"var(--mp-red)"):"")+'</g>';
+    return '<g data-ad-tip="'+esc(tip)+'" aria-label="'+esc(tip)+'">'+rect(99,1,"transparent")+rect(h,100-h,metric==="errors"?"var(--mp-red)":"var(--mp-blue)")+(fail?rect(fail,100-h,"var(--mp-red)"):"")+'</g>';
   }).join("");
   return '<section class="mp-panel"><div class="mp-line"><strong>用量趋势</strong>'+insSeg("metric",opts,metric)+'</div><div class="mp-meta">峰值 '+esc(fmt(peak))+(metric==="requests"?'　<i class="mp-dot"></i> 失败请求':"")+'</div><svg class="mp-bars" width="100%" height="126" role="img" aria-label="用量趋势">'+[6,53,100].map(y=>'<line x1="0" x2="100%" y1="'+y+'" y2="'+y+'" stroke="var(--mp-line)"/>').join("")+bars+ticks+'</svg></section>';
 }
@@ -326,7 +326,8 @@ function insRing(rows,mode){
   let arc="",offset=0;
   const legend=shown.map((r,j)=>{
     const pct=r.requests*100/sum,color=insColors[j];
-    arc+='<circle cx="60" cy="60" r="49" pathLength="100" fill="none" stroke="'+color+'" stroke-width="13" stroke-dasharray="'+Math.max(.04,pct-Math.min(pct*.12,.55))+' 100" stroke-dashoffset="'+(-offset)+'" transform="rotate(-90 60 60)"><title>'+esc(r.label+" · "+insN(r.requests)+" 次")+'</title></circle>';
+    const arcTip=r.label+" · "+insN(r.requests)+" 次";
+    arc+='<circle cx="60" cy="60" r="49" pathLength="100" fill="none" stroke="'+color+'" stroke-width="13" stroke-dasharray="'+Math.max(.04,pct-Math.min(pct*.12,.55))+' 100" stroke-dashoffset="'+(-offset)+'" transform="rotate(-90 60 60)" data-ad-tip="'+esc(arcTip)+'" aria-label="'+esc(arcTip)+'"/>';
     offset+=pct;
     return '<button '+(mode&&r.key?'data-scope="'+esc(r.key)+'"':'disabled')+' title="'+esc(r.label)+'"><svg width="9" height="9"><circle cx="4.5" cy="4.5" r="4" fill="'+color+'"/></svg><span>'+esc(r.label)+'</span><b>'+insN(r.requests)+'</b><small>'+(pct<.1?"&lt;0.1":pct.toFixed(1))+'%</small></button>';
   }).join("");

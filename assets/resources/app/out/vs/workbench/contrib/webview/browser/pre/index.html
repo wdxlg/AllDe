@@ -5,7 +5,7 @@
 	<meta charset="UTF-8">
 
 	<meta http-equiv="Content-Security-Policy"
-		content="default-src 'none'; script-src 'sha256-l+Oto2LWSfBP5Re/uVZiFfiDp22JOi6RPkjVTd1k9eE=' 'self'; frame-src 'self'; style-src 'unsafe-inline';">
+		content="default-src 'none'; script-src 'sha256-LhKMcafg1N1ssH6R0no2owP3aHcYMeP7hi0w/mDmrPo=' 'self'; frame-src 'self'; style-src 'unsafe-inline';">
 
 	<!-- Disable pinch zooming -->
 	<meta name="viewport"
@@ -284,7 +284,8 @@
 			word-break: break-word;
 			pointer-events: none;
 			user-select: none;
-			overflow: visible;
+			max-height: min(340px, calc(100vh - 24px));
+			overflow: hidden;
 			color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground, #E6EDF6));
 			background: color-mix(in srgb, var(--vscode-editorHoverWidget-background, var(--ad-bg-menu)) 90%, transparent);
 			backdrop-filter: blur(18px) saturate(145%);
@@ -1448,7 +1449,8 @@
 							}
 							if (!(/** @type {any} */ (contentDocument)).__alldeTipReady) {
 								(/** @type {any} */ (contentDocument)).__alldeTipReady = true;
-								let tipEl = null, activeEl = null, pendingHit = null, showTimer = 0, watchTimer = 0, lx = 0, lastMoveAt = 0;
+								let tipEl = null, activeEl = null, pendingHit = null, showTimer = 0, watchTimer = 0, lx = 0, ly = 0, lastMoveAt = 0;
+								const observedRoots = new WeakSet();
 								const hide = () => {
 									if (showTimer) { contentWindow.clearTimeout(showTimer); showTimer = 0; }
 									if (watchTimer) { contentWindow.clearInterval(watchTimer); watchTimer = 0; }
@@ -1468,7 +1470,7 @@
 										}
 									} catch {}
 									try {
-										for (const pop of contentDocument.querySelectorAll('.tc-menu, .tc-cmenu, .tc-search, .tc-wpop, .oc-mp, .ctxm, .mem-cm, .ocmenu, .rule-name-options, :popover-open:not(.ad-wv-tip)')) {
+										for (const pop of contentDocument.querySelectorAll('.tc-menu, .tc-cmenu, .tc-search, .tc-wpop, .oc-mp, .oc-themed-select-menu, .ctxm, .mem-cm, .ocmenu, .rule-name-options, :popover-open:not(.ad-wv-tip)')) {
 											if (pop.offsetWidth > 2 && pop.offsetHeight > 2) {
 												const cs = contentWindow.getComputedStyle(pop);
 												if (cs.display !== 'none' && cs.visibility !== 'hidden' && Number(cs.opacity) > 0.05) {
@@ -1480,10 +1482,23 @@
 									return false;
 								};
 								const dismiss = () => { lastMoveAt = 0; hide(); };
+								const isSvgTitle = (n) => !!n && n.nodeType === 1 && String(n.tagName || '').toLowerCase() === 'title' && (n.namespaceURI === 'http://www.w3.org/2000/svg' || (typeof n.closest === 'function' && !!n.closest('svg')));
+								const stripSvgTitle = (tNode) => {
+									if (!isSvgTitle(tNode)) return '';
+									const txt = String(tNode.textContent || '').trim();
+									const parent = tNode.parentElement;
+									try { tNode.remove(); } catch {}
+									if (parent && txt) {
+										parent.setAttribute('data-ad-tip', txt);
+										if (!parent.hasAttribute('aria-label')) parent.setAttribute('aria-label', txt);
+									}
+									return txt;
+								};
 								const strip = (hit) => {
 									if (!hit || typeof hit.hasAttribute !== 'function') return '';
 									const tg = String(hit.tagName || '').toLowerCase();
-									if (tg === 'title' || tg === 'style' || tg === 'script') return '';
+									if (tg === 'title') return isSvgTitle(hit) ? stripSvgTitle(hit) : '';
+									if (tg === 'style' || tg === 'script') return '';
 									if (tg === 'iframe' || tg === 'webview') {
 										if (hit.hasAttribute('title')) {
 											const t = String(hit.getAttribute('title') || '').trim();
@@ -1502,37 +1517,48 @@
 									}
 									return String(hit.getAttribute('data-ad-tip') || '').trim();
 								};
+								const observeRoot = (root) => {
+									if (!root || observedRoots.has(root)) return;
+									observedRoots.add(root);
+									sanitize(root);
+									if (typeof (/** @type {any} */ (contentWindow)).MutationObserver === 'function') {
+										const obs = new (/** @type {any} */ (contentWindow)).MutationObserver((records) => {
+											for (const m of records) {
+												if (m.type === 'attributes') {
+													const elNode = m.target;
+													if (elNode && elNode.nodeType === 1 && elNode.hasAttribute?.('title')) {
+														const nx = strip(elNode);
+														if (elNode === activeEl) {
+															if (nx && tipEl?.classList.contains('is-visible')) tipEl.textContent = nx;
+															else if (!nx) hide();
+														}
+													}
+												} else if (m.type === 'childList') {
+													for (const added of m.addedNodes) {
+														if (added && added.nodeType === 1) sanitize(added);
+													}
+												}
+											}
+										});
+										try { obs.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['title'] }); } catch {}
+									}
+								};
 								const sanitize = (root) => {
-									if (!root || root.nodeType !== 1) return;
+									if (!root || (root.nodeType !== 1 && root.nodeType !== 11)) return;
 									try {
-										if (root.hasAttribute?.('title')) strip(root);
+										if (root.nodeType === 1) {
+											if (isSvgTitle(root)) { stripSvgTitle(root); return; }
+											if (root.hasAttribute?.('title')) strip(root);
+											if (root.shadowRoot) observeRoot(root.shadowRoot);
+										}
 										if (typeof root.querySelectorAll === 'function') {
 											for (const elNode of root.querySelectorAll('[title]')) strip(elNode);
+											for (const tNode of root.querySelectorAll('title')) { if (isSvgTitle(tNode)) stripSvgTitle(tNode); }
+											for (const elNode of root.querySelectorAll('*')) { if (elNode.shadowRoot) observeRoot(elNode.shadowRoot); }
 										}
 									} catch {}
 								};
-								sanitize(contentDocument.documentElement);
-								if (typeof (/** @type {any} */ (contentWindow)).MutationObserver === 'function' && contentDocument.documentElement) {
-									const docMut = new (/** @type {any} */ (contentWindow)).MutationObserver((records) => {
-										for (const m of records) {
-											if (m.type === 'attributes') {
-												const elNode = m.target;
-												if (elNode && elNode.nodeType === 1 && elNode.hasAttribute?.('title')) {
-													const nx = strip(elNode);
-													if (elNode === activeEl) {
-														if (nx && tipEl?.classList.contains('is-visible')) tipEl.textContent = nx;
-														else if (!nx) hide();
-													}
-												}
-											} else if (m.type === 'childList') {
-												for (const added of m.addedNodes) {
-													if (added && added.nodeType === 1) sanitize(added);
-												}
-											}
-										}
-									});
-									try { docMut.observe(contentDocument.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['title'] }); } catch {}
-								}
+								observeRoot(contentDocument.documentElement);
 								const arm = (hit) => {
 									const txt = strip(hit);
 									if (!txt) return;
@@ -1562,9 +1588,14 @@
 										const vw = contentWindow.innerWidth || 800, vh = contentWindow.innerHeight || 600;
 										const ax = r.width > 240 && lx >= r.left && lx <= r.right ? lx : r.left + r.width / 2;
 										const left = Math.max(8, Math.min(Math.round(ax - tw / 2), vw - tw - 8));
-										let top = Math.round(r.bottom + 6);
-										if (top + th + 8 > vh && r.top - th - 6 >= 6) top = Math.round(r.top - th - 6);
-										else top = Math.max(8, Math.min(top, vh - th - 8));
+										const tallAnchor = r.height > 120 && ly >= r.top && ly <= r.bottom;
+										let top = tallAnchor ? Math.round(ly + 14) : Math.round(r.bottom + 6);
+										if (top + th + 8 > vh) {
+											const alt = tallAnchor ? Math.round(ly - th - 10) : Math.round(r.top - th - 6);
+											top = alt >= 6 ? alt : Math.max(8, Math.min(top, vh - th - 8));
+										} else {
+											top = Math.max(8, Math.min(top, vh - th - 8));
+										}
 										tipEl.style.left = left + 'px'; tipEl.style.top = top + 'px';
 										tipEl.classList.add('is-visible');
 										if (!watchTimer) {
@@ -1578,6 +1609,7 @@
 								};
 								contentDocument.addEventListener('pointermove', (ev) => {
 									lx = ev.clientX;
+									ly = ev.clientY;
 									lastMoveAt = Date.now();
 									if (pendingHit && ev.buttons === 0) {
 										const h = pendingHit;
@@ -1592,6 +1624,7 @@
 									if (path) {
 										for (const n of path) {
 											if (!n || n === contentDocument || n === contentWindow || n === contentDocument.documentElement || n === contentDocument.body) break;
+											if (n.nodeType === 11 && (/** @type {any} */ (n)).host) { observeRoot(n); continue; }
 											const elNode = /** @type {HTMLElement} */ (n);
 											if (elNode.nodeType === 1 && typeof elNode.hasAttribute === 'function' && (elNode.hasAttribute('title') || elNode.hasAttribute('data-ad-tip'))) { hit = elNode; break; }
 										}
@@ -1607,6 +1640,7 @@
 									const txt = strip(hit);
 									if (!txt) return;
 									lx = ev.clientX;
+									ly = ev.clientY;
 									if (!lastMoveAt || Date.now() - lastMoveAt > 800) { pendingHit = hit; return; }
 									arm(hit);
 								}, { capture: true, passive: true });

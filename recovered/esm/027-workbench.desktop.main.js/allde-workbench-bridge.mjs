@@ -477,7 +477,8 @@ const BRIDGE_CSS = `
   word-break: break-word;
   pointer-events: none;
   user-select: none;
-  overflow: visible;
+  max-height: min(340px, calc(100vh - 24px));
+  overflow: hidden;
   color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground, #E6EDF6));
   background: color-mix(in srgb, var(--vscode-editorHoverWidget-background, #1E2330) 90%, transparent);
   backdrop-filter: blur(20px) saturate(145%);
@@ -545,12 +546,13 @@ export function installAllDeFluentTooltips(doc = globalThis.document) {
     hideTip();
   };
 
+  const observedRoots = new WeakSet();
   const hasCustomHoverVisible = (targetEl = activeEl) => {
     try {
       if (doc.querySelector("select:open")) return true;
     } catch {}
     try {
-      for (const n of doc.querySelectorAll(".monaco-hover, .context-view, .monaco-menu-container, .oc-mp, :popover-open:not(.ad-fluent-tooltip)")) {
+      for (const n of doc.querySelectorAll(".monaco-hover, .context-view, .monaco-menu-container, .oc-mp, .oc-themed-select-menu, :popover-open:not(.ad-fluent-tooltip)")) {
         if (n.offsetWidth > 2 && n.offsetHeight > 2) {
           const cs = win.getComputedStyle(n);
           if (cs.display !== "none" && cs.visibility !== "hidden" && Number(cs.opacity) > 0.05) {
@@ -562,11 +564,26 @@ export function installAllDeFluentTooltips(doc = globalThis.document) {
     return false;
   };
 
-  // Permanently migrate native [title] -> [data-ad-tip] so Chromium's rectangular white-bordered OS tooltip never fires.
+  const isSvgTitle = (n) => !!n && n.nodeType === 1 && String(n.tagName || "").toLowerCase() === "title" && (n.namespaceURI === "http://www.w3.org/2000/svg" || (typeof n.closest === "function" && !!n.closest("svg")));
+
+  const stripSvgTitle = (tNode) => {
+    if (!isSvgTitle(tNode)) return "";
+    const text = String(tNode.textContent || "").trim();
+    const parent = tNode.parentElement;
+    try { tNode.remove(); } catch {}
+    if (parent && text) {
+      parent.setAttribute("data-ad-tip", text);
+      if (!parent.hasAttribute("aria-label")) parent.setAttribute("aria-label", text);
+    }
+    return text;
+  };
+
+  // Permanently migrate native [title] & SVG <title> -> [data-ad-tip] so Chromium's rectangular white-bordered OS tooltip never fires.
   const stripNativeTitle = (hit) => {
     if (!hit || typeof hit.hasAttribute !== "function") return "";
     const tag = String(hit.tagName || "").toLowerCase();
-    if (tag === "title" || tag === "style" || tag === "script") return "";
+    if (tag === "title") return isSvgTitle(hit) ? stripSvgTitle(hit) : "";
+    if (tag === "style" || tag === "script") return "";
     if (tag === "iframe" || tag === "webview") {
       if (hit.hasAttribute("title")) {
         const t = String(hit.getAttribute("title") || "").trim();
@@ -591,38 +608,50 @@ export function installAllDeFluentTooltips(doc = globalThis.document) {
     return String(hit.getAttribute("data-ad-tip") || "").trim();
   };
 
+  const observeRoot = (root) => {
+    if (!root || observedRoots.has(root)) return;
+    observedRoots.add(root);
+    sanitizeSubtree(root);
+    if (typeof win.MutationObserver === "function") {
+      const docMut = new win.MutationObserver((records) => {
+        for (const m of records) {
+          if (m.type === "attributes") {
+            const el = m.target;
+            if (el && el.nodeType === 1 && el.hasAttribute?.("title")) {
+              const next = stripNativeTitle(el);
+              if (el === activeEl) {
+                if (next && tipNode?.classList.contains("is-visible")) tipNode.textContent = next;
+                else if (!next) hideTip();
+              }
+            }
+          } else if (m.type === "childList") {
+            for (const added of m.addedNodes) {
+              if (added && added.nodeType === 1) sanitizeSubtree(added);
+            }
+          }
+        }
+      });
+      try { docMut.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ["title"] }); } catch {}
+    }
+  };
+
   const sanitizeSubtree = (root) => {
-    if (!root || root.nodeType !== 1) return;
+    if (!root || (root.nodeType !== 1 && root.nodeType !== 11)) return;
     try {
-      if (root.hasAttribute?.("title")) stripNativeTitle(root);
+      if (root.nodeType === 1) {
+        if (isSvgTitle(root)) { stripSvgTitle(root); return; }
+        if (root.hasAttribute?.("title")) stripNativeTitle(root);
+        if (root.shadowRoot) observeRoot(root.shadowRoot);
+      }
       if (typeof root.querySelectorAll === "function") {
         for (const el of root.querySelectorAll("[title]")) stripNativeTitle(el);
+        for (const tNode of root.querySelectorAll("title")) { if (isSvgTitle(tNode)) stripSvgTitle(tNode); }
+        for (const el of root.querySelectorAll("*")) { if (el.shadowRoot) observeRoot(el.shadowRoot); }
       }
     } catch {}
   };
 
-  sanitizeSubtree(doc.documentElement);
-  if (typeof win.MutationObserver === "function" && doc.documentElement) {
-    const docMut = new win.MutationObserver((records) => {
-      for (const m of records) {
-        if (m.type === "attributes") {
-          const el = m.target;
-          if (el && el.nodeType === 1 && el.hasAttribute?.("title")) {
-            const next = stripNativeTitle(el);
-            if (el === activeEl) {
-              if (next && tipNode?.classList.contains("is-visible")) tipNode.textContent = next;
-              else if (!next) hideTip();
-            }
-          }
-        } else if (m.type === "childList") {
-          for (const added of m.addedNodes) {
-            if (added && added.nodeType === 1) sanitizeSubtree(added);
-          }
-        }
-      }
-    });
-    try { docMut.observe(doc.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["title"] }); } catch {}
-  }
+  observeRoot(doc.documentElement);
 
   const placeTip = (targetEl, text) => {
     if (!doc.body || !targetEl?.isConnected || !text || doc.visibilityState === "hidden") return;
@@ -654,9 +683,11 @@ export function installAllDeFluentTooltips(doc = globalThis.document) {
     const anchorX = rect.width > 260 && lastX >= rect.left && lastX <= rect.right ? lastX : rect.left + rect.width / 2;
     let left = Math.round(anchorX - tw / 2);
     left = Math.max(8, Math.min(left, vw - tw - 8));
-    let top = Math.round(rect.bottom + 7);
-    if (top + th + 8 > vh && rect.top - th - 7 >= 6) {
-      top = Math.round(rect.top - th - 7);
+    const tallAnchor = rect.height > 120 && lastY >= rect.top && lastY <= rect.bottom;
+    let top = tallAnchor ? Math.round(lastY + 14) : Math.round(rect.bottom + 7);
+    if (top + th + 8 > vh) {
+      const alt = tallAnchor ? Math.round(lastY - th - 10) : Math.round(rect.top - th - 7);
+      top = alt >= 6 ? alt : Math.max(8, Math.min(top, vh - th - 8));
     } else {
       top = Math.max(8, Math.min(top, vh - th - 8));
     }
@@ -690,6 +721,7 @@ export function installAllDeFluentTooltips(doc = globalThis.document) {
     if (path) {
       for (const n of path) {
         if (!n || n === doc || n === win || n === doc.documentElement || n === doc.body) break;
+        if (n.nodeType === 11 && n.host) { observeRoot(n); continue; }
         if (n.nodeType === 1 && typeof n.hasAttribute === "function" && (n.hasAttribute("title") || n.hasAttribute("data-ad-tip"))) {
           return n;
         }

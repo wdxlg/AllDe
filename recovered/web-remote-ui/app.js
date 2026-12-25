@@ -1055,11 +1055,11 @@ window.OC_MP_EXTERNAL_CSS = true;
     if (t && t.kind === "desk") renderDeskTab(t);
     if (t && t.kind === "ide") { if (t.desk) renderDeskTab(t); else if (t.reloadIde && t.ideState && t.ideState.data) t.reloadIde(); }
   }
-  function closeTab(id, force) {
+  async function closeTab(id, force) {
     const i = S.tabs.findIndex((t) => t.id === id); if (i < 0) return;
     const t = S.tabs[i];
     if (t.kind === "dock") { dockGoHome(t.item); return; } // 关掉页面 = 窗口放回原处
-    if (!force && t.dirty && !confirm("「" + t.title + "」有未保存的修改，确定放弃？")) return;
+    if (!force && t.dirty && !(await wrConfirm("「" + t.title + "」有未保存的修改，确定放弃？"))) return;
     // webui-live-fix r3：网页端关掉电脑上的页面标签：标题栏页面（MCP / 市场 …）和电脑上一样关掉；其它的只在网页端隐藏
     if (t.kind === "desk" && !force) { S.deskClosed.add(id); const pg = pageOf(String((t.desk && t.desk.label) || t.title)); if (pg) deskCommand("allde.pageToggle." + pg.name, "已在电脑上关闭「" + pg.title + "」"); }
     if (t.wv) { t.wv.stopped = true; WV.byId.delete(t.wv.id); t.wv = null; }
@@ -1225,7 +1225,7 @@ window.OC_MP_EXTERNAL_CSS = true;
   }
   async function reloadTab(t, force) {
     t = t || activeTab(); if (!t || t.kind !== "file") return;
-    if (!force && t.dirty && !confirm("放弃「" + t.title + "」未保存的修改并重新加载？")) return;
+    if (!force && t.dirty && !(await wrConfirm("放弃「" + t.title + "」未保存的修改并重新加载？"))) return;
     try { const f = await api("files/read?root=" + t.root + "&path=" + encodeURIComponent(t.path)); t.file = f; t.dirty = false; renderEditor(t); renderTabs(); }
     catch (e) { fail(e); }
   }
@@ -3274,8 +3274,8 @@ window.OC_MP_EXTERNAL_CSS = true;
       items.push({
         label: cur ? (p.shown || cur.slice(0, 20)) + "（点此修改…）" : "未设置（点此输入…）",
         close: true,
-        run: () => {
-          const next = window.prompt(title + (p.description ? "\n" + p.description : "") + "\n（留空 = 不发送）", cur);
+        run: async () => {
+          const next = await wrPrompt(title + (p.description ? "\n" + p.description : "") + "\n（留空 = 不发送）", cur);
           if (next == null) return;
           setModelCfg(owner, cfg.model, p.key, String(next).trim(), title);
         }
@@ -3456,7 +3456,7 @@ window.OC_MP_EXTERNAL_CSS = true;
     const input = $("composer-input");
     const owner = viewToken(), flight = flightKey();
     if (!text || sendsInFlight.has(flight) || (owner.key && (!actionView(owner) || S.chat.active))) return;
-    { const kind = secretKind(text); if (kind && !confirm("要发送的内容里像有" + kind + "。\n对话会保存在电脑上并发给模型服务商；密钥/令牌一旦发出就应当视为已泄露。\n\n仍然发送？")) { status("已取消发送：请先删掉里面的密钥/令牌"); return; } }
+    { const kind = secretKind(text); if (kind && !(await wrConfirm("要发送的内容里像有" + kind + "。\n对话会保存在电脑上并发给模型服务商；密钥/令牌一旦发出就应当视为已泄露。\n\n仍然发送？"))) { status("已取消发送：请先删掉里面的密钥/令牌"); return; } }
     sendsInFlight.add(flight); updateComposer();
     const model = chosenModel();
     try {
@@ -4687,7 +4687,7 @@ window.OC_MP_EXTERNAL_CSS = true;
     const rec = el("a", "action-label codicon codicon-record-keys oc-ide-iconbtn"); rec.title = "按按键搜索";
     rec.onclick = () => recordKey((k) => { search.value = st.q = k; load(); });
     const add = el("a", "monaco-button monaco-text-button oc-ide-btn", "添加快捷键");
-    add.onclick = () => { const cmd = prompt("命令 ID（例如 workbench.action.files.save）"); if (!cmd) return; recordKey((k) => { const when = prompt("条件（when，可留空）", "") || ""; kbSet({ action: "add", command: cmd.trim(), key: k, when }); }); };
+    add.onclick = async () => { const cmd = await wrPrompt("命令 ID（例如 workbench.action.files.save）"); if (!cmd) return; recordKey(async (k) => { const when = (await wrPrompt("条件（when，可留空）", "")) || ""; kbSet({ action: "add", command: cmd.trim(), key: k, when }); }); };
     const count = el("span", "oc-ide-count");
     head.append(search, rec, add, count);
     const list = el("div", "oc-ide-list oc-ide-kblist");
@@ -4812,11 +4812,11 @@ window.OC_MP_EXTERNAL_CSS = true;
     if (DBG.data) { const bps = DBG.data.breakpoints; const i = bps.findIndex((b) => b.root === t.root && b.path === t.path && b.line === line); if (i >= 0) bps.splice(i, 1); else bps.push({ id: "tmp", root: t.root, path: t.path, line, enabled: true }); syncGutter(t, true, true); }
     toggleBreakpoint(t.root, t.path, line);
   }
-  function debugStart(noDebug) {
+  async function debugStart(noDebug) {
     noDebug = noDebug === true;
     const d = DBG.data; const cfgs = (d && d.configs) || [];
     const pick = cfgs.find((c) => c.name + "|" + c.folder === DBG.cfg) || cfgs[0];
-    if (!pick) { if (!S.roots.length) { toast("没有打开的工作区", true); return; } if (confirm("没有 launch.json 启动配置。用电脑上的默认方式启动调试？")) debugCall("debug/start", { name: "", noDebug }, "已开始" + (noDebug ? "运行" : "调试")); return; }
+    if (!pick) { if (!S.roots.length) { toast("没有打开的工作区", true); return; } if (await wrConfirm("没有 launch.json 启动配置。用电脑上的默认方式启动调试？")) debugCall("debug/start", { name: "", noDebug }, "已开始" + (noDebug ? "运行" : "调试")); return; }
     showPanel("debug"); togglePanel(true);
     debugCall("debug/start", { name: pick.name, folder: pick.folder, noDebug }, (noDebug ? "已开始运行：" : "已开始调试：") + pick.name);
   }
@@ -4889,13 +4889,13 @@ window.OC_MP_EXTERNAL_CSS = true;
         const cb = el("input"); cb.type = "checkbox"; cb.checked = bp.enabled; cb.onclick = (e) => { e.stopPropagation(); debugCall("debug/breakpoint", { action: "enable", id: bp.id, enabled: cb.checked }); };
         r.append(cb, el("span", "oc-dbg-fname", bp.root >= 0 ? baseName(bp.path) : bp.path), el("span", "oc-dbg-floc", (bp.root >= 0 ? dirName(bp.path) + " " : "") + bp.line));
         if (bp.condition) r.appendChild(el("span", "oc-dbg-cond", "条件：" + bp.condition));
-        const ed = el("a", "action-label codicon codicon-edit"); ed.title = "编辑条件"; ed.onclick = (e) => { e.stopPropagation(); const c = prompt("断点条件（表达式为真时才暂停，留空去掉条件）", bp.condition || ""); if (c !== null) debugCall("debug/breakpoint", { action: "condition", id: bp.id, condition: c }); };
+        const ed = el("a", "action-label codicon codicon-edit"); ed.title = "编辑条件"; ed.onclick = async (e) => { e.stopPropagation(); const c = await wrPrompt("断点条件（表达式为真时才暂停，留空去掉条件）", bp.condition || ""); if (c !== null) debugCall("debug/breakpoint", { action: "condition", id: bp.id, condition: c }); };
         const rm = el("a", "action-label codicon codicon-close"); rm.title = "删除断点"; rm.onclick = (e) => { e.stopPropagation(); debugCall("debug/breakpoint", { action: "remove", id: bp.id }); };
         r.append(ed, rm);
         r.onclick = () => { if (bp.root >= 0) openFile(bp.root, bp.path, { line: bp.line, col: 0, len: 0 }); };
         b.appendChild(r);
       }
-    }, d.breakpoints.length ? [["close-all", "删除所有断点", () => { if (confirm("删除所有断点？")) debugCall("debug/breakpoint", { action: "clear" }); }]] : null);
+    }, d.breakpoints.length ? [["close-all", "删除所有断点", async () => { if (await wrConfirm("删除所有断点？")) debugCall("debug/breakpoint", { action: "clear" }); }]] : null);
     section("tasks", "任务", (b) => { DBG.taskBody = b; fillTasks(b); }, [["refresh", "刷新任务", () => loadTasks()]]);
     host.scrollTop = sc;
   }
@@ -4930,7 +4930,7 @@ window.OC_MP_EXTERNAL_CSS = true;
     try { await api("files/read?root=" + S.root + "&path=" + encodeURIComponent(".vscode/launch.json")); openFile(S.root, ".vscode/launch.json"); }
     catch (e) {
       if (e.status !== 404) { fail(e); return; }
-      if (!confirm("工作区还没有 .vscode/launch.json，现在创建一个？")) return;
+      if (!(await wrConfirm("工作区还没有 .vscode/launch.json，现在创建一个？"))) return;
       try { await api("files/create", { method: "POST", body: { root: S.root, path: ".vscode", dir: true } }); } catch {}
       try { await api("files/create", { method: "POST", body: { root: S.root, path: ".vscode/launch.json", text: '{\n  "version": "0.2.0",\n  "configurations": [\n    {\n      "type": "node",\n      "request": "launch",\n      "name": "启动程序",\n      "program": "${workspaceFolder}/index.js"\n    }\n  ]\n}\n' } }); openFile(S.root, ".vscode/launch.json"); }
       catch (e2) { fail(e2); }
@@ -5282,9 +5282,9 @@ window.OC_MP_EXTERNAL_CSS = true;
         { label: "新建文本文件", key: K("Ctrl+N"), run: () => startCreate("file") }, { label: "新建文件...", run: () => startCreate("file") }, { label: "新建文件夹...", run: () => startCreate("folder") }, sep,
         { label: "打开文件...", key: K("Ctrl+P"), run: quickOpen }, { label: "在电脑上打开文件夹...", run: () => deskCommand("workbench.action.files.openFolder", "已在电脑上弹出「打开文件夹」") }, { label: "在电脑上新建窗口", key: K("Ctrl+Shift+N"), run: () => deskCommand("workbench.action.newWindow", "已在电脑上新建窗口") }, sep,
         { label: "保存", key: K("Ctrl+S"), disabled: !file, run: () => saveTab() }, { label: "全部保存", disabled: !S.tabs.some((x) => x.dirty), run: () => S.tabs.filter((x) => x.dirty).forEach((x) => saveTab(x)) }, sep,
-        { label: "还原文件", disabled: !file, run: () => t && reloadTab(t, true) }, { label: "关闭编辑器", key: "Alt+W", disabled: !t, run: () => S.active && closeTab(S.active) }, { label: "关闭所有编辑器", disabled: !S.tabs.length, run: () => [...S.tabs].forEach((x) => closeTab(x.id)) }, sep,
+        { label: "还原文件", disabled: !file, run: () => t && reloadTab(t, true) }, { label: "关闭编辑器", key: "Alt+W", disabled: !t, run: () => S.active && closeTab(S.active) }, { label: "关闭所有编辑器", disabled: !S.tabs.length, run: async () => { for (const x of [...S.tabs]) await closeTab(x.id); } }, sep,
         { label: "首选项: 设置", key: K("Ctrl+,"), run: () => openIdeTab("settings") }, { label: "首选项: 键盘快捷方式", key: K("Ctrl+K Ctrl+S"), run: () => openIdeTab("keybindings") }, sep,
-        { label: S.local ? "退出网页端登录（本机访问免密码）" : "退出网页端登录", run: () => { if (confirm("退出网页端登录？")) logout(); } }] },
+        { label: S.local ? "退出网页端登录（本机访问免密码）" : "退出网页端登录", run: async () => { if (await wrConfirm("退出网页端登录？")) logout(); } }] },
       { label: "编辑(E)", items: [
         { label: "撤消", key: K("Ctrl+Z"), run: () => editOp("undo") }, { label: "恢复", key: K("Ctrl+Y"), run: () => editOp("redo") }, sep,
         { label: "剪切", key: K("Ctrl+X"), run: () => editOp("cut") }, { label: "复制", key: K("Ctrl+C"), run: () => editOp("copy") }, { label: "粘贴", key: K("Ctrl+V"), run: () => editOp("paste") }, sep,
@@ -6548,7 +6548,7 @@ window.OC_MP_EXTERNAL_CSS = true;
     initPendingPill();
     for (const b of document.querySelectorAll("#activitybar .action-item[data-view]")) b.onclick = () => activityClick(b.dataset.view);
     for (const b of document.querySelectorAll("#mobilebar .action-item")) b.onclick = () => setMobile(b.dataset.m);
-    $("logout").onclick = (e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); showMenu(r.right - 220, r.bottom + 2, [{ label: "网页端已登录" + (S.me && S.me.workspaceName ? "（" + S.me.workspaceName + "）" : ""), disabled: true, run: () => {} }, "-", { label: "退出网页端登录", run: () => { if (confirm("退出网页端登录？")) logout(); } }], e.currentTarget); };
+    $("logout").onclick = (e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); showMenu(r.right - 220, r.bottom + 2, [{ label: "网页端已登录" + (S.me && S.me.workspaceName ? "（" + S.me.workspaceName + "）" : ""), disabled: true, run: () => {} }, "-", { label: "退出网页端登录", run: async () => { if (await wrConfirm("退出网页端登录？")) logout(); } }], e.currentTarget); };
     initDebugConsole();
     for (const id of ["outline-pane", "timeline-pane"]) { const pane = $(id), h = pane.querySelector(".pane-header"); h.onclick = () => { const open = !pane.classList.contains("expanded"); pane.classList.toggle("expanded", open); pane.classList.toggle("collapsed", !open); h.classList.toggle("expanded", open); h.setAttribute("aria-expanded", open ? "true" : "false"); h.firstElementChild.className = "codicon codicon-view-pane-container-" + (open ? "expanded" : "collapsed"); }; }
     $("sb-problems").onclick = () => { togglePanel(true); showPanel("problems"); };
@@ -6629,6 +6629,236 @@ window.OC_MP_EXTERNAL_CSS = true;
     catch (x) { err.textContent = x.message; }
     finally { btn.disabled = false; }
   });
+  function wrDialog(opts) {
+    return new Promise((resolve) => {
+      const backdrop = el("div", "ad-wr-modal-backdrop");
+      const box = el("div", "ad-wr-modal");
+      box.setAttribute("role", "dialog");
+      box.setAttribute("aria-modal", "true");
+      box.appendChild(el("p", "ad-wr-modal-msg", String(opts.message || "")));
+      let input = null;
+      if (opts.prompt) {
+        input = el("input", "ad-wr-modal-input");
+        input.type = "text";
+        input.value = opts.defaultValue != null ? String(opts.defaultValue) : "";
+        box.appendChild(input);
+      }
+      const actions = el("div", "ad-wr-modal-actions");
+      const cancelBtn = el("button", "ad-wr-modal-btn", opts.cancelLabel || "取消");
+      cancelBtn.type = "button";
+      const okBtn = el("button", "ad-wr-modal-btn primary", opts.okLabel || "确定");
+      okBtn.type = "button";
+      actions.append(cancelBtn, okBtn);
+      box.appendChild(actions);
+      backdrop.appendChild(box);
+      const done = (val) => {
+        document.removeEventListener("keydown", onKey, true);
+        backdrop.remove();
+        resolve(val);
+      };
+      const onKey = (ev) => {
+        if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); done(opts.prompt ? null : false); }
+        else if (ev.key === "Enter") { ev.preventDefault(); ev.stopPropagation(); done(opts.prompt ? input.value : true); }
+      };
+      cancelBtn.onclick = () => done(opts.prompt ? null : false);
+      okBtn.onclick = () => done(opts.prompt ? input.value : true);
+      backdrop.addEventListener("mousedown", (ev) => { if (ev.target === backdrop) done(opts.prompt ? null : false); });
+      document.addEventListener("keydown", onKey, true);
+      document.body.appendChild(backdrop);
+      if (input) { input.focus(); input.select(); } else okBtn.focus();
+    });
+  }
+  function wrConfirm(message) { return wrDialog({ message, prompt: false }); }
+  function wrPrompt(message, defaultValue) { return wrDialog({ message, prompt: true, defaultValue }); }
+  (function installWrTooltips() {
+    let tipEl = null, activeEl = null, pendingHit = null, showTimer = 0, watchTimer = 0, lx = 0, ly = 0, lastMoveAt = 0;
+    const observedRoots = new WeakSet();
+    const hide = () => {
+      if (showTimer) { clearTimeout(showTimer); showTimer = 0; }
+      if (watchTimer) { clearInterval(watchTimer); watchTimer = 0; }
+      pendingHit = null; activeEl = null;
+      if (tipEl) {
+        tipEl.classList.remove("is-visible");
+        try { if (typeof tipEl.hidePopover === "function" && tipEl.matches(":popover-open")) tipEl.hidePopover(); } catch {}
+      }
+    };
+    const isOccluded = (hit) => {
+      try { if (document.querySelector("select:open")) return true; } catch {}
+      try {
+        for (const pop of document.querySelectorAll("#ctxmenu:not(.hidden), .oc-mp, .oc-themed-select-menu, .ad-wr-modal-backdrop, :popover-open:not(.ad-wr-tip)")) {
+          if (pop.offsetWidth > 2 && pop.offsetHeight > 2) {
+            const cs = getComputedStyle(pop);
+            if (cs.display !== "none" && cs.visibility !== "hidden" && Number(cs.opacity) > 0.05) {
+              if (!hit || !pop.contains(hit)) return true;
+            }
+          }
+        }
+      } catch {}
+      return false;
+    };
+    const dismiss = () => { lastMoveAt = 0; hide(); };
+    const isSvgTitle = (n) => !!n && n.nodeType === 1 && String(n.tagName || "").toLowerCase() === "title" && (n.namespaceURI === "http://www.w3.org/2000/svg" || (typeof n.closest === "function" && !!n.closest("svg")));
+    const stripSvgTitle = (tNode) => {
+      if (!isSvgTitle(tNode)) return "";
+      const txt = String(tNode.textContent || "").trim();
+      const parent = tNode.parentElement;
+      try { tNode.remove(); } catch {}
+      if (parent && txt) {
+        parent.setAttribute("data-ad-tip", txt);
+        if (!parent.hasAttribute("aria-label")) parent.setAttribute("aria-label", txt);
+      }
+      return txt;
+    };
+    const strip = (hit) => {
+      if (!hit || typeof hit.hasAttribute !== "function") return "";
+      const tg = String(hit.tagName || "").toLowerCase();
+      if (tg === "title") return isSvgTitle(hit) ? stripSvgTitle(hit) : "";
+      if (tg === "style" || tg === "script") return "";
+      if (tg === "iframe" || tg === "webview") {
+        if (hit.hasAttribute("title")) {
+          const t = String(hit.getAttribute("title") || "").trim();
+          if (t && !hit.hasAttribute("aria-label")) hit.setAttribute("aria-label", t);
+          hit.removeAttribute("title");
+        }
+        return "";
+      }
+      if (hit.hasAttribute("title")) {
+        const txt = String(hit.getAttribute("title") || "").trim();
+        hit.removeAttribute("title");
+        if (!txt) { hit.removeAttribute("data-ad-tip"); return ""; }
+        hit.setAttribute("data-ad-tip", txt);
+        if (!hit.hasAttribute("aria-label") && !String(hit.textContent || "").trim()) hit.setAttribute("aria-label", txt);
+        return txt;
+      }
+      return String(hit.getAttribute("data-ad-tip") || "").trim();
+    };
+    const observeRoot = (root) => {
+      if (!root || observedRoots.has(root)) return;
+      observedRoots.add(root);
+      sanitize(root);
+      if (typeof MutationObserver === "function") {
+        const mut = new MutationObserver((records) => {
+          for (const m of records) {
+            if (m.type === "attributes" && m.target && m.target.nodeType === 1 && m.target.hasAttribute?.("title")) {
+              const nx = strip(m.target);
+              if (m.target === activeEl) {
+                if (nx && tipEl?.classList.contains("is-visible")) tipEl.textContent = nx;
+                else if (!nx) hide();
+              }
+            } else if (m.type === "childList") {
+              for (const added of m.addedNodes) {
+                if (added && added.nodeType === 1) sanitize(added);
+              }
+            }
+          }
+        });
+        try { mut.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ["title"] }); } catch {}
+      }
+    };
+    const sanitize = (root) => {
+      if (!root || (root.nodeType !== 1 && root.nodeType !== 11)) return;
+      try {
+        if (root.nodeType === 1) {
+          if (isSvgTitle(root)) { stripSvgTitle(root); return; }
+          if (root.hasAttribute?.("title")) strip(root);
+          if (root.shadowRoot) observeRoot(root.shadowRoot);
+        }
+        if (typeof root.querySelectorAll === "function") {
+          for (const n of root.querySelectorAll("[title]")) strip(n);
+          for (const tn of root.querySelectorAll("title")) { if (isSvgTitle(tn)) stripSvgTitle(tn); }
+          for (const n of root.querySelectorAll("*")) { if (n.shadowRoot) observeRoot(n.shadowRoot); }
+        }
+      } catch {}
+    };
+    observeRoot(document.documentElement);
+    const arm = (hit) => {
+      const txt = strip(hit);
+      if (!txt) return;
+      activeEl = hit;
+      showTimer = setTimeout(() => {
+        showTimer = 0;
+        if (activeEl !== hit || !document.body || !hit.isConnected || document.visibilityState === "hidden" || isOccluded(hit)) return;
+        const s = String(hit.getAttribute("data-ad-tip") || txt).trim();
+        if (!s) return;
+        const r = hit.getBoundingClientRect();
+        if (r.width <= 0 && r.height <= 0) return;
+        if (!tipEl) {
+          tipEl = document.createElement("div");
+          tipEl.className = "ad-wr-tip";
+          tipEl.setAttribute("role", "tooltip");
+          try { tipEl.setAttribute("popover", "manual"); } catch {}
+          document.body.appendChild(tipEl);
+        }
+        try {
+          if (typeof tipEl.hidePopover === "function" && tipEl.matches(":popover-open")) tipEl.hidePopover();
+          if (typeof tipEl.showPopover === "function") tipEl.showPopover();
+        } catch {}
+        tipEl.textContent = s;
+        tipEl.style.left = "0px"; tipEl.style.top = "0px";
+        const tw = tipEl.offsetWidth || 150, th = tipEl.offsetHeight || 26;
+        const vw = window.innerWidth || 800, vh = window.innerHeight || 600;
+        const ax = r.width > 240 && lx >= r.left && lx <= r.right ? lx : r.left + r.width / 2;
+        const left = Math.max(8, Math.min(Math.round(ax - tw / 2), vw - tw - 8));
+        const tall = r.height > 120 && ly >= r.top && ly <= r.bottom;
+        let top = tall ? Math.round(ly + 14) : Math.round(r.bottom + 6);
+        if (top + th + 8 > vh) {
+          const alt = tall ? Math.round(ly - th - 10) : Math.round(r.top - th - 6);
+          top = alt >= 6 ? alt : Math.max(8, Math.min(top, vh - th - 8));
+        } else {
+          top = Math.max(8, Math.min(top, vh - th - 8));
+        }
+        tipEl.style.left = left + "px"; tipEl.style.top = top + "px";
+        tipEl.classList.add("is-visible");
+        if (!watchTimer) {
+          watchTimer = setInterval(() => {
+            if (!activeEl || !activeEl.isConnected || document.visibilityState === "hidden" || isOccluded(activeEl)) { hide(); return; }
+            const cr = activeEl.getBoundingClientRect();
+            if (cr.width <= 0 && cr.height <= 0) hide();
+          }, 220);
+        }
+      }, 260);
+    };
+    document.addEventListener("pointermove", (ev) => {
+      lx = ev.clientX; ly = ev.clientY; lastMoveAt = Date.now();
+      if (pendingHit && ev.buttons === 0) { const h = pendingHit; pendingHit = null; if (h.isConnected && !activeEl) arm(h); }
+    }, { capture: true, passive: true });
+    document.addEventListener("pointerover", (ev) => {
+      if (ev.buttons !== 0) { hide(); return; }
+      let hit = null;
+      const path = typeof ev.composedPath === "function" ? ev.composedPath() : null;
+      if (path) {
+        for (const n of path) {
+          if (!n || n === document || n === window || n === document.documentElement || n === document.body) break;
+          if (n.nodeType === 11 && n.host) { observeRoot(n); continue; }
+          if (n.nodeType === 1 && typeof n.hasAttribute === "function" && (n.hasAttribute("title") || n.hasAttribute("data-ad-tip"))) { hit = n; break; }
+        }
+      } else {
+        hit = ev.target && ev.target.closest ? ev.target.closest("[title], [data-ad-tip]") : null;
+      }
+      if (!hit || hit === document.documentElement || hit === document.body) { if (activeEl || pendingHit) hide(); return; }
+      const tg = String(hit.tagName || "").toLowerCase();
+      if (tg === "iframe" || tg === "title") return;
+      if (hit === activeEl) return;
+      hide();
+      const txt = strip(hit);
+      if (!txt) return;
+      lx = ev.clientX; ly = ev.clientY;
+      if (!lastMoveAt || Date.now() - lastMoveAt > 800) { pendingHit = hit; return; }
+      arm(hit);
+    }, { capture: true, passive: true });
+    document.addEventListener("pointerout", (ev) => {
+      const rel = ev.relatedTarget;
+      if (pendingHit && (!rel || !pendingHit.contains || !pendingHit.contains(rel))) pendingHit = null;
+      if (!activeEl) return;
+      if (rel && activeEl.contains && activeEl.contains(rel)) return;
+      hide();
+    }, { capture: true, passive: true });
+    for (const evt of ["pointerdown", "pointerup", "click", "keydown", "contextmenu"]) document.addEventListener(evt, dismiss, { capture: true, passive: true });
+    for (const evt of ["wheel", "scroll"]) document.addEventListener(evt, hide, { capture: true, passive: true });
+    document.addEventListener("visibilitychange", dismiss, { passive: true });
+    window.addEventListener("blur", dismiss, { passive: true });
+    window.addEventListener("resize", hide, { passive: true });
+  })();
   boot();
   // PWA：service worker 只在 https（隧道）或本机地址下注册；只缓存静态外壳
   if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "127.0.0.1" || location.hostname === "localhost")) {
