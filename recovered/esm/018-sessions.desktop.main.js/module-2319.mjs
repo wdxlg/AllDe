@@ -101,59 +101,13 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
     }
     const activity = $("details.allde-chat-activity");
     activity.open = AllDeChatToolProgressPart.expandedState.get(toolInvocation.toolCallId) ?? false;
-    activity.classList.add(`state-${state}`, `kind-${kind}`);
     const header2 = append(activity, $("summary.allde-chat-activity-header"));
-    const searchWebItems = [];
-    if (kind === "search" && Array.isArray(data.items) && data.items.length) {
-      this.ensureInlineVisualStyle(activity.ownerDocument);
-      for (const it of data.items) {
-        const res = it?.resource ? (URI.isUri(it.resource) ? it.resource : isUriComponents(it.resource) ? URI.revive(it.resource) : it.resource.uri ? URI.revive(it.resource.uri) : void 0) : void 0;
-        if (res && (res.scheme === "http" || res.scheme === "https")) {
-          searchWebItems.push({ item: it, uri: res });
-        }
-      }
-    } else if (kind === "search") {
-      this.ensureInlineVisualStyle(activity.ownerDocument);
-    }
-    const searchWebHosts = [];
-    for (const entry of searchWebItems) {
-      const host = String(entry.uri.authority || "").replace(/^www\./i, "").split(":")[0];
-      if (host && !searchWebHosts.includes(host)) searchWebHosts.push(host);
-      if (searchWebHosts.length >= 4) break;
-    }
-    if (kind === "search" && !isError && state !== "running" && searchWebHosts.length > 0) {
-      const favStack = append(header2, $("span.oc-search-header-favicons"));
-      for (const host of searchWebHosts) {
-        const chip = append(favStack, $("span.oc-search-header-favicon"));
-        chip.title = host;
-        const img = activity.ownerDocument.createElement("img");
-        img.alt = "";
-        img.referrerPolicy = "no-referrer";
-        let triedBackup = false;
-        img.onerror = () => {
-          if (!triedBackup) {
-            triedBackup = true;
-            img.src = `https://icons.duckduckgo.com/ip3/${encodeURIComponent(host)}.ico`;
-            return;
-          }
-          img.remove();
-          chip.classList.add(...ThemeIcon.asClassNameArray(Codicon.globe));
-        };
-        img.src = `https://${host}/favicon.ico`;
-        chip.appendChild(img);
-      }
-    } else {
-      const icon2 = append(header2, $("span.allde-chat-activity-icon"));
-      const iconValue = state === "running" ? ThemeIcon.modify(Codicon.loading, "spin") : isError ? Codicon.error : presentationIcon(kind);
-      icon2.classList.add(...ThemeIcon.asClassNameArray(iconValue));
-    }
+    const leadingEl = append(header2, $("span.allde-chat-activity-icon"));
     const labels = append(header2, $(".allde-chat-activity-labels"));
-    const title = messageText(message) || localize(12329, null);
-    append(labels, $("span.allde-chat-activity-title", void 0, title));
-    const secondary = data.summary || messageText(subtitle);
-    if (secondary) append(labels, $("span.allde-chat-activity-subtitle", void 0, secondary));
+    const titleEl = append(labels, $("span.allde-chat-activity-title"));
+    const subtitleEl = append(labels, $("span.allde-chat-activity-subtitle"));
+    subtitleEl.style.display = "none";
     const meta = append(header2, $("span.allde-chat-activity-meta"));
-    meta.textContent = state === "running" ? localize(12328, null) : state === "error" ? localize(12320, null) : formatDuration(data.durationMs) || localize(12319, null);
     const syncExpandedState = () => {
       header2.setAttribute("aria-expanded", String(activity.open));
       AllDeChatToolProgressPart.expandedState.set(toolInvocation.toolCallId, activity.open);
@@ -166,44 +120,40 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
     }));
     this._register(addDisposableListener(activity, "toggle", syncExpandedState));
     syncExpandedState();
-    if (kind === "edit") this.renderEditSummary(header2, data);
     const body = append(activity, $(".allde-chat-activity-body"));
-    if (kind === "search" && searchWebItems.length > 0) {
-      const strip = append(body, $(".oc-inline-domain-strip"));
-      const seenHosts = /* @__PURE__ */ new Set();
-      for (const entry of searchWebItems) {
-        const host = String(entry.uri.authority || "").replace(/^www\./i, "").split(":")[0];
-        if (!host || seenHosts.has(host)) continue;
-        seenHosts.add(host);
-        if (seenHosts.size > 8) break;
-        const chip = append(strip, $("a.oc-inline-domain-chip"));
-        chip.href = entry.uri.toString();
-        chip.title = `${entry.item.label}\n${entry.uri.toString()}`;
-        const img = activity.ownerDocument.createElement("img");
-        img.alt = "";
-        img.referrerPolicy = "no-referrer";
-        img.onerror = () => img.remove();
-        img.src = `https://${host}/favicon.ico`;
-        chip.appendChild(img);
-        append(chip, $("span", void 0, host));
-        this._register(addDisposableListener(chip, EventType.CLICK, (ev) => {
-          ev.preventDefault();
-          ev.stopPropagation();
-          void this.openerService.open(entry.uri, { fromUserGesture: true });
-        }));
-      }
-    }
-    if (kind !== "edit") this.renderItems(body, data, kind);
-    this.renderMiniDiff(body, data);
-    this.renderActions(body, data);
-    this.renderMetrics(body, data);
-    this.renderCodeSection(body, localize(12321, null), data.input);
-    this.renderCodeSection(body, localize(12327, null), data.output);
-    if (body.childElementCount === 0) {
-      const hint = secondary || (state === "running" ? localize(12328, null) : title);
-      if (hint) append(body, $(".allde-chat-activity-metrics", void 0, hint));
-    }
+    const staticBodyBox = append(body, $(".allde-chat-activity-static-box"));
+    staticBodyBox.style.cssText = "display:none;flex-direction:column;gap:6px;min-width:0;";
+    const inputSec = this.createCodeSectionSlot(body, localize(12321, null));
+    const outputSec = this.createCodeSectionSlot(body, localize(12327, null));
+    const hintEl = append(body, $(".allde-chat-activity-metrics"));
+    hintEl.style.display = "none";
+    this._activity = {
+      callId: String(toolInvocation.toolCallId || ""),
+      activity,
+      header: header2,
+      leadingEl,
+      titleEl,
+      subtitleEl,
+      metaEl: meta,
+      editSummaryEl: null,
+      editStore: this._register(new DisposableStore()),
+      body,
+      staticBodyBox,
+      bodyStore: this._register(new DisposableStore()),
+      inputSec,
+      outputSec,
+      hintEl,
+      state: "",
+      kind: "",
+      leadingSig: "",
+      editSig: "",
+      structSig: "",
+      hasInlineVisual: false,
+      heightChanged: false
+    };
+    this.updateActivityCard(toolInvocation, message, subtitle, data);
     const inlineVisual = this.renderInlineProcessVisual(activity.ownerDocument, data, kind, state);
+    this._activity.hasInlineVisual = Boolean(inlineVisual);
     const progHost = kind === "terminal" ? ocMakeInlineProgHost(toolInvocation.toolCallId) : null;
     if (inlineVisual || progHost) {
       const wrap = $(".allde-chat-activity-wrap");
@@ -217,6 +167,219 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
   }
   static {
     this.expandedState = /* @__PURE__ */ new Map();
+  }
+  _track(disposable) {
+    if (this._activeDynamicStore) return this._activeDynamicStore.add(disposable);
+    return this._register(disposable);
+  }
+  createCodeSectionSlot(parent, labelText) {
+    const section = append(parent, $(".allde-chat-activity-section"));
+    section.style.display = "none";
+    const labelEl = append(section, $("span.allde-chat-activity-section-label", void 0, labelText));
+    const pre = append(section, $("pre"));
+    return { section, labelEl, pre, lastValue: "" };
+  }
+  updateCodeSectionSlot(slot, labelText, value2, isRunning) {
+    const str = typeof value2 === "string" ? value2 : value2 ? String(value2) : "";
+    if (!str) {
+      if (slot.section.style.display !== "none") slot.section.style.display = "none";
+      if (slot.lastValue) {
+        slot.lastValue = "";
+        slot.pre.textContent = "";
+      }
+      return false;
+    }
+    if (slot.section.style.display !== "") slot.section.style.display = "";
+    if (slot.labelEl.textContent !== labelText) slot.labelEl.textContent = labelText;
+    if (slot.lastValue !== str) {
+      const pre = slot.pre;
+      const wasAtBottom = pre.scrollHeight - pre.scrollTop - pre.clientHeight <= 24;
+      const prevScrollTop = pre.scrollTop;
+      pre.textContent = str;
+      slot.lastValue = str;
+      if (isRunning && wasAtBottom) pre.scrollTop = pre.scrollHeight;
+      else if (prevScrollTop > 0) pre.scrollTop = prevScrollTop;
+    }
+    return true;
+  }
+  wouldHaveInlineVisual(data, kind, state) {
+    if (!data || data.isError || !Array.isArray(data.items) || !data.items.length) return false;
+    const reviveRes = (r) => r ? (URI.isUri(r) ? r : isUriComponents(r) ? URI.revive(r) : r.uri ? URI.revive(r.uri) : void 0) : void 0;
+    const imgExtRe = /\.(?:png|jpe?g|gif|webp|bmp|svg|avif|ico)(?:[?#]|$)/i;
+    const htmlExtRe = /\.(?:html?|xhtml|svg)$/i;
+    for (const it of data.items) {
+      const res = reviveRes(it?.resource);
+      if (!res) continue;
+      const uStr = res.toString();
+      if (res.scheme === "file") {
+        const p = res.path || "";
+        if ((kind === "edit" || kind === "artifacts") && state === "completed" && htmlExtRe.test(p)) return true;
+        if (imgExtRe.test(p)) return true;
+      } else if (res.scheme === "http" || res.scheme === "https") {
+        if (imgExtRe.test(uStr) || /imgs\.search|googleusercontent|dribbble|cdn\.21st\.dev/i.test(uStr)) return true;
+      }
+    }
+    return false;
+  }
+  updateActivityCard(toolInvocation, message, subtitle, data) {
+    const a = this._activity;
+    if (!a || !data) return;
+    const kind = data.presentationKind ?? "generic";
+    const isComplete = IChatToolInvocation.isComplete(toolInvocation);
+    const isError = data.isError === true;
+    const state = isError ? "error" : isComplete ? "completed" : "running";
+    if (a.state !== state) {
+      if (a.state) a.activity.classList.remove(`state-${a.state}`);
+      a.activity.classList.add(`state-${state}`);
+      a.state = state;
+    }
+    if (a.kind !== kind) {
+      if (a.kind) a.activity.classList.remove(`kind-${a.kind}`);
+      a.activity.classList.add(`kind-${kind}`);
+      a.kind = kind;
+    }
+    const searchWebItems = [];
+    if (kind === "search") {
+      this.ensureInlineVisualStyle(a.activity.ownerDocument);
+      if (Array.isArray(data.items) && data.items.length) {
+        for (const it of data.items) {
+          const res = it?.resource ? (URI.isUri(it.resource) ? it.resource : isUriComponents(it.resource) ? URI.revive(it.resource) : it.resource.uri ? URI.revive(it.resource.uri) : void 0) : void 0;
+          if (res && (res.scheme === "http" || res.scheme === "https")) {
+            searchWebItems.push({ item: it, uri: res });
+          }
+        }
+      }
+    }
+    const searchWebHosts = [];
+    for (const entry of searchWebItems) {
+      const host = String(entry.uri.authority || "").replace(/^www\./i, "").split(":")[0];
+      if (host && !searchWebHosts.includes(host)) searchWebHosts.push(host);
+      if (searchWebHosts.length >= 4) break;
+    }
+    const useFavStack = kind === "search" && !isError && state !== "running" && searchWebHosts.length > 0;
+    const leadingSig = useFavStack ? `fav:${searchWebHosts.join(",")}` : `ico:${state}:${isError ? 1 : 0}:${kind}`;
+    if (a.leadingSig !== leadingSig) {
+      a.leadingSig = leadingSig;
+      if (useFavStack) {
+        const favStack = $("span.oc-search-header-favicons");
+        for (const host of searchWebHosts) {
+          const chip = append(favStack, $("span.oc-search-header-favicon"));
+          chip.title = host;
+          const img = a.activity.ownerDocument.createElement("img");
+          img.alt = "";
+          img.referrerPolicy = "no-referrer";
+          let triedBackup = false;
+          img.onerror = () => {
+            if (!triedBackup) {
+              triedBackup = true;
+              img.src = `https://icons.duckduckgo.com/ip3/${encodeURIComponent(host)}.ico`;
+              return;
+            }
+            img.remove();
+            chip.classList.add(...ThemeIcon.asClassNameArray(Codicon.globe));
+          };
+          img.src = `https://${host}/favicon.ico`;
+          chip.appendChild(img);
+        }
+        a.leadingEl.replaceWith(favStack);
+        a.leadingEl = favStack;
+      } else {
+        const icon2 = $("span.allde-chat-activity-icon");
+        const iconValue = state === "running" ? ThemeIcon.modify(Codicon.loading, "spin") : isError ? Codicon.error : presentationIcon(kind);
+        icon2.classList.add(...ThemeIcon.asClassNameArray(iconValue));
+        a.leadingEl.replaceWith(icon2);
+        a.leadingEl = icon2;
+      }
+    }
+    const title = messageText(message) || localize(12329, null);
+    if (a.titleEl.textContent !== title) a.titleEl.textContent = title;
+    const secondary = data.summary || messageText(subtitle);
+    if (secondary) {
+      if (a.subtitleEl.style.display !== "") a.subtitleEl.style.display = "";
+      if (a.subtitleEl.textContent !== secondary) a.subtitleEl.textContent = secondary;
+    } else {
+      if (a.subtitleEl.style.display !== "none") a.subtitleEl.style.display = "none";
+      if (a.subtitleEl.textContent) a.subtitleEl.textContent = "";
+    }
+    const nextMeta = state === "running" ? localize(12328, null) : state === "error" ? localize(12320, null) : formatDuration(data.durationMs) || localize(12319, null);
+    if (a.metaEl.textContent !== nextMeta) a.metaEl.textContent = nextMeta;
+    const editItems = kind === "edit" && Array.isArray(data.items) ? data.items.slice(0, 12) : [];
+    const editSig = editItems.map((it) => `${it?.label || ""}:${it?.added ?? ""}:${it?.removed ?? ""}`).join("|");
+    if (a.editSig !== editSig) {
+      a.editSig = editSig;
+      a.editStore.clear();
+      if (a.editSummaryEl) { a.editSummaryEl.remove(); a.editSummaryEl = null; }
+      if (editItems.length) {
+        this._activeDynamicStore = a.editStore;
+        try {
+          this.renderEditSummary(a.header, data);
+          a.editSummaryEl = a.header.querySelector(":scope > .allde-chat-edit-files");
+        } finally {
+          this._activeDynamicStore = null;
+        }
+      }
+    }
+    const itemsSig = kind !== "edit" && Array.isArray(data.items)
+      ? data.items.slice(0, 40).map((it) => `${it?.label || ""}:${it?.description || ""}:${it?.added ?? ""}:${it?.removed ?? ""}`).join("|") + `:${data.items.length}`
+      : "";
+    const diffSig = data.diffPreview?.length && data.diff ? `${data.diff.length}:${data.diffPreview.length}:${data.diff.slice(-32)}` : "";
+    const metricsVisible = (data.metrics || []).filter((metric) => metric && !String(metric.label || "").startsWith("__tp_"));
+    const metricsSig = metricsVisible.map((m) => `${m.label}=${m.value}`).join("|");
+    const structSig = `${kind}|${searchWebHosts.join(",")}|${itemsSig}|${diffSig}|${data.terminalId || ""}|${metricsSig}`;
+    if (a.structSig !== structSig) {
+      a.structSig = structSig;
+      a.bodyStore.clear();
+      clearNode(a.staticBodyBox);
+      this._activeDynamicStore = a.bodyStore;
+      try {
+        if (kind === "search" && searchWebItems.length > 0) {
+          const strip = append(a.staticBodyBox, $(".oc-inline-domain-strip"));
+          const seenHosts = /* @__PURE__ */ new Set();
+          for (const entry of searchWebItems) {
+            const host = String(entry.uri.authority || "").replace(/^www\./i, "").split(":")[0];
+            if (!host || seenHosts.has(host)) continue;
+            seenHosts.add(host);
+            if (seenHosts.size > 8) break;
+            const chip = append(strip, $("a.oc-inline-domain-chip"));
+            chip.href = entry.uri.toString();
+            chip.title = `${entry.item.label}\n${entry.uri.toString()}`;
+            const img = a.activity.ownerDocument.createElement("img");
+            img.alt = "";
+            img.referrerPolicy = "no-referrer";
+            img.onerror = () => img.remove();
+            img.src = `https://${host}/favicon.ico`;
+            chip.appendChild(img);
+            append(chip, $("span", void 0, host));
+            this._track(addDisposableListener(chip, EventType.CLICK, (ev) => {
+              ev.preventDefault();
+              ev.stopPropagation();
+              void this.openerService.open(entry.uri, { fromUserGesture: true });
+            }));
+          }
+        }
+        if (kind !== "edit") this.renderItems(a.staticBodyBox, data, kind);
+        this.renderMiniDiff(a.staticBodyBox, data);
+        this.renderActions(a.staticBodyBox, data);
+        this.renderMetrics(a.staticBodyBox, data);
+      } finally {
+        this._activeDynamicStore = null;
+      }
+      a.staticBodyBox.style.display = a.staticBodyBox.childElementCount > 0 ? "flex" : "none";
+    }
+    const hasInput = this.updateCodeSectionSlot(a.inputSec, localize(12321, null), data.input, state === "running");
+    const hasOutput = this.updateCodeSectionSlot(a.outputSec, localize(12327, null), data.output, state === "running");
+    const hasStatic = a.staticBodyBox.childElementCount > 0;
+    if (!hasStatic && !hasInput && !hasOutput) {
+      const hint = secondary || (state === "running" ? localize(12328, null) : title);
+      if (hint) {
+        if (a.hintEl.style.display !== "") a.hintEl.style.display = "";
+        if (a.hintEl.textContent !== hint) a.hintEl.textContent = hint;
+      } else if (a.hintEl.style.display !== "none") {
+        a.hintEl.style.display = "none";
+      }
+    } else if (a.hintEl.style.display !== "none") {
+      a.hintEl.style.display = "none";
+    }
   }
   renderMetrics(parent, data) {
     const visible = (data.metrics || []).filter((metric) => metric && !String(metric.label || "").startsWith("__tp_"));
@@ -282,7 +445,7 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
     if (resource) {
       row.href = resource.toString();
       row.title = isWebUri ? `${item.label}\n${resource.toString()}` : resource.toString();
-      this._register(addDisposableListener(row, EventType.CLICK, (event) => {
+      this._track(addDisposableListener(row, EventType.CLICK, (event) => {
         event.stopPropagation();
         event.preventDefault();
         void this.openerService.open(resource, { fromUserGesture: true });
@@ -301,13 +464,13 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
       const fileIcon = append(fileButton, $("span"));
       fileIcon.classList.add(...ThemeIcon.asClassNameArray(Codicon.file));
       append(fileButton, $("span.allde-chat-mini-diff-path", void 0, file.path));
-      this._register(addDisposableListener(fileButton, EventType.CLICK, () => void this.commandService.executeCommand("allde.bridge.openResource", { path: file.path })));
+      this._track(addDisposableListener(fileButton, EventType.CLICK, () => void this.commandService.executeCommand("allde.bridge.openResource", { path: file.path })));
       const openDiff = append(header2, $("button.allde-chat-mini-diff-open"));
       openDiff.type = "button";
       openDiff.title = localize(12325, null);
       const diffIcon = append(openDiff, $("span"));
       diffIcon.classList.add(...ThemeIcon.asClassNameArray(Codicon.diff));
-      this._register(addDisposableListener(openDiff, EventType.CLICK, () => void this.commandService.executeCommand("allde.bridge.openDiff", { diff: data.diff, path: file.path })));
+      this._track(addDisposableListener(openDiff, EventType.CLICK, () => void this.commandService.executeCommand("allde.bridge.openDiff", { diff: data.diff, path: file.path })));
       for (let hunkIndex = 0; hunkIndex < file.hunks.length; hunkIndex += 1) {
         if (hunkIndex > 0) append(fileBlock, $(".allde-chat-mini-diff-gap", void 0, "\xB7\xB7\xB7"));
         const code = append(fileBlock, $(".allde-chat-mini-diff-code"));
@@ -332,7 +495,7 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
     const icon2 = append(button, $("span"));
     icon2.classList.add(...ThemeIcon.asClassNameArray(Codicon.terminal));
     append(button, $("span", void 0, localize(12326, null)));
-    this._register(addDisposableListener(button, EventType.CLICK, () => void this.commandService.executeCommand("allde.bridge.openTerminal", data.terminalId)));
+    this._track(addDisposableListener(button, EventType.CLICK, () => void this.commandService.executeCommand("allde.bridge.openTerminal", data.terminalId)));
   }
   renderCodeSection(parent, label3, value2) {
     if (!value2) return;
@@ -742,6 +905,7 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
     const host = $(".chat-tool-invocation-part.allde-chat-card-tool");
     let subStore = store.add(new DisposableStore());
     let lastSig = "";
+    let currentSubPart = null;
     const buildTool = (it) => {
       const isRunning = it.status === "running";
       const isErr = it.status === "error";
@@ -755,8 +919,6 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
       ].join("|");
       if (sig === lastSig && host.childElementCount > 0) return;
       lastSig = sig;
-      subStore.clear();
-      clearNode(host);
       const fakeInv = {
         kind: isRunning ? "toolInvocation" : "toolInvocationSerialized",
         toolCallId: fullItemKey,
@@ -783,9 +945,16 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
           inlineVisual: it.inlineVisual
         }
       };
+      if (currentSubPart && currentSubPart.tryUpdateInPlace(fakeInv, title, void 0, fakeInv.toolSpecificData)) {
+        if (currentSubPart.consumeHeightChanged?.()) onHeightNotify();
+        return;
+      }
+      subStore.clear();
+      clearNode(host);
       const subPart = inst
         ? subStore.add(inst.createInstance(AllDeChatToolProgressPart, fakeInv, title, void 0, fakeInv.toolSpecificData, this._previewEvents))
         : subStore.add(new AllDeChatToolProgressPart(fakeInv, title, void 0, fakeInv.toolSpecificData, this._previewEvents, this.openerService, this.commandService, this.fileService, this.webviewService));
+      currentSubPart = subPart;
       host.appendChild(subPart.domNode);
     };
     buildTool(item);
@@ -1270,31 +1439,59 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
       else cursor = el.nextSibling;
     }
   }
-  tryUpdateInPlace(toolInvocation, _message, _subtitle, data) {
-    if (!this._collab || !data || typeof data.output !== "string" || !data.output.startsWith('{"__alldeCollabMember":1')) {
+  tryUpdateInPlace(toolInvocation, message, subtitle, data) {
+    if (!data) return false;
+    if (this._collab) {
+      if (typeof data.output !== "string" || !data.output.startsWith('{"__alldeCollabMember":1')) {
+        return false;
+      }
+      if (String(toolInvocation.toolCallId || "") !== this._collab.callId) return false;
+      try {
+        const payload = JSON.parse(data.output);
+        if (!payload || payload.__alldeCollabMember !== 1) return false;
+        const isComplete = IChatToolInvocation.isComplete(toolInvocation);
+        const isError = data.isError === true;
+        const state = isError ? "error" : isComplete ? "completed" : "running";
+        const beforeH = this._collab.details.offsetHeight;
+        this.updateCollabMemberStep(payload, state);
+        const afterH = this._collab.details.offsetHeight;
+        this._collab.heightChanged = beforeH !== afterH;
+        return true;
+      } catch {
+        return false;
+      }
+    }
+    if (!this._activity) return false;
+    if (String(toolInvocation.toolCallId || "") !== this._activity.callId) return false;
+    const nextKind = data.presentationKind ?? "generic";
+    if (nextKind === "progress") return false;
+    if (typeof data.output === "string" && data.output.startsWith('{"__alldeCollabMember":1')) return false;
+    if ((nextKind === "terminal") !== (this._activity.kind === "terminal")) return false;
+    const isComplete = IChatToolInvocation.isComplete(toolInvocation);
+    const isError = data.isError === true;
+    const nextState = isError ? "error" : isComplete ? "completed" : "running";
+    if (!this._activity.hasInlineVisual && this.wouldHaveInlineVisual(data, nextKind, nextState)) {
       return false;
     }
-    if (String(toolInvocation.toolCallId || "") !== this._collab.callId) return false;
-    try {
-      const payload = JSON.parse(data.output);
-      if (!payload || payload.__alldeCollabMember !== 1) return false;
-      const isComplete = IChatToolInvocation.isComplete(toolInvocation);
-      const isError = data.isError === true;
-      const state = isError ? "error" : isComplete ? "completed" : "running";
-      const beforeH = this._collab.details.offsetHeight;
-      this.updateCollabMemberStep(payload, state);
-      const afterH = this._collab.details.offsetHeight;
-      this._collab.heightChanged = beforeH !== afterH;
-      return true;
-    } catch {
-      return false;
-    }
+    const beforeH = this._activity.activity.offsetHeight;
+    const prevState = this._activity.state;
+    this.updateActivityCard(toolInvocation, message, subtitle, data);
+    const afterH = this._activity.activity.offsetHeight;
+    this._activity.heightChanged = beforeH !== afterH || prevState !== this._activity.state;
+    return true;
   }
   consumeHeightChanged() {
-    if (!this._collab) return false;
-    const changed = !!this._collab.heightChanged;
-    this._collab.heightChanged = false;
-    return changed;
+    if (this._collab) {
+      const changed = !!this._collab.heightChanged;
+      this._collab.heightChanged = false;
+      return changed;
+    }
+    if (this._activity) {
+      const changed = !!this._activity.heightChanged;
+      this._activity.heightChanged = false;
+      return changed;
+    }
+    return false;
   }
 };
 

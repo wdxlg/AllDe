@@ -1178,24 +1178,49 @@ function pushNativeToolCard(stream, item, toolInputs, useAllDeStyle, workspaceRo
     if (existing && !existing.isStreamingArgs) return;
     const rawArgsText = typeof data.argumentsText === "string" ? data.argumentsText : "";
     const partialArgs = parseStreamingToolArgs(toolName, rawArgsText);
-    const invocationDelta = { toolName, args: partialArgs, isStreamingArgs: true, streamingArgsText: rawArgsText };
-    toolInputs.set(toolCallId, invocationDelta);
-    const presentationDelta = createToolPresentation(invocationDelta, "", {
-      isComplete: false,
+    const mergedArgs = existing?.args && typeof existing.args === "object" ? { ...existing.args, ...partialArgs } : partialArgs;
+    const bestRawArgs = rawArgsText.length >= (existing?.streamingArgsText?.length || 0) ? rawArgsText : (existing?.streamingArgsText || rawArgsText);
+    const now = Date.now();
+    const invocationDelta = {
+      toolName,
+      args: mergedArgs,
       isStreamingArgs: true,
-      streamingArgsText: rawArgsText,
-      workspaceRoot: workspaceRoot3,
-      useAllDeStyle
-    });
-    const partDelta = new vscode19.ChatToolInvocationPart(toolName, presentationToolCallId);
-    partDelta.enablePartialUpdate = true;
-    partDelta.isComplete = false;
-    partDelta.invocationMessage = presentationDelta.title;
-    partDelta.toolSpecificData = presentationDelta.data;
-    stream.push(partDelta);
+      streamingArgsText: bestRawArgs,
+      _lastDeltaPushAt: existing?._lastDeltaPushAt || 0,
+      _deltaTimer: existing?._deltaTimer || null
+    };
+    toolInputs.set(toolCallId, invocationDelta);
+    const emitDelta = () => {
+      const cur = toolInputs.get(toolCallId);
+      if (!cur || !cur.isStreamingArgs) return;
+      cur._deltaTimer = null;
+      cur._lastDeltaPushAt = Date.now();
+      const presentationDelta = createToolPresentation(cur, "", {
+        isComplete: false,
+        isStreamingArgs: true,
+        streamingArgsText: cur.streamingArgsText || "",
+        workspaceRoot: workspaceRoot3,
+        useAllDeStyle
+      });
+      const partDelta = new vscode19.ChatToolInvocationPart(toolName, presentationToolCallId);
+      partDelta.enablePartialUpdate = true;
+      partDelta.isComplete = false;
+      partDelta.invocationMessage = presentationDelta.title;
+      partDelta.toolSpecificData = presentationDelta.data;
+      stream.push(partDelta);
+    };
+    const elapsed = now - invocationDelta._lastDeltaPushAt;
+    if (!existing || elapsed >= 80) {
+      if (invocationDelta._deltaTimer) { clearTimeout(invocationDelta._deltaTimer); invocationDelta._deltaTimer = null; }
+      emitDelta();
+    } else if (!invocationDelta._deltaTimer) {
+      invocationDelta._deltaTimer = setTimeout(emitDelta, 80 - elapsed);
+    }
     return;
   }
   if (item.type === "tool_call") {
+    const prevDelta = toolInputs.get(toolCallId);
+    if (prevDelta?._deltaTimer) { clearTimeout(prevDelta._deltaTimer); prevDelta._deltaTimer = null; }
     const args = data.arguments && typeof data.arguments === "object" ? data.arguments : data.raw_input && typeof data.raw_input === "object" ? data.raw_input : typeof data.arguments === "string" ? parseStreamingToolArgs(toolName, data.arguments) : {};
     const invocation2 = { toolName, args };
     toolInputs.set(toolCallId, invocation2);
@@ -1216,7 +1241,10 @@ function pushNativeToolCard(stream, item, toolInputs, useAllDeStyle, workspaceRo
     // live-cmd 诊断：实时输出到达时卡片还没登记，记一次丢弃（module-0183 的 [live-cmd] 日志会带上这个数）。
     if (!activeInvocation) { globalThis.__ocLiveCardMiss = (globalThis.__ocLiveCardMiss || 0) + 1; return; }
     const liveText = typeof data.text === "string" ? data.text : "";
-    const presentationOut = createToolPresentation(activeInvocation, liveText, {
+    if (liveText.trim()) activeInvocation._lastLiveText = liveText;
+    const effectiveLiveText = liveText.trim() ? liveText : (activeInvocation._lastLiveText || "");
+    if (!effectiveLiveText && activeInvocation._lastLiveText === void 0) return;
+    const presentationOut = createToolPresentation(activeInvocation, effectiveLiveText, {
       isComplete: false,
       workspaceRoot: workspaceRoot3,
       useAllDeStyle
@@ -1234,6 +1262,7 @@ function pushNativeToolCard(stream, item, toolInputs, useAllDeStyle, workspaceRo
   }
   const fallbackArgs = data.raw_input && typeof data.raw_input === "object" ? data.raw_input : {};
   const invocation = toolInputs.get(toolCallId) ?? { toolName, args: fallbackArgs };
+  if (invocation?._deltaTimer) { clearTimeout(invocation._deltaTimer); invocation._deltaTimer = null; }
   const resultTextVal = data.text ?? data.output ?? "";
   const isUpdateSuspend = /^\s*UPDATE_SUSPEND\b/.test(String(resultTextVal));
   const resultIsErr = !isUpdateSuspend && Boolean(data.isError ?? data.is_error);
