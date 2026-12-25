@@ -682,10 +682,10 @@ test('static guardrails: modal approval popup is completely deleted and in-chat 
   const autoCss = fs.readFileSync(path.join(root, 'assets/resources/app/extensions/allde/media/task-workbench/automation.css'), 'utf8');
   const toolCat = fs.readFileSync(path.join(root, 'recovered/esm/002-agent-host.js/agent-tool-catalog.mjs'), 'utf8');
   const autoWb = fs.readFileSync(path.join(root, 'recovered/shared/automation-workbench.mjs'), 'utf8');
-  assert.match(rulesJs, /rule-scope-pill/);
-  assert.match(rulesJs, /rule-scope-seg/);
-  assert.match(autoCss, /\.rule-scope-pill\.is-internal/);
-  assert.match(autoCss, /\.rule-scope-pill\.is-external/);
+  assert.match(rulesJs, /rule-scope-select/);
+  assert.doesNotMatch(rulesJs, /rule-scope-pill/);
+  assert.match(autoCss, /\.rule-scope-select\.is-internal/);
+  assert.match(autoCss, /\.rule-scope-select\.is-external/);
   assert.doesNotMatch(toolCat, /Live AllDe host tools enabled for this session:/, 'must not duplicate <tool_map> list');
   assert.match(autoWb, /<team_recent_chat>/, 'recent group chat must live in extraPromptContext rather than static <runtime_context>');
 });
@@ -696,6 +696,14 @@ test('per-rule scope (all/internal/external) filters internal Chat vs external M
   assert.equal(normalizeRuleScope('external'), 'external');
   assert.equal(normalizeRuleScope('bogus'), 'all');
   assert.equal(inferRuleScope({ name: '执行 · Arena 百步防截断与批量吞吐', text: 'AUTO_STEP_RESET' }), 'external');
+  assert.equal(inferRuleScope({ libraryRuleId: 'lib_task_workflow', name: '任务卡与工作流', text: '' }), 'external');
+  assert.equal(inferRuleScope({ libraryRuleId: 'lib_requirements_clarification', name: '按需交互提问与单轮闭环', text: '' }), 'external');
+  assert.equal(inferRuleScope({ libraryRuleId: 'lib_skills_read', name: 'Skills 按需发现与阶段区分', text: '' }), 'external');
+  assert.equal(inferRuleScope({ libraryRuleId: 'lib_codex_memory_workflow', name: '轻量记忆与无感交接（CODEX 规范）', text: '' }), 'external');
+  assert.equal(inferRuleScope({ libraryRuleId: 'lib_bash', name: 'Bash 终端约定', text: '' }), 'external');
+  assert.equal(inferRuleScope({ name: '参考工作区任务卡', text: '' }), 'internal');
+  assert.equal(inferRuleScope({ libraryRuleId: 'lib_good_faith_user', name: '沟通与执行姿态', text: '' }), 'all');
+  assert.equal(inferRuleScope({ libraryRuleId: 'lib_authorization', name: '授权边界与本地 Git 规范', text: '' }), 'all');
   assert.equal(inferRuleScope({ name: '普通代码规范', text: '保持函数简洁' }), 'all');
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'allde-scope-test-'));

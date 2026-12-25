@@ -212,25 +212,52 @@ function initialState(text){
   return addDefaultLibrary(initializeCollaborationState(state));
 }
 export const RULE_SCOPES=['all','internal','external'];
+const EXTERNAL_DEFAULT_LIBRARY_IDS=new Set([
+  'lib_arena_step_budget_guard',
+  'lib_task_workflow',
+  'lib_requirements_clarification',
+  'lib_bridge_ask_user',
+  'lib_skills_read',
+  'lib_skills_tasks',
+  'lib_codex_memory_workflow',
+  'lib_bash'
+]);
 export function normalizeRuleScope(value,fallback='all'){return value==='internal'||value==='external'||value==='all'?value:fallback;}
-export function inferRuleScope(rule){
+export function inferRuleScope(rule,ctx={}){
   if(!rule||typeof rule!=='object')return 'all';
   if(rule.scope==='internal'||rule.scope==='external'||rule.scope==='all')return rule.scope;
   const lid=String(rule.libraryRuleId||rule.id||'');
-  const nm=String(rule.name||'');
+  const nm=String(rule.name||'').trim();
   const tx=String(rule.text||'');
+  if(ctx?.isChatPreset||nm===CHAT_TASK_CONTEXT_RULE_NAME)return 'internal';
   if(
-    lid==='lib_arena_step_budget_guard'||
-    lid==='lib_skills_read'||
-    lid==='lib_skills_tasks'||
-    lid==='lib_codex_memory_workflow'||
-    /(?:AUTO_STEP_RESET|allde_step_reset_checkpoint|tools\/list|handoff\(action="start"\))/.test(tx)||
+    EXTERNAL_DEFAULT_LIBRARY_IDS.has(lid)||
+    /(?:AUTO_STEP_RESET|allde_step_reset_checkpoint|tools\/list|handoff\(action="start"\)|bridge_ask_user|bridge_batch)/.test(tx)||
     /Arena\s*百步/.test(nm)
   )return 'external';
   return 'all';
 }
-function ruleMatchesSurface(rule,surface){
-  const sc=inferRuleScope(rule);
+function ensureDefaultRuleScopes(state){
+  if(!state||typeof state!=='object'||(state.ruleScopesVersion||0)>=1)return null;
+  const next=clone(state);
+  let changed=false;
+  for(const preset of next.presets||[]){
+    const isChatPreset=Boolean(next.chatPresetId&&preset.id===next.chatPresetId);
+    let pChanged=false;
+    for(const rule of preset.rules||[]){
+      if(!RULE_SCOPES.includes(rule.scope)){
+        rule.scope=inferRuleScope(rule,{isChatPreset});
+        pChanged=true;
+        changed=true;
+      }
+    }
+    if(pChanged){preset.version=(preset.version||1)+1;preset.updatedAt=now();}
+  }
+  next.ruleScopesVersion=1;
+  return changed||!state.ruleScopesVersion?next:null;
+}
+function ruleMatchesSurface(rule,surface,ctx={}){
+  const sc=inferRuleScope(rule,ctx);
   if(sc==='internal')return surface!=='mcp';
   if(sc==='external')return surface==='mcp';
   return true;
@@ -324,7 +351,7 @@ function normalizeRulesShape(state){
 function addDefaultLibrary(state){
   state.ruleLibrary=clone([...DEFAULT_RULE_LIBRARY,...WORKFLOW_RULE_LIBRARY]).map(rule=>({...rule,updatedAt:now()}));state.ruleLibraryVersion=1;
   const general=state.presets.find(group=>group.id===state.globalPresetId);
-  for(const preset of state.ruleLibrary)general.rules.push({id:'rule_'+crypto.randomUUID(),name:preset.name,text:preset.text,enabled:!WORKFLOW_RULE_IDS.has(preset.id),libraryRuleId:preset.id,libraryVersion:preset.version});
+  for(const preset of state.ruleLibrary)general.rules.push({id:'rule_'+crypto.randomUUID(),name:preset.name,text:preset.text,enabled:!WORKFLOW_RULE_IDS.has(preset.id),scope:inferRuleScope({libraryRuleId:preset.id,name:preset.name,text:preset.text}),libraryRuleId:preset.id,libraryVersion:preset.version});
   state.workflowDefaultsVersion=WORKFLOW_DEFAULTS_VERSION;general.version++;general.updatedAt=now();return state;
 }
 function upgradeState(value){
@@ -1060,7 +1087,7 @@ export class AutomationService {
       if(prior){
         if([1,2,3].includes(prior.schemaVersion)){
           if(!this.options.allowLegacyMigration) fail('RULES_MIGRATION_CONFIRMATION_REQUIRED','共享规则库仍为 schema '+prior.schemaVersion+'；本版本使用稳定 schema 4。启动不会自动改写旧库，以免影响旧版。确认所有使用该库的版本支持 schema 4 后，才可启用 rules.allowLegacyMigration；迁移前自动备份。原库保持不变。');
-          const migrated=upgradeState(prior),workflow=upgradeBundledWorkflowDefaults(migrated)||migrated,askUpgrade=ensureBridgeAskRule(workflow),askBase=askUpgrade||workflow,split=ensureClarificationRule(askBase),stepBase=split||askBase,codexMig=ensureCodexMemoryRule(stepBase)||stepBase,stepConverted=ensureArenaStepBudgetRule(codexMig)||codexMig,continuousConverted=ensureContinuousExecutionRule(stepConverted)||stepConverted,goodFaithConverted=ensureGoodFaithRule(continuousConverted)||continuousConverted,conflictConverted=reviseBundledRuleConflicts(goodFaithConverted)||goodFaithConverted,askOnConverted=enableBridgeAskRuleByDefault(conflictConverted)||conflictConverted,refactoredConverted=refactorBundledDefaultRulesV2(askOnConverted)||askOnConverted,converted=upgradeTaskCardOnDemandRule(refactoredConverted)||refactoredConverted;
+          const migrated=upgradeState(prior),workflow=upgradeBundledWorkflowDefaults(migrated)||migrated,askUpgrade=ensureBridgeAskRule(workflow),askBase=askUpgrade||workflow,split=ensureClarificationRule(askBase),stepBase=split||askBase,codexMig=ensureCodexMemoryRule(stepBase)||stepBase,stepConverted=ensureArenaStepBudgetRule(codexMig)||codexMig,continuousConverted=ensureContinuousExecutionRule(stepConverted)||stepConverted,goodFaithConverted=ensureGoodFaithRule(continuousConverted)||continuousConverted,conflictConverted=reviseBundledRuleConflicts(goodFaithConverted)||goodFaithConverted,askOnConverted=enableBridgeAskRuleByDefault(conflictConverted)||conflictConverted,refactoredConverted=refactorBundledDefaultRulesV2(askOnConverted)||askOnConverted,onDemandConverted=upgradeTaskCardOnDemandRule(refactoredConverted)||refactoredConverted,converted=ensureDefaultRuleScopes(onDemandConverted)||onDemandConverted;
           if(!askUpgrade&&bridgeAskRuleUpgradeWasSkipped(workflow))this.options.log?.('Bridge 提问规则未自动升级：存在自定义、冲突或容量限制；请在规则中心手动处理。');
           if(!split&&clarificationSplitWasSkipped(askBase))this.options.log?.('需求澄清规则未自动拆分：原内容或引用存在自定义、冲突或容量限制；请在规则中心手动处理。');
           await this.atomic(this.file+'.schema-'+prior.schemaVersion+'-backup.'+crypto.randomUUID()+'.json',prior);
@@ -1071,7 +1098,7 @@ export class AutomationService {
           const clarified=clarifyBundledTaskWorkflow(prior),base=clarified||prior,workflow=upgradeBundledWorkflowDefaults(base),splitBase=workflow||base,askUpgrade=ensureBridgeAskRule(splitBase),askBase=askUpgrade||splitBase,clarifiedWorkflow=ensureClarificationRule(askBase);
           if(!askUpgrade&&bridgeAskRuleUpgradeWasSkipped(splitBase))this.options.log?.('Bridge 提问规则未自动升级：存在自定义、冲突或容量限制；请在规则中心手动处理。');
           if(!clarifiedWorkflow&&clarificationSplitWasSkipped(askBase))this.options.log?.('需求澄清规则未自动拆分：原内容或引用存在自定义、冲突或容量限制；请在规则中心手动处理。');
-          const codexRule=ensureCodexMemoryRule(clarifiedWorkflow||askBase),codexBase=codexRule||clarifiedWorkflow||askBase,stepRule=ensureArenaStepBudgetRule(codexBase),ruleBase=stepRule||codexRule||clarifiedWorkflow||askUpgrade||workflow||clarified||prior,continuousRule=ensureContinuousExecutionRule(ruleBase),goodFaithRule=ensureGoodFaithRule(continuousRule||ruleBase),conflictRule=reviseBundledRuleConflicts(goodFaithRule||continuousRule||ruleBase),chainUpdated=conflictRule||goodFaithRule||continuousRule||stepRule||codexRule||clarifiedWorkflow||askUpgrade||workflow||clarified,askDefaultRule=enableBridgeAskRuleByDefault(chainUpdated||prior),refactoredRule=refactorBundledDefaultRulesV2(askDefaultRule||chainUpdated||prior),onDemandRule=upgradeTaskCardOnDemandRule(refactoredRule||askDefaultRule||chainUpdated||prior),updated=onDemandRule||refactoredRule||askDefaultRule||chainUpdated;
+          const codexRule=ensureCodexMemoryRule(clarifiedWorkflow||askBase),codexBase=codexRule||clarifiedWorkflow||askBase,stepRule=ensureArenaStepBudgetRule(codexBase),ruleBase=stepRule||codexRule||clarifiedWorkflow||askUpgrade||workflow||clarified||prior,continuousRule=ensureContinuousExecutionRule(ruleBase),goodFaithRule=ensureGoodFaithRule(continuousRule||ruleBase),conflictRule=reviseBundledRuleConflicts(goodFaithRule||continuousRule||ruleBase),chainUpdated=conflictRule||goodFaithRule||continuousRule||stepRule||codexRule||clarifiedWorkflow||askUpgrade||workflow||clarified,askDefaultRule=enableBridgeAskRuleByDefault(chainUpdated||prior),refactoredRule=refactorBundledDefaultRulesV2(askDefaultRule||chainUpdated||prior),onDemandRule=upgradeTaskCardOnDemandRule(refactoredRule||askDefaultRule||chainUpdated||prior),scopesRule=ensureDefaultRuleScopes(onDemandRule||refactoredRule||askDefaultRule||chainUpdated||prior),updated=scopesRule||onDemandRule||refactoredRule||askDefaultRule||chainUpdated;
           if(updated){
             const suffix=workflow?'.workflow-defaults-backup.':'.workflow-prompt-backup.';
             await this.atomic(this.file+suffix+crypto.randomUUID()+'.json',prior);
@@ -1109,6 +1136,7 @@ export class AutomationService {
       const askDefaultSeed=enableBridgeAskRuleByDefault(seed);if(askDefaultSeed)seed=askDefaultSeed;
       const refactoredSeed=refactorBundledDefaultRulesV2(seed);if(refactoredSeed)seed=refactoredSeed;
       const onDemandSeed=upgradeTaskCardOnDemandRule(seed);if(onDemandSeed)seed=onDemandSeed;
+      const scopesSeed=ensureDefaultRuleScopes(seed);if(scopesSeed)seed=scopesSeed;
       checkState(seed);await this.atomic(this.file,seed);
     });
   }
@@ -1191,7 +1219,7 @@ export class AutomationService {
     }
     else{
       const stack=[{kind:'global',label:'通用',preset:general},...(extraPreset?[{kind:'workspace',label:'工作区',preset:extraPreset}]:[]),...(chatPreset?[{kind:'chat',label:'Chat',preset:chatPreset}]:[])],merged=new Map();
-      for(const item of stack)for(const rule of item.preset.rules){const key=String(rule.name||'').trim();if(merged.has(key))merged.delete(key);if(rule.enabled){const [resolved]=resolveRules([rule],state.ruleLibrary);const withScope={...resolved,scope:inferRuleScope(resolved)};if(!ruleMatchesSurface(withScope,surface))continue;merged.set(key,{...withScope,layer:item.label});}}
+      for(const item of stack)for(const rule of item.preset.rules){const key=String(rule.name||'').trim();if(merged.has(key))merged.delete(key);if(rule.enabled){const [resolved]=resolveRules([rule],state.ruleLibrary);const scCtx={isChatPreset:item.kind==='chat'};const withScope={...resolved,scope:inferRuleScope(resolved,scCtx)};if(!ruleMatchesSurface(withScope,surface,scCtx))continue;merged.set(key,{...withScope,layer:item.label});}}
       activeRules=[...merged.values()];text=activeRules.map(rule=>rule.text?`## ${rule.name}\n${rule.text}`:'').filter(Boolean).join('\n\n');
       layers=stack.map(item=>({kind:item.kind,label:item.label,preset_id:item.preset.id,preset_name:item.preset.name,preset_version:item.preset.version}));
       groupName=stack.map(item=>item.label+'「'+item.preset.name+'」').join(' + ');
@@ -1394,7 +1422,7 @@ export class AutomationService {
     await this.mutate('rules',state=>{
       if((state.chatDefaultsVersion||0)>=1)return;state.chatDefaultsVersion=1;if(state.presets.length>=32)return;
       let id='chat';if(state.presets.some(p=>p.id===id))id='preset_chat_'+crypto.randomUUID().slice(0,8);
-      state.presets.push({id,name:state.presets.some(p=>p.name==='Chat 规则组')?'Chat 规则组（默认）':'Chat 规则组',rules:[{id:'rule_'+crypto.randomUUID(),name:CHAT_TASK_CONTEXT_RULE_NAME,text:CHAT_TASK_CONTEXT_RULE_TEXT,enabled:true}],version:1,updatedAt:now()});
+      state.presets.push({id,name:state.presets.some(p=>p.name==='Chat 规则组')?'Chat 规则组（默认）':'Chat 规则组',rules:[{id:'rule_'+crypto.randomUUID(),name:CHAT_TASK_CONTEXT_RULE_NAME,text:CHAT_TASK_CONTEXT_RULE_TEXT,enabled:true,scope:'internal'}],version:1,updatedAt:now()});
       if(!state.chatPresetId){state.chatPresetId=id;state.chatSelectionVersion=(state.chatSelectionVersion||0)+1;}
     });
   }
@@ -1435,7 +1463,7 @@ export class AutomationService {
     for(const agent of dialogues.values())agents.set(agent.id,agent);
     const time=task=>Date.parse(task.updatedAt||task.createdAt||'')||0;
     const tasks=enabled?state.tasks.filter(task=>task.workspaceId===id).slice().sort((a,b)=>time(b)-time(a)||(Date.parse(b.createdAt)||0)-(Date.parse(a.createdAt)||0)||String(a.id).localeCompare(String(b.id))).map(task=>{const result=this.publicTask(task);if(task.owner){const live=activeAgents.get(task.owner),saved=state.agents[task.owner];result.ownerName=live?.name||saved?.name||task.owner;result.ownerConnected=!!live;}return result;}):[];
-    const presetsView=clone(state.presets).map(p=>({...p,rules:(p.rules||[]).map(r=>({...r,scope:inferRuleScope(r)}))}));
+    const presetsView=clone(state.presets).map(p=>{const isChatPreset=Boolean(state.chatPresetId&&p.id===state.chatPresetId);return {...p,rules:(p.rules||[]).map(r=>({...r,scope:inferRuleScope(r,{isChatPreset})}))};});
     return {revision:state.revision,storageFile:this.file,defaultPersona:'',personaLibrary:clone(state.personaLibrary||[]),presets:presetsView,ruleLibrary:clone(state.ruleLibrary),ruleLibraryVersion:state.ruleLibraryVersion,globalPresetId:state.globalPresetId,globalSelectionVersion:state.globalSelectionVersion,chatPresetId:typeof state.chatPresetId==='string'?state.chatPresetId:'',chatSelectionVersion:state.chatSelectionVersion||0,bindings:clone(state.bindings),personaSelection:clone(normalizeRulesShape(clone(state)).personaSelection),personaSelectionVersion:state.personaSelectionVersion||0,personaSurfaces:PERSONA_SURFACES.map(id=>({id,name:PERSONA_SURFACE_NAMES[id]})),mcpTunnel:this.mcpTunnel(),mcpTunnelNames:MCP_TUNNEL_NAMES,workspaces,collaborationVersion:state.collaborationVersion||0,nativeTaskReviewRequired:state.nativeTaskReviewRequired===true,nativeTaskReviewVersion:state.nativeTaskReviewVersion||0,taskCategories:enabled?clone(state.taskCategories):[],messages:enabled?state.messages.filter(message=>message.workspaceId===id).map(message=>this.collaboration.publicMessage(message)):[],roles:enabled?clone(state.roles):[],agents:[...agents.values()],tasks,workspaceId:id,effectiveRules:this.effective(id,undefined,state),events:state.events.filter(event=>enabled||!COLLABORATION_MUTATIONS.has(event.kind)).slice(-50)};
   }
   async handleTool(name,args,owner,extra={}){

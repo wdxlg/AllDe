@@ -1230,17 +1230,11 @@ body.rv .rule-entry-body .hint { margin: 0; font-size: 11px; }
 body.rv .rule-entry-body .actions { margin: 0; gap: 2px; flex-wrap: wrap; }
 body.rv .rule-entry-body .actions button { height: 20px; padding: 0 5px; font-size: 11.5px; color: var(--vscode-textLink-foreground) !important; background: transparent !important; border: 0 !important; flex: none !important; }
 body.rv .rule-entry-body .actions button:hover:not(:disabled) { background: var(--rv-hover) !important; }
-body.rv .rule-scope-pill { flex: 0 0 auto; height: 20px; padding: 0 8px; border-radius: 999px; font-size: 11px; line-height: 18px; font-weight: 500; cursor: pointer; border: 1px solid transparent !important; transition: background 120ms ease, border-color 120ms ease, color 120ms ease; white-space: nowrap; }
-body.rv .rule-scope-pill.is-all { background: color-mix(in srgb, var(--vscode-foreground, #cccccc) 7%, transparent) !important; color: var(--vscode-descriptionForeground, #9d9d9d) !important; border-color: color-mix(in srgb, var(--vscode-foreground, #cccccc) 10%, transparent) !important; }
-body.rv .rule-scope-pill.is-internal { background: color-mix(in srgb, var(--vscode-textLink-foreground, #3794ff) 16%, transparent) !important; color: var(--vscode-textLink-foreground, #4daafc) !important; border-color: color-mix(in srgb, var(--vscode-textLink-foreground, #3794ff) 28%, transparent) !important; }
-body.rv .rule-scope-pill.is-external { background: color-mix(in srgb, var(--vscode-editorWarning-foreground, #cca700) 16%, transparent) !important; color: var(--vscode-editorWarning-foreground, #e5b84b) !important; border-color: color-mix(in srgb, var(--vscode-editorWarning-foreground, #cca700) 28%, transparent) !important; }
-body.rv .rule-scope-pill:hover { filter: brightness(1.12); }
-body.rv .rule-scope-row { display: flex; align-items: center; gap: 10px; margin: 8px 0 4px; }
-body.rv .rule-scope-row-lbl { font-size: 11.5px; color: var(--vscode-descriptionForeground, #9d9d9d); }
-body.rv .rule-scope-seg { display: inline-flex; padding: 2px; gap: 2px; border-radius: 7px; background: color-mix(in srgb, var(--vscode-foreground, #cccccc) 6%, transparent); border: 1px solid var(--rv-line); }
-body.rv .rule-scope-opt { height: 22px; padding: 0 9px; border-radius: 5px; border: 0 !important; background: transparent !important; color: var(--vscode-descriptionForeground, #9d9d9d) !important; font-size: 11.5px; cursor: pointer; }
-body.rv .rule-scope-opt:hover { color: var(--vscode-foreground, #e6e6e6) !important; }
-body.rv .rule-scope-opt.is-active { background: var(--ad-bg-input, var(--vscode-editor-background)) !important; color: var(--vscode-foreground, #e6e6e6) !important; font-weight: 500; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16); }
+body.rv .rule-scope-select { flex: 0 0 auto; width: auto; min-width: 72px; height: 22px; min-height: 22px; padding: 0 22px 0 8px; margin: 0; border-radius: var(--ad-radius-s, 6px); font-size: 11.5px; line-height: 20px; font-weight: 500; cursor: pointer; background-color: var(--ad-bg-input, var(--vscode-dropdown-background)); border: 1px solid var(--ad-line-rest, var(--rv-line)); color: var(--vscode-descriptionForeground, #9d9d9d); outline: none; transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease; }
+body.rv .rule-scope-select.is-all { color: var(--vscode-descriptionForeground, #9d9d9d); }
+body.rv .rule-scope-select.is-internal { color: var(--vscode-textLink-foreground, #4daafc); border-color: color-mix(in srgb, var(--vscode-textLink-foreground, #3794ff) 36%, transparent); background-color: color-mix(in srgb, var(--vscode-textLink-foreground, #3794ff) 10%, var(--ad-bg-input, transparent)); }
+body.rv .rule-scope-select.is-external { color: var(--vscode-editorWarning-foreground, #e5b84b); border-color: color-mix(in srgb, var(--vscode-editorWarning-foreground, #cca700) 36%, transparent); background-color: color-mix(in srgb, var(--vscode-editorWarning-foreground, #cca700) 10%, var(--ad-bg-input, transparent)); }
+body.rv .rule-scope-select:hover, body.rv .rule-scope-select:focus-visible { border-color: var(--oc-border-hover, var(--vscode-focusBorder)); }
 
 /* 生效范围：设置项样式 */
 body.rv .rv-setting { display: grid; grid-template-columns: minmax(180px, 260px) minmax(0, 1fr); gap: 4px 20px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--rv-line); }

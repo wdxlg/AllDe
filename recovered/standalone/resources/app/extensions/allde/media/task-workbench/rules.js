@@ -106,9 +106,9 @@ const ruleExpanded=new WeakMap();let draggedRule=null,pickerSequence=0;
 function closeRulePickers(){for(const popup of document.querySelectorAll('.rule-name-options'))popup.hidden=true;for(const input of document.querySelectorAll('.rule-name-input')){input.setAttribute('aria-expanded','false');input.removeAttribute('aria-activedescendant');}}
 document.addEventListener('pointerdown',event=>{if(!event.target.closest('.rule-name-picker'))closeRulePickers();});
 const RULE_SCOPES=[
-  {id:'all',label:'全部',tip:'生效范围：全部（内部对话与外部 MCP 均生效），点击切换'},
-  {id:'internal',label:'仅内部',tip:'生效范围：仅内部（仅 AllDe 原生 Chat / 协作 / 蓝图生效），点击切换'},
-  {id:'external',label:'仅外部',tip:'生效范围：仅外部（仅外部 MCP 客户端生效，不影响内部对话），点击切换'}
+  {id:'all',label:'全部',tip:'全部（内部对话与外部 MCP 均生效）'},
+  {id:'internal',label:'仅内部',tip:'仅内部（仅 AllDe 原生 Chat / 协作 / 蓝图生效）'},
+  {id:'external',label:'仅外部',tip:'仅外部（仅外部 MCP 客户端生效，不影响内部对话）'}
 ];
 function normScope(v){return v==='internal'||v==='external'?v:'all';}
 function scopeMeta(v){return RULE_SCOPES.find(s=>s.id===normScope(v))||RULE_SCOPES[0];}
@@ -138,33 +138,23 @@ for(const [index,rule]of draft.entries()){
  name.addEventListener('input',()=>{const previousName=rule.name,previousLibrary=rule.libraryRuleId;rule.name=name.value;const match=(data.ruleLibrary||[]).find(item=>item.name===rule.name.trim());if(match){rule.name=match.name;rule.text=match.text;rule.libraryRuleId=match.id;rule.libraryVersion=match.version;rule.editingLibrary=false;}else{delete rule.libraryRuleId;delete rule.libraryVersion;rule.editingLibrary=false;}refreshBody();if(!match||previousLibrary!==match.id||previousName!==rule.name)expand(true);markDirty();showOptions();});
  name.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();popup.hidden=true;name.setAttribute('aria-expanded','false');name.removeAttribute('aria-activedescendant');return;}if(event.key==='ArrowDown'||event.key==='ArrowUp'){event.preventDefault();if(popup.hidden)showOptions();if(!candidates.length)return;activeOption=event.key==='ArrowDown'?(activeOption+1)%candidates.length:(activeOption<0?candidates.length-1:(activeOption+candidates.length-1)%candidates.length);paintActive();return;}if(event.key==='Enter'&&!popup.hidden&&activeOption>=0&&candidates[activeOption]){event.preventDefault();choose(candidates[activeOption]);}});
  name.addEventListener('blur',()=>{popup.hidden=true;name.setAttribute('aria-expanded','false');name.removeAttribute('aria-activedescendant');});picker.append(name,popup);header.append(picker);
- const scopeBtn=element('button',undefined,'rule-scope-pill');scopeBtn.type='button';
- const segBtns=[];
+ const scopeSel=document.createElement('select');
+ scopeSel.setAttribute('aria-label','规则生效范围 '+rule.name);
+ for(const opt of RULE_SCOPES){const o=document.createElement('option');o.value=opt.id;o.textContent=opt.label;scopeSel.append(o);}
  function syncScopeUi(){
    const cur=scopeMeta(rule.scope);
-   scopeBtn.textContent=cur.label;
-   scopeBtn.className='rule-scope-pill is-'+cur.id;
-   scopeBtn.title=cur.tip;
-   scopeBtn.setAttribute('aria-label',cur.tip);
-   for(const b of segBtns){const on=b.dataset.scope===cur.id;b.classList.toggle('is-active',on);b.setAttribute('aria-pressed',String(on));}
+   if(scopeSel.value!==cur.id)scopeSel.value=cur.id;
+   scopeSel.className='rv-select rule-scope-select is-'+cur.id;
+   scopeSel.title='生效范围：'+cur.tip;
  }
- scopeBtn.addEventListener('click',event=>{event.stopPropagation();const i=RULE_SCOPES.findIndex(s=>s.id===normScope(rule.scope));rule.scope=RULE_SCOPES[(i+1)%RULE_SCOPES.length].id;syncScopeUi();markDirty();});
- header.append(scopeBtn);
+ scopeSel.addEventListener('change',()=>{rule.scope=normScope(scopeSel.value);syncScopeUi();markDirty();});
+ syncScopeUi();
+ header.append(scopeSel);
  const remove=element('button','','rv-icon');remove.dataset.icon='trash';remove.setAttribute('aria-label','删除这条规则');remove.classList.add('rule-del');remove.title='删除这条规则';remove.addEventListener('click',()=>{draft.splice(draft.indexOf(rule),1);markDirty();rules();});header.append(remove);
  const fold=element('button','▸','secondary rule-fold-toggle');fold.type='button';fold.setAttribute('aria-label','展开规则');header.append(fold);
  function expand(value){ruleExpanded.set(rule,value);body.hidden=!value;fold.textContent=value?'▾':'▸';fold.title=value?'折叠规则':'展开规则';fold.setAttribute('aria-label',fold.title);fold.setAttribute('aria-expanded',String(value));card.classList.toggle('collapsed',!value);}
  fold.addEventListener('click',()=>{closeRulePickers();expand(!ruleExpanded.get(rule));});card.append(header,body);
  const text=element('textarea');text.rows=2;text.spellcheck=false;text.value=rule.text;text.readOnly=Boolean(rule.libraryRuleId)&&!rule.editingLibrary;text.setAttribute('aria-label','规则正文 '+rule.name);text.addEventListener('input',()=>{rule.text=text.value;markDirty();});body.append(text);
- const scopeRow=element('div',undefined,'rule-scope-row');
- scopeRow.append(element('span','生效范围','rule-scope-row-lbl'));
- const seg=element('div',undefined,'rule-scope-seg');seg.setAttribute('role','group');seg.setAttribute('aria-label','规则生效范围');
- for(const opt of RULE_SCOPES){
-   const b=element('button',opt.label,'rule-scope-opt');b.type='button';b.dataset.scope=opt.id;b.title=opt.tip;
-   b.addEventListener('click',()=>{if(rule.scope===opt.id)return;rule.scope=opt.id;syncScopeUi();markDirty();});
-   segBtns.push(b);seg.append(b);
- }
- scopeRow.append(seg);body.append(scopeRow);
- syncScopeUi();
  const foot=element('div',undefined,'rule-entry-foot');
  const source=element('p',rule.libraryRuleId?'引用库预设：正文随库规则同步':'独立规则：正文只属于当前规则组','hint');foot.append(source);const controls=element('div',undefined,'actions');
  const edit=element('button','编辑库正文','secondary');edit.disabled=!rule.libraryRuleId;edit.addEventListener('click',()=>{if(!rule.libraryRuleId)return;rule.editingLibrary=true;text.readOnly=false;expand(true);text.focus();notice('修改库正文后，使用“保存到规则库”；或改名成为独立规则。');});controls.append(edit);
