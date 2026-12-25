@@ -184,6 +184,7 @@ const EXCLUDED_COLLAB_CHAT_TOOLS = new Set([
   'bridge_checkpoint_task',
   'bridge_resume_task',
   'bridge_wait_team',
+  'D',
   'duty',
   'duty_wait',
   'duty_report',

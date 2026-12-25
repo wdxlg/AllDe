@@ -43,10 +43,10 @@ export function isWaitLikeTool(name, args) {
   const t = String(name || "").split("__").pop();
   const a = args && typeof args === "object" ? args : {};
   if (t === "duty_wait" || t === "chat_wait") return true;
-  if (t === "duty") {
+  if (t === "D" || t === "duty") {
     const act = String(a.action || a.status || "").trim().toLowerCase();
     const hasTid = Boolean(String(a.task_id || "").trim());
-    if (act === "wait" || (!act && !hasTid)) return true;
+    if (act === "w" || act === "wait" || (!act && !hasTid)) return true;
   }
   return false;
 }
@@ -57,9 +57,9 @@ export function isUpdateNonBlockingTool(name, args) {
   const t = String(name || "").split("__").pop();
   const a = args && typeof args === "object" ? args : {};
   if (t === "bridge_wait_messages" || t === "bridge_wait_team" || t === "wait" || t === "wait_for_event" || t === "wait_agent" || t === "bridge_ask_user" || t === "ask_user" || t === "vscode_askQuestions") return true;
-  if (t === "duty") {
+  if (t === "D" || t === "duty") {
     const act = String(a.action || a.status || "").trim().toLowerCase();
-    if (act === "progress" || act === "check" || act === "script") return true;
+    if (act === "p" || act === "progress" || act === "c" || act === "check" || act === "s" || act === "script") return true;
   }
   return false;
 }
@@ -71,7 +71,7 @@ export function watchRequestOf(body) {
   const args = body.params?.arguments;
   if (!args || typeof args !== "object" || args.watch !== true) return null;
   const t = name.split("__").pop();
-  if (t !== "duty" && t !== "duty_wait" && t !== LONG_CALL_TOOL_NAME) return null;
+  if (t !== "D" && t !== "duty" && t !== "duty_wait" && t !== LONG_CALL_TOOL_NAME) return null;
   return { name, args, id: body.id };
 }
 

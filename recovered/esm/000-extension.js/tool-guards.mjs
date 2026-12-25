@@ -12,7 +12,7 @@ import crypto from 'node:crypto';
 // Tools that wait on purpose, own their own deadline, or fan out to sub-calls that are guarded separately.
 const TIMEOUT_EXEMPT = new Set([
   'bridge_batch', 'run_command', 'get_command_output', 'cancel_command', 'send_command_input', 'wait',
-  'bridge_ask_user', 'send_notification', 'bridge_wait_messages', 'bridge_wait_team', 'chat_wait', 'duty', 'duty_wait', 'duty_report', 'duty_leave', 'duty_takeover', 'duty_script', 'see_now',
+  'bridge_ask_user', 'send_notification', 'bridge_wait_messages', 'bridge_wait_team', 'chat_wait', 'D', 'duty', 'duty_wait', 'duty_report', 'duty_leave', 'duty_takeover', 'duty_script', 'see_now',
   // hark-winctl v2 (Skydive Engine): 桌面工具自带超时（输入类最多等用户 60 秒，desktop_act 最多 180 秒，desktop_wait 最多 120 秒）
   'desktop_see', 'desktop_inspect', 'desktop_guide', 'desktop_prompt', 'desktop_wait', 'desktop_act', 'desktop_uia', 'desktop_send_text', 'desktop_app',
   'allde_control', 'allde_ai_chat'
@@ -203,7 +203,7 @@ export function spillLargeResult(toolName, result, owner, { env = process.env, n
 // Layout (built in module-0171 ocDutyPrompt / ocDutyText and canvas-console handleDutyTool):
 //   新任务（task_id=…）：<header>  [系统]…  [用户]/[你（助手）]/[工具结果] turns…
 //   [AllDe 可用工具…]  "- name：desc" / "  参数：{json}" lines   <closing hints>
-const DUTY_TRIM_TOOLS = new Set(['duty', 'duty_wait', 'duty_takeover']);
+const DUTY_TRIM_TOOLS = new Set(['D', 'duty', 'duty_wait', 'duty_takeover']);
 const DUTY_TURN_RE = /(?:^|\n)\[(?:系统[^\]\n]*|用户|你（助手）|助手|工具结果)\](?=\n|（|$)/g;
 const DUTY_TOOLS_RE = /\n\n\[(?:AllDe 可用工具[^\]\n]*|工具有新增或变化)\][^\n]*\n/g;
 
@@ -380,7 +380,7 @@ const REPEAT_EXEMPT = new Set([
   // canvas-console: 群聊等待/读取本来就会反复调用
   'chat_wait', 'chat_read',
   // duty-nag-20261128: 值守本来就要反复 duty / duty_wait 等单
-  'duty', 'duty_wait',
+  'D', 'duty', 'duty_wait',
   // hark-winctl v2: 轮询画面与界面状态本来就会反复调用
   'desktop_see', 'desktop_wait', 'desktop_inspect', 'desktop_guide', 'desktop_prompt'
 ]);

@@ -114,6 +114,7 @@ var CONCURRENCY_EXEMPT_TOOLS = /* @__PURE__ */ new Set([
   "chat_join",
   "chat_send",
   "chat_read",
+  "D",
   "duty",
   "duty_wait",
   "duty_report",
@@ -742,8 +743,9 @@ var BridgeToolDispatcher = class {
     if (!OC_ACTOR_STORE.getStore()) return OC_ACTOR_STORE.run(ocActorFromExtra(extra), () => this.dispatch(rawToolName, args, extra));
     const commandOwnerId = extra.commandOwnerId ?? NATIVE_MANAGED_COMMAND_OWNER_ID;
     const isTopLevelRemote = !extra._batchSubCall && !this.isNativeChatOwner(commandOwnerId);
-    const dutyAct = rawToolName === "duty" ? String(args?.action || args?.status || (args?.task_id ? "done" : "wait")).toLowerCase() : "";
-    const isWaitPoll = rawToolName === "duty_wait" || rawToolName === "chat_wait" || rawToolName === "bridge_wait_messages" || rawToolName === "bridge_wait_team" || (rawToolName === "duty_report" && (args?.status === "progress" || args?.status === "check")) || (rawToolName === "duty" && (dutyAct === "wait" || dutyAct === "progress" || dutyAct === "check" || dutyAct === "script")) || (rawToolName === "bridge_ask_user" && args?.mode === "check");
+    const isUnifiedDuty = rawToolName === "D" || rawToolName === "duty";
+    const dutyAct = isUnifiedDuty ? String(args?.action || args?.status || (args?.task_id ? "done" : "wait")).toLowerCase() : "";
+    const isWaitPoll = rawToolName === "duty_wait" || rawToolName === "chat_wait" || rawToolName === "bridge_wait_messages" || rawToolName === "bridge_wait_team" || (rawToolName === "duty_report" && (args?.status === "progress" || args?.status === "check" || args?.status === "P" || args?.status === "C")) || (isUnifiedDuty && (dutyAct === "w" || dutyAct === "wait" || dutyAct === "p" || dutyAct === "progress" || dutyAct === "c" || dutyAct === "check" || dutyAct === "s" || dutyAct === "script")) || (rawToolName === "bridge_ask_user" && args?.mode === "check");
     const run = async () => {
       const stepBudget = isTopLevelRemote && !isWaitPoll ? this.beginStepBudgetTracking(commandOwnerId, args, extra) : null;
       let cleanArgs = args;
@@ -1763,9 +1765,9 @@ var BridgeToolDispatcher = class {
     const waitingExceptions = new Set(["bridge_ask_user", "report_progress", SEND_NOTIFICATION_TOOL_NAME,
       "start", "cancel_command"]);
     // A pending task-board question must not lock out its owner's duty reconnect/check/leave.
-    const dutyControl = toolName === "duty" ? (args?.action || args?.status || (args?.task_id ? "check" : "wait"))
-      : toolName === "duty_report" ? args?.status : toolName === "duty_wait" ? "wait" : toolName === "duty_leave" ? "leave" : "";
-    if (waiting && !waitingExceptions.has(toolName) && !["wait", "check", "leave", "failed"].includes(dutyControl)) {
+    const dutyControl = (toolName === "D" || toolName === "duty") ? String(args?.action || args?.status || (args?.task_id ? "check" : "wait")).toLowerCase()
+      : toolName === "duty_report" ? String(args?.status || "").toLowerCase() : toolName === "duty_wait" ? "wait" : toolName === "duty_leave" ? "leave" : "";
+    if (waiting && !waitingExceptions.has(toolName) && !["w", "wait", "c", "check", "l", "leave", "f", "failed"].includes(dutyControl)) {
       const message = `WAITING_FOR_USER_ANSWERS: 本任务有 ${waiting.pending} 道未回答、${waiting.undelivered} 道尚未经 MCP 回传的决策。全部回答并通过 bridge_ask_user(mode=check, task_id=${waiting.taskId}, ${waiting.batchId ? `batch_id=${waiting.batchId}` : `question_id=${waiting.questionId}`}) 取得 status=answered 后才允许继续；当前工具 ${toolName} 已拒绝执行。`;
       return { isError: true, content: [{ type: "text", text: message }],
         structuredContent: { error: { code: "WAITING_FOR_USER_ANSWERS", message }, task_id: waiting.taskId,

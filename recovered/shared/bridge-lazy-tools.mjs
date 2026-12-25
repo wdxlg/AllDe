@@ -25,13 +25,14 @@ export const LAZY_BRIDGE_CORE_TOOLS = new Set([
   "bridge_memory_recall",
   "allde_control",
   "allde_ai_chat",
-  "duty",
+  "D",
   "wait_result"
 ]);
 
 export const LAZY_BRIDGE_META_NAMES = new Set(["tool_search", "tool_describe", "tool_call"]);
 
 const COMMON_ALIASES = new Map([
+  ["duty", "D"],
   ["read_file", "read_files"],
   ["write_file", "write_files"],
   ["search", "search_files"],
@@ -236,9 +237,9 @@ export function clampBridgeWaitArgs(toolName, args, capMs = GEMINI_GATEWAY_CAP_M
     if (args.watch === true) return args;
     return { ...args, timeout_ms: clampNum(args.timeout_ms, cap) };
   }
-  if (t === "duty") {
+  if (t === "D" || t === "duty") {
     const act = String(args.action || args.status || "").trim().toLowerCase();
-    const isWait = act === "wait" || (!act && !args.task_id);
+    const isWait = act === "w" || act === "wait" || (!act && !args.task_id);
     if (isWait && args.watch !== true) {
       return { ...args, timeout_ms: clampNum(args.timeout_ms, cap) };
     }
