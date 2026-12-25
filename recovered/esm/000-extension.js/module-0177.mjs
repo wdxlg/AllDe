@@ -1028,11 +1028,41 @@ function ocParseGitNumstat(numstatText) {
 function ocCreateTurnChangeTracker(output2) {
   const baselines = /* @__PURE__ */ new Map();
   const reportedFsPaths = /* @__PURE__ */ new Set();
-  // Persist numeric receipts only. Never use the repository-wide Git fallback as a turn diff.
   const receipts = new Map();
+  const extraChanges = /* @__PURE__ */ new Map();
   const trackEdits = vscode19.workspace.getConfiguration("allde.chat").get("trackEdits", true) !== false;
   const writeTools = new Set(["apply_patch", "write_files", "write_file", "edit_file", "create_file"]);
+  const shellMutationCmdRe = /\b(?:node\s+(?:--test|scripts\/|\S+\.(?:c?m?js|ts))|python(?:3)?\s+\S+|sed\s+-i|perl\s+-i|git\s+(?:commit|apply|cherry-pick|merge|mv|rm)|Set-Content\b|Out-File\b|Add-Content\b|Remove-Item\b|Move-Item\b|Copy-Item\b|fs\.(?:writeFile|appendFile|rm|unlink|rename)|writeFileSync|appendFileSync|mv\s|cp\s|rm\s|tee\b)\b|(?:^|[^0-9&>])>>?(?!=)/i;
   let writeReported = false;
+  let shellMutationRan = false;
+  const normKey = (fsP) => String(fsP || "").replace(/\\/g, "/").toLowerCase();
+  const parseJsonLineVal = (raw) => {
+    const s = String(raw ?? "").trim();
+    if (!s) return "";
+    if (s.startsWith('"') && s.endsWith('"')) {
+      try { return String(JSON.parse(s)); } catch { return s.slice(1, -1); }
+    }
+    return s;
+  };
+  const parsePerFileBlocks = (part) => {
+    const out = [];
+    const chunks = part.split(/^--- FILE ---\r?\n/m).slice(1);
+    for (const chunk of chunks) {
+      const stopIdx = chunk.search(/^--- (?:CANONICAL|FAILED)|^=== (?:APPLY_PATCH|WRITE_FILES) END/m);
+      const body = stopIdx >= 0 ? chunk.slice(0, stopIdx) : chunk;
+      const absM = /^absolute_path:\s*(.+)$/m.exec(body);
+      const pathM = /^path:\s*(.+)$/m.exec(body);
+      const addM = /^additions:\s*(\d+)\s*$/m.exec(body);
+      const delM = /^deletions:\s*(\d+)\s*$/m.exec(body);
+      const rawPath = parseJsonLineVal(absM?.[1] || pathM?.[1] || "");
+      const added = addM ? Number(addM[1]) : 0;
+      const removed = delM ? Number(delM[1]) : 0;
+      if (rawPath && Number.isSafeInteger(added) && Number.isSafeInteger(removed) && added + removed > 0) {
+        out.push({ pathKey: normKey(rawPath), files: 1, added, removed });
+      }
+    }
+    return out;
+  };
   function recordPatch(data) {
     if (!trackEdits) return;
     const batch = data.name === "bridge_batch";
@@ -1040,28 +1070,54 @@ function ocCreateTurnChangeTracker(output2) {
     if (batch && !Array.isArray(calls) && typeof data.arguments === "string") {
       try { calls = JSON.parse(data.arguments)?.calls; } catch { /* Truncated tool input. */ }
     }
-    if (!data.isError && !data.is_error && (writeTools.has(data.name) || (batch && Array.isArray(calls) && calls.some(step => writeTools.has(step?.tool))))) writeReported = true;
+    if (!data.isError && !data.is_error) {
+      if (writeTools.has(data.name) || (batch && Array.isArray(calls) && calls.some(step => writeTools.has(step?.tool)))) writeReported = true;
+      const checkShell = (tName, rawArgs) => {
+        if (tName !== "run_command" && tName !== "allde_run_command") return;
+        const cmd = String(rawArgs?.command ?? rawArgs?.cmd ?? "").replace(/\b[012]?>&\s*[012]\b/g, " ").replace(/\b[012]?>\s*(?:\/dev\/null|nul|NUL)\b/g, " ");
+        if (cmd && shellMutationCmdRe.test(cmd)) shellMutationRan = true;
+      };
+      if (batch && Array.isArray(calls)) {
+        for (const step of calls) checkShell(step?.tool ?? step?.name, step?.arguments ?? step?.args);
+      } else {
+        const rawA = data.raw_input && typeof data.raw_input === "object" ? data.raw_input : (typeof data.arguments === "string" ? (() => { try { return JSON.parse(data.arguments); } catch { return {}; } })() : data.arguments);
+        checkShell(data.name, rawA);
+      }
+    }
     const id = data.call_id || data.id;
-    if (!id || receipts.has(id) || (data.name !== "apply_patch" && data.name !== "bridge_batch")) return;
+    if (!id || receipts.has(id) || (data.name !== "apply_patch" && data.name !== "write_files" && data.name !== "bridge_batch")) return;
     const text = typeof data.text === "string" && data.text ? data.text : data.output;
     if (typeof text !== "string") return;
     const rows = [];
-    // An earlier patch may have succeeded even if a later step failed.
+    // An earlier patch/write may have succeeded even if a later step failed.
     const sections = batch ? text.split(/^=== \[(?=\d+\/\d+\] )/m).slice(1, 21) : [text];
     for (let part of sections) {
+      let subTool = data.name;
       if (batch) {
-        const header = /^(\d+)\/\d+\] apply_patch(?: \([^\r\n]*\))? \[OK\] ===\r?\n/.exec(part);
-        if (!header || (Array.isArray(calls) && calls[Number(header[1]) - 1]?.tool !== "apply_patch")) continue;
+        const header = /^(\d+)\/\d+\] (apply_patch|write_files)(?: \([^\r\n]*\))? \[OK\] ===\r?\n/.exec(part);
+        if (!header) continue;
+        subTool = header[2];
+        if (Array.isArray(calls) && calls[Number(header[1]) - 1]?.tool && calls[Number(header[1]) - 1]?.tool !== subTool) continue;
         part = part.slice(header[0].length);
       } else if (data.isError || data.is_error) continue;
-      const match = /^\s*=== APPLY_PATCH BEGIN ===\r?\nstatus: success\r?\nfiles_changed: (\d+)\r?\nadditions: (\d+)\r?\ndeletions: (\d+)\s/m.exec(part.slice(0, 512));
-      if (!match || match.index !== 0) continue;
-      const [files, added, removed] = match.slice(1).map(Number);
-      if (files > 0 && added + removed > 0 && [files, added, removed].every(Number.isSafeInteger)) rows.push({ files, added, removed });
+      if (subTool === "apply_patch") {
+        const match = /^\s*=== APPLY_PATCH BEGIN ===\r?\nstatus: success\r?\nfiles_changed: (\d+)\r?\nadditions: (\d+)\r?\ndeletions: (\d+)\s/m.exec(part.slice(0, 512));
+        if (!match || match.index !== 0) continue;
+        const perFile = parsePerFileBlocks(part);
+        if (perFile.length) {
+          rows.push(...perFile);
+        } else {
+          const [files, added, removed] = match.slice(1).map(Number);
+          if (files > 0 && added + removed > 0 && [files, added, removed].every(Number.isSafeInteger)) rows.push({ files, added, removed });
+        }
+      } else if (subTool === "write_files") {
+        if (!/^\s*=== WRITE_FILES BEGIN ===\r?\nstatus: (?:success|partial)\r?\n/m.test(part.slice(0, 256))) continue;
+        const perFile = parsePerFileBlocks(part);
+        if (perFile.length) rows.push(...perFile);
+      }
     }
     if (rows.length) receipts.set(id, rows);
   }
-  const normKey = (fsP) => String(fsP || "").replace(/\\/g, "/").toLowerCase();
   return {
     exportSnapshot() {
       const baseList = [];
@@ -1073,9 +1129,11 @@ function ocCreateTurnChangeTracker(output2) {
         }]);
       }
       return {
-        version: 1,
+        version: 2,
         writeReported: Boolean(writeReported),
+        shellMutationRan: Boolean(shellMutationRan),
         receipts: [...receipts.entries()].slice(-200),
+        extraChanges: [...extraChanges.entries()].slice(-200),
         reportedFsPaths: [...reportedFsPaths].slice(-400),
         baselines: baseList.slice(0, 4)
       };
@@ -1083,11 +1141,19 @@ function ocCreateTurnChangeTracker(output2) {
     importSnapshot(snap) {
       if (!snap || typeof snap !== "object") return;
       if (snap.writeReported === true) writeReported = true;
+      if (snap.shellMutationRan === true) shellMutationRan = true;
       if (Array.isArray(snap.receipts)) {
         for (const entry of snap.receipts) {
           if (!Array.isArray(entry) || typeof entry[0] !== "string" || !Array.isArray(entry[1]) || receipts.has(entry[0])) continue;
           const rows = entry[1].filter((r) => r && Number.isSafeInteger(r.files) && Number.isSafeInteger(r.added) && Number.isSafeInteger(r.removed) && r.files > 0 && r.added + r.removed > 0);
           if (rows.length) receipts.set(entry[0], rows);
+        }
+      }
+      if (Array.isArray(snap.extraChanges)) {
+        for (const entry of snap.extraChanges) {
+          if (!Array.isArray(entry) || typeof entry[0] !== "string" || !entry[1] || typeof entry[1] !== "object" || extraChanges.has(entry[0])) continue;
+          const { added, removed } = entry[1];
+          if (Number.isSafeInteger(added) && Number.isSafeInteger(removed) && added + removed > 0) extraChanges.set(entry[0], { added, removed });
         }
       }
       if (Array.isArray(snap.reportedFsPaths)) {
@@ -1107,6 +1173,20 @@ function ocCreateTurnChangeTracker(output2) {
           }
           baselines.set(entry[0], { repoRoot: b.repoRoot, head: typeof b.head === "string" ? b.head : "", preMeta });
         }
+      }
+    },
+    hasShellMutation() {
+      return shellMutationRan;
+    },
+    recordExtraChanges(items) {
+      if (!trackEdits || !Array.isArray(items)) return;
+      for (const item of items) {
+        if (!item || typeof item !== "object") continue;
+        const pKey = normKey(item.absolutePath || item.path || "");
+        const added = Number.isSafeInteger(item.added) && item.added >= 0 ? item.added : 0;
+        const removed = Number.isSafeInteger(item.removed) && item.removed >= 0 ? item.removed : 0;
+        if (!pKey || added + removed <= 0) continue;
+        extraChanges.set(pKey, { added, removed });
       }
     },
     ensureBaseline(candidatePath) {
@@ -1138,14 +1218,28 @@ function ocCreateTurnChangeTracker(output2) {
       return repoRoot;
     },
     editMetadata() {
-      if (!receipts.size) return writeReported ? { alldeEditStatsUnavailable: true } : {};
-      const stats = { fileCount: 0, added: 0, removed: 0 };
-      for (const rows of receipts.values()) for (const row of rows) {
-        stats.fileCount += row.files;
-        stats.added += row.added;
-        stats.removed += row.removed;
+      if (!receipts.size && !extraChanges.size) return writeReported ? { alldeEditStatsUnavailable: true } : {};
+      const uniquePaths = /* @__PURE__ */ new Set();
+      let anonFileCount = 0;
+      let added = 0;
+      let removed = 0;
+      for (const rows of receipts.values()) {
+        for (const row of rows) {
+          if (row.pathKey) uniquePaths.add(row.pathKey);
+          else anonFileCount += row.files;
+          added += row.added;
+          removed += row.removed;
+        }
       }
-      return { alldeEditStats: stats };
+      for (const [pKey, st] of extraChanges.entries()) {
+        if (uniquePaths.has(pKey)) continue;
+        uniquePaths.add(pKey);
+        added += st.added;
+        removed += st.removed;
+      }
+      const fileCount = uniquePaths.size + anonFileCount;
+      if (fileCount <= 0 || added + removed <= 0) return writeReported ? { alldeEditStatsUnavailable: true } : {};
+      return { alldeEditStats: { fileCount, added, removed } };
     },
     noteReportedTool(item, rootUri) {
       if (!item || item.type !== "tool_result") return;
@@ -5809,6 +5903,9 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       if (!token.isCancellationRequested && !codeWorktree && !backgroundRun && !ocIsFloatBallTemp && result?.status === "completed") {
         try {
           const ocExtraChanges = ocTurnChanges.collectUnreported();
+          if (ocExtraChanges.length && ocTurnChanges.hasShellMutation()) {
+            ocTurnChanges.recordExtraChanges(ocExtraChanges);
+          }
           if (bpTurn) {
             bpTurn.noteExtraChanges?.(ocExtraChanges);
           } else if (ocExtraChanges.length) {

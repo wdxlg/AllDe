@@ -275,7 +275,7 @@ function buildFreshTurnMessages(messages, env, deps) {
           ...availableToolNames.has("run_command") ? (lightweight ? [
             "Use `run_command` only when needed and report observed results faithfully."
           ] : [
-            "Shell (`run_command`): use ONLY for builds, tests, git, scripts, and runtime checks—do NOT use `run_command` (`grep`/`sed`/`cat`/`awk`/`find`) to search or read code when `search_files`/`find_files`/`read_files` are available (batch up to 20 files and auto-skip `.git`/`node_modules`), and never run unscoped recursive `grep`/`find` across `.`. Prefer `apply_patch`/`write_files` for file edits; `background=true` + `wait_for` for servers/watchers; never fabricate unexecuted output."
+            "Shell (`run_command`): use ONLY for builds, tests, git, scripts, and runtime checks—do NOT use `run_command` (`grep`/`sed`/`cat`/`awk`/`find`) to search or read code when `search_files`/`find_files`/`read_files` are available (batch up to 20 files and auto-skip `.git`/`node_modules`), and never run unscoped recursive `grep`/`find` across `.`. NEVER write temporary `.cjs`/`.js`/`.py` patch scripts into `.allde/` and run them to edit source files—use `apply_patch` directly; `background=true` + `wait_for` for servers/watchers; never fabricate unexecuted output."
           ]) : []
         ].join("\n")
       }

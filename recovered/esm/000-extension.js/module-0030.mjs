@@ -679,6 +679,43 @@ async function resolveSafeWriteTarget(requestedPath, workspaceRoots, canonRootsF
   throw Object.assign(new Error("Target path resolves outside allowed workspace roots."), { code: "PATH_OUTSIDE_WORKSPACE" });
 }
 
+function ocCountLineDiff(oldText, newText) {
+  const splitLines = (s) => {
+    const t = String(s ?? "");
+    if (!t) return [];
+    const lines = t.split(/\r?\n/);
+    if (lines.length && lines[lines.length - 1] === "") lines.pop();
+    return lines;
+  };
+  const a = splitLines(oldText);
+  const b = splitLines(newText);
+  if (!a.length) return { additions: b.length, deletions: 0 };
+  if (!b.length) return { additions: 0, deletions: a.length };
+  let start = 0;
+  const minLen = Math.min(a.length, b.length);
+  while (start < minLen && a[start] === b[start]) start += 1;
+  let endA = a.length - 1;
+  let endB = b.length - 1;
+  while (endA >= start && endB >= start && a[endA] === b[endB]) {
+    endA -= 1;
+    endB -= 1;
+  }
+  const midA = a.slice(start, endA + 1);
+  const midB = b.slice(start, endB + 1);
+  if (!midA.length && !midB.length) return { additions: 0, deletions: 0 };
+  const freq = /* @__PURE__ */ new Map();
+  for (const line of midA) freq.set(line, (freq.get(line) ?? 0) + 1);
+  let common = 0;
+  for (const line of midB) {
+    const n = freq.get(line) ?? 0;
+    if (n > 0) {
+      common += 1;
+      freq.set(line, n - 1);
+    }
+  }
+  return { additions: Math.max(0, midB.length - common), deletions: Math.max(0, midA.length - common) };
+}
+
 async function executeWriteFiles(input, context, canonRootsFn) {
   const fsp = await import("node:fs/promises");
   const pathMod = await import("node:path");
@@ -689,11 +726,18 @@ async function executeWriteFiles(input, context, canonRootsFn) {
     try {
       const target = await resolveSafeWriteTarget(item.path, context.workspaceRoots, canonRootsFn);
       let existed = false;
+      let oldText = "";
+      let oldTextOk = true;
       try {
         const st = await fsp.lstat(target);
         if (st.isDirectory()) throw Object.assign(new Error("Target is an existing directory."), { code: "IS_A_DIRECTORY" });
         if (st.isSymbolicLink()) throw Object.assign(new Error("Refusing to overwrite symbolic link."), { code: "SYMLINK_BLOCKED" });
         existed = true;
+        if (item.encoding !== "base64" && st.size <= 4 * 1024 * 1024) {
+          try { oldText = await fsp.readFile(target, "utf8"); } catch { oldTextOk = false; }
+        } else if (item.encoding !== "base64") {
+          oldTextOk = false;
+        }
       } catch (e) {
         if (!e || e.code !== "ENOENT") throw e;
       }
@@ -720,7 +764,14 @@ async function executeWriteFiles(input, context, canonRootsFn) {
         try { await fsp.unlink(tmp); } catch {}
       }
       const sha256 = "sha256:" + cryptoMod.createHash("sha256").update(buf).digest("hex");
-      written.push({ path: target, status: existed ? "updated" : "created", bytes_written: buf.byteLength, version: sha256 });
+      const diffCounts = item.encoding !== "base64" && oldTextOk ? ocCountLineDiff(existed ? oldText : "", item.content) : null;
+      written.push({
+        path: target,
+        status: existed ? "updated" : "created",
+        bytes_written: buf.byteLength,
+        ...(diffCounts ? { additions: diffCounts.additions, deletions: diffCounts.deletions } : {}),
+        version: sha256
+      });
     } catch (err) {
       const code = typeof err?.code === "string" && err.code ? err.code : "IO_ERROR";
       failures.push({ path: item.path, error_code: code, message: err instanceof Error ? err.message : String(err ?? "") });
@@ -732,7 +783,15 @@ async function executeWriteFiles(input, context, canonRootsFn) {
 function formatWriteFilesForModel(result) {
   const lines = ["=== WRITE_FILES BEGIN ===", `status: ${result.status}`, `written: ${result.written.length}`, `failed: ${result.failures.length}`];
   for (const w of result.written) {
-    lines.push("--- FILE ---", `path: ${JSON.stringify(w.path)}`, `action: ${w.status}`, `bytes_written: ${w.bytes_written}`, `version: ${w.version}`);
+    lines.push(
+      "--- FILE ---",
+      `path: ${JSON.stringify(w.path)}`,
+      `action: ${w.status}`,
+      `bytes_written: ${w.bytes_written}`,
+      ...(Number.isSafeInteger(w.additions) ? [`additions: ${w.additions}`] : []),
+      ...(Number.isSafeInteger(w.deletions) ? [`deletions: ${w.deletions}`] : []),
+      `version: ${w.version}`
+    );
   }
   for (const f of result.failures) {
     lines.push("--- FAILED ---", `path: ${JSON.stringify(f.path)}`, `error_code: ${f.error_code}`, `message: ${String(f.message).replace(/[\r\n]+/g, " ")}`);

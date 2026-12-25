@@ -489,7 +489,7 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
       ? []
       : ["No local file editing tool is enabled; do not claim files were modified."]
   ) : enabled("apply_patch") ? [
-    "Edits: read first, use `apply_patch` (batch related edits, pass `expected_versions`, re-read on stale hunks); confirm destructive deletes/rewrites."
+    "Edits: read first, use `apply_patch` directly (batch multiple files in parallel, pass `expected_versions`, re-read on stale hunks); NEVER write throwaway patch scripts (e.g. `.allde/*.cjs`, `node -e`, `python -c`, `sed -i`) to edit source files when `apply_patch` is available; confirm destructive deletes/rewrites."
   ] : enabled("write_files") ? [
     "Use `write_files` only for explicitly authorized writes; confirm before overwriting existing content."
   ] : [
