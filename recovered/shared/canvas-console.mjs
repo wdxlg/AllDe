@@ -1728,8 +1728,8 @@ export class CanvasConsole {
     const isDutyFamily = tool === "duty" || tool.startsWith("duty_");
     let name = String(a.name || "").trim();
     let autoRenamedFrom = "";
+    const rawSeatArg = typeof a.seat === "string" && a.seat.trim() ? a.seat.trim() : (typeof a.seat_token === "string" ? a.seat_token.trim() : "");
     if (tool === "duty" && !name) {
-      const rawSeatArg = typeof a.seat === "string" && a.seat.trim() ? a.seat.trim() : (typeof a.seat_token === "string" ? a.seat_token.trim() : "");
       const byTok = this.findDutyIdentityByToken(rawSeatArg);
       const bySess = byTok || this.findDutyIdentityForSession(ctx.owner, ctx.actor);
       if (bySess?.name) {
