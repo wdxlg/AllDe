@@ -96,7 +96,7 @@ function ensurePreviewServer() {
         if (req.method !== 'HEAD' && /^text\/html\b/i.test(mime) && st.size <= 4 * 1024 * 1024) {
           let htmlText = fs.readFileSync(absFile, 'utf8');
           const scrollStyle = '<style data-allde-scrollbar>:root{color-scheme:dark;scrollbar-width:thin;scrollbar-color:rgba(148,163,184,0.34) transparent}*{scrollbar-width:thin;scrollbar-color:rgba(148,163,184,0.34) transparent}::-webkit-scrollbar{width:6px;height:6px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:rgba(148,163,184,0.3);border-radius:999px}::-webkit-scrollbar-thumb:hover{background:rgba(148,163,184,0.52)}::-webkit-scrollbar-corner{background:transparent}</style>';
-          const inspectorScript = '<script data-allde-inspector>(function(){if(window.__alldeInspectorHooked)return;window.__alldeInspectorHooked=1;const ID=/^[A-Za-z_$][\\w$]*$/;window.addEventListener("message",function(e){var d=e&&e.data;if(!d||d.type!=="allde:triggerSfx")return;var ok=false;try{var fn=null,ctx=window,name=String(d.name||""),obj=String(d.obj||"");if(obj&&ID.test(obj)&&ID.test(name)){var host=eval("typeof "+obj+"!==\\"undefined\\"?("+obj+"):window["+JSON.stringify(obj)+"]");if(host&&typeof host[name]==="function"){ctx=host;fn=host[name];}}else if(!obj&&ID.test(name)){var f=eval("typeof "+name+"!==\\"undefined\\"?("+name+"):window["+JSON.stringify(name)+"]");if(typeof f==="function")fn=f;}if(fn){var args=[];if(/win|star|level/i.test(name))args=[3];else if(/graze|combo/i.test(name))args=[0.8,2];else if(/shoot|fire|launch|charge|hit/i.test(name))args=[0.7];fn.apply(ctx,args);ok=true;if(/^start/i.test(name)){var stopName="stop"+name.slice(5);if(ID.test(stopName)){setTimeout(function(){try{var sf=eval("typeof "+stopName+"!==\\"undefined\\"?("+stopName+"):window["+JSON.stringify(stopName)+"]");if(typeof sf==="function")sf();}catch(_){}},850);}}}}catch(_){}try{if(e.source&&e.source.postMessage)e.source.postMessage({type:"allde:sfxResult",id:d.id,ok:ok},"*");}catch(_){}});})();</script>';
+          const inspectorScript = '<script data-allde-inspector>(function(){if(window.__alldeInspectorHooked)return;window.__alldeInspectorHooked=1;const ID=/^[A-Za-z_$][\\w$]*$/;window.addEventListener("message",function(e){var d=e&&e.data;if(!d)return;if(d.type==="allde:captureCanvas"){var dataUrl="";try{var cvs=document.querySelectorAll("canvas");var best=null,bestArea=0;for(var i=0;i<cvs.length;i++){var c=cvs[i],a=(c.width||0)*(c.height||0);if(a>bestArea){best=c;bestArea=a;}}if(best)dataUrl=best.toDataURL("image/png");}catch(_){}try{if(e.source&&e.source.postMessage)e.source.postMessage({type:"allde:canvasSnapshot",id:d.id,dataUrl:dataUrl},"*");}catch(_){}return;}if(d.type!=="allde:triggerSfx")return;var ok=false;try{var fn=null,ctx=window,name=String(d.name||""),obj=String(d.obj||"");if(obj&&ID.test(obj)&&ID.test(name)){var host=eval("typeof "+obj+"!==\\"undefined\\"?("+obj+"):window["+JSON.stringify(obj)+"]");if(host&&typeof host[name]==="function"){ctx=host;fn=host[name];}}else if(!obj&&ID.test(name)){var f=eval("typeof "+name+"!==\\"undefined\\"?("+name+"):window["+JSON.stringify(name)+"]");if(typeof f==="function")fn=f;}if(fn){var args=[];if(/win|star|level/i.test(name))args=[3];else if(/graze|combo/i.test(name))args=[0.8,2];else if(/shoot|fire|launch|charge|hit/i.test(name))args=[0.7];fn.apply(ctx,args);ok=true;if(/^start/i.test(name)){var stopName="stop"+name.slice(5);if(ID.test(stopName)){setTimeout(function(){try{var sf=eval("typeof "+stopName+"!==\\"undefined\\"?("+stopName+"):window["+JSON.stringify(stopName)+"]");if(typeof sf==="function")sf();}catch(_){}},850);}}}}catch(_){}try{if(e.source&&e.source.postMessage)e.source.postMessage({type:"allde:sfxResult",id:d.id,ok:ok},"*");}catch(_){}});})();</script>';
           if (!htmlText.includes('data-allde-scrollbar')) {
             htmlText = /<\/head>/i.test(htmlText)
               ? htmlText.replace(/<\/head>/i, m => scrollStyle + m)
@@ -263,6 +263,55 @@ function inspectHtmlFile(absPath) {
     return '';
   };
 
+  const extractBlock = (srcText, braceIdx, maxLen = 4000) => {
+    if (braceIdx < 0 || srcText[braceIdx] !== '{') return '';
+    let depth = 1;
+    let i = braceIdx + 1;
+    while (i < srcText.length && depth > 0 && i - braceIdx < maxLen) {
+      if (srcText[i] === '{') depth++;
+      else if (srcText[i] === '}') depth--;
+      i++;
+    }
+    return srcText.slice(braceIdx + 1, i - 1);
+  };
+
+  const numOf = (expr, fallback) => {
+    const s = String(expr || '').trim();
+    if (!s) return fallback;
+    const m = s.match(/-?\d+(?:\.\d+)?/);
+    return m ? Number(m[0]) : fallback;
+  };
+
+  const parseSfxSteps = (fnBody) => {
+    const steps = [];
+    const toneRe = /\btone\s*\(([^)]{1,140})\)/g;
+    let tm;
+    while ((tm = toneRe.exec(fnBody)) && steps.length < 12) {
+      const parts = tm[1].split(',');
+      const freq = Math.max(40, Math.min(4000, numOf(parts[0], 440)));
+      const dur = Math.max(0.04, Math.min(1.5, numOf(parts[1], 0.2)));
+      const waveMatch = (parts[2] || '').match(/['"](sine|triangle|sawtooth|square)['"]/);
+      const wave = waveMatch ? waveMatch[1] : 'sine';
+      const vol = Math.max(0.02, Math.min(0.4, numOf(parts[3], 0.12)));
+      const slideTo = parts[4] ? Math.max(30, Math.min(4000, numOf(parts[4], freq))) : 0;
+      const delay = parts[5] ? Math.max(0, Math.min(1.2, numOf(parts[5], 0))) : 0;
+      steps.push({ t: 'tone', freq, dur, wave, vol, slideTo, delay });
+    }
+    const noiseRe = /\bnoiseBurst\s*\(([^)]{1,140})\)/g;
+    let nm;
+    while ((nm = noiseRe.exec(fnBody)) && steps.length < 16) {
+      const parts = nm[1].split(',');
+      const dur = Math.max(0.05, Math.min(1.2, numOf(parts[0], 0.25)));
+      const f1 = Math.max(80, Math.min(6000, numOf(parts[1], 1200)));
+      const f2 = Math.max(60, Math.min(6000, numOf(parts[2], 300)));
+      const q = Math.max(0.4, Math.min(8, numOf(parts[3], 1.2)));
+      const vol = Math.max(0.02, Math.min(0.35, numOf(parts[4], 0.12)));
+      const delay = parts[5] ? Math.max(0, Math.min(1.2, numOf(parts[5], 0))) : 0;
+      steps.push({ t: 'noise', dur, f1, f2, q, vol, delay });
+    }
+    return steps;
+  };
+
   const audio = [];
   const audioSeen = new Set();
   const pushAudio = (item) => {
@@ -298,7 +347,9 @@ function inspectHtmlFile(absPath) {
         const mm = sub.match(/^([A-Za-z_$][\w$]*)\s*(?:\([^)]*\)\s*\{|:\s*(?:function\s*\([^)]*\)\s*\{|\([^)]*\)\s*=>))/);
         if (mm && !/^(?:if|for|while|switch|catch|return|function|const|let|var|get|set)$/.test(mm[1])) {
           const ln = lineAt(bodyStart + pos);
-          pushAudio({ kind: 'webaudio', obj: objName, name: mm[1], label: commentHint(ln), line: ln });
+          const bracePos = bodyStart + pos + mm[0].lastIndexOf('{');
+          const fnBody = mm[0].endsWith('{') ? extractBlock(text, bracePos) : body.slice(pos, pos + 320);
+          pushAudio({ kind: 'webaudio', obj: objName, name: mm[1], label: commentHint(ln), line: ln, steps: parseSfxSteps(fnBody) });
           pos += mm[0].length;
           if (mm[0].endsWith('{')) d++;
           continue;
@@ -315,7 +366,9 @@ function inspectHtmlFile(absPath) {
     const fnName = fm[1];
     if (/^(?:stop|update|ensure|apply|mute|toggle|init|setup|create)/i.test(fnName)) continue;
     const ln = lineAt(fm.index);
-    pushAudio({ kind: 'webaudio', obj: '', name: fnName, label: commentHint(ln), line: ln });
+    const bracePos = text.indexOf('{', fm.index + fm[0].length);
+    const fnBody = bracePos >= 0 && bracePos - fm.index < 120 ? extractBlock(text, bracePos) : '';
+    pushAudio({ kind: 'webaudio', obj: '', name: fnName, label: commentHint(ln), line: ln, steps: parseSfxSteps(fnBody) });
   }
 
   // 3) 扫描 <audio src="...">
@@ -373,6 +426,48 @@ function inspectHtmlFile(absPath) {
     configs.push({ name: gm[1], line: lineAt(gm.index) });
   }
 
+  // 7) 扫描关卡结构（如 LEVELS = [ { name:'...', sling:{x,y}, gate:{x,y,r}, bodies:[P(...),R(...),B(...)] } ]），用于画布关卡缩略图预览
+  const levels = [];
+  const levelsStart = text.search(/\b(?:const|let|var)\s+LEVELS\s*=\s*\[/);
+  if (levelsStart >= 0) {
+    const arrOpen = text.indexOf('[', levelsStart);
+    let depth = 1;
+    let i = arrOpen + 1;
+    while (i < text.length && depth > 0 && i - arrOpen < 40000) {
+      if (text[i] === '[') depth++;
+      else if (text[i] === ']') depth--;
+      i++;
+    }
+    const arrBody = text.slice(arrOpen + 1, i - 1);
+    const lvRe = /\{\s*name\s*:\s*['"]([^'"]+)['"][\s\S]*?(?=\n\s*\{\s*name\s*:|\s*$)/g;
+    let lm;
+    while ((lm = lvRe.exec(arrBody)) && levels.length < 18) {
+      const chunk = lm[0];
+      const ln = lineAt(arrOpen + 1 + lm.index);
+      const slingM = chunk.match(/sling\s*:\s*\{\s*x\s*:\s*(\d+)\s*,\s*y\s*:\s*(\d+)/);
+      const gateM = chunk.match(/gate\s*:\s*\{\s*x\s*:\s*(\d+)\s*,\s*y\s*:\s*(\d+)(?:\s*,\s*r\s*:\s*(\d+))?/);
+      const bodies = [];
+      const bRe = /\b([PRB])\s*\(\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*(\d+))?([^)]*)\)/g;
+      let bm;
+      while ((bm = bRe.exec(chunk)) && bodies.length < 10) {
+        const kind = bm[1];
+        const bx = Number(bm[2]);
+        const by = Number(bm[3]);
+        const br = kind === 'R' ? 32 : Math.max(18, Math.min(72, Number(bm[4] || 36)));
+        const colM = (bm[5] || '').match(/['"](#[0-9a-fA-F]{3,8})['"]/);
+        const color = colM ? colM[1] : (kind === 'B' ? '#f97316' : kind === 'R' ? '#c084fc' : '#38bdf8');
+        bodies.push({ kind, x: bx, y: by, r: br, color });
+      }
+      levels.push({
+        name: lm[1],
+        line: ln,
+        sling: slingM ? { x: Number(slingM[1]), y: Number(slingM[2]) } : null,
+        gate: gateM ? { x: Number(gateM[1]), y: Number(gateM[2]), r: Number(gateM[3] || 25) } : null,
+        bodies
+      });
+    }
+  }
+
   return {
     ok: true,
     path: absPath,
@@ -380,7 +475,8 @@ function inspectHtmlFile(absPath) {
     audio,
     palette,
     visuals,
-    configs
+    configs,
+    levels
   };
 }
 

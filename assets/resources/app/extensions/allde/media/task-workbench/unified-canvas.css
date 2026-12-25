@@ -2079,157 +2079,258 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   min-height: 460px;
 }
 
-/* ===== HTML 内嵌素材与音效试听栏 ===== */
-.vc-card.is-collapsed .vc-asset-dock {
-  display: none;
+/* ===== 画布独立可视化子卡（音效库 / 配色主题 / 视觉与关卡） ===== */
+.vc-connector.is-derived {
+  stroke: color-mix(in srgb, var(--uc-accent) 46%, transparent);
+  stroke-dasharray: 4 4;
 }
-.vc-asset-dock {
-  flex: none;
-  border-top: 1px solid var(--uc-line);
-  background: color-mix(in srgb, var(--uc-card) 92%, var(--uc-bg));
-  font-size: 11px;
-  color: var(--uc-fg);
+.vc-card-badge.is-html-audio {
+  background: color-mix(in srgb, var(--uc-ok) 18%, transparent);
+  color: var(--uc-ok);
 }
-.vc-asset-dock[hidden] {
-  display: none;
+.vc-card-badge.is-html-palette {
+  background: rgba(192, 132, 252, 0.18);
+  color: #c084fc;
 }
-.vc-asset-head {
+.vc-card-badge.is-html-visuals {
+  background: rgba(56, 189, 248, 0.18);
+  color: #38bdf8;
+}
+.vc-card:is(.is-html-audio, .is-html-palette, .is-html-visuals) .vc-card-body {
+  padding: 8px;
+  gap: 8px;
+  overflow: auto;
+}
+.vc-sub-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 4px 8px;
-  min-height: 24px;
+  flex: none;
 }
-.vc-asset-title {
+.vc-sub-meta {
   font-size: 10.5px;
+  color: var(--uc-muted);
+}
+.vc-sub-btn {
+  appearance: none;
+  border: 1px solid var(--uc-line);
+  background: color-mix(in srgb, var(--uc-accent) 12%, transparent);
+  color: var(--uc-fg);
+  font-size: 10.5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.vc-sub-btn:hover {
+  border-color: var(--uc-accent);
+  background: color-mix(in srgb, var(--uc-accent) 22%, transparent);
+}
+
+/* 音效波形列表 */
+.vc-audio-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.vc-audio-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 7px;
+  border-radius: 8px;
+  border: 1px solid var(--uc-line);
+  background: color-mix(in srgb, var(--uc-fg) 3%, transparent);
+  transition: border-color .15s, background .15s;
+}
+.vc-audio-row.is-playing {
+  border-color: var(--uc-ok);
+  background: color-mix(in srgb, var(--uc-ok) 14%, transparent);
+}
+.vc-audio-play {
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--uc-accent) 45%, var(--uc-line));
+  background: color-mix(in srgb, var(--uc-accent) 16%, transparent);
+  color: var(--uc-fg);
+  font-size: 10px;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  cursor: pointer;
+}
+.vc-audio-play:hover {
+  background: var(--uc-accent);
+  color: #fff;
+}
+.vc-audio-meta {
+  flex: 1;
+  min-width: 0;
+}
+.vc-audio-name {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--uc-fg);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vc-audio-desc {
+  font-size: 10px;
   color: var(--uc-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.vc-asset-toggle {
-  appearance: none;
-  border: 0;
-  background: transparent;
-  color: var(--uc-muted);
-  font-size: 10.5px;
-  padding: 1px 5px;
-  border-radius: 4px;
-  cursor: pointer;
-}
-.vc-asset-toggle:hover {
-  color: var(--uc-fg);
-  background: color-mix(in srgb, var(--uc-fg) 8%, transparent);
-}
-.vc-asset-dock.is-collapsed .vc-asset-body {
-  display: none;
-}
-.vc-asset-body {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  padding: 2px 8px 7px;
-  max-height: 116px;
-  overflow: auto;
-}
-.vc-asset-dock.is-modal .vc-asset-body {
-  max-height: 150px;
-  padding: 4px 12px 10px;
-}
-.vc-asset-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-}
-.vc-asset-cat {
+.vc-audio-wave {
+  width: 92px;
+  height: 24px;
   flex: none;
-  font-size: 10px;
-  color: var(--uc-muted);
-  padding-top: 3px;
-  min-width: 24px;
+  display: block;
 }
-.vc-asset-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  min-width: 0;
-}
-.vc-sfx-pill {
-  display: inline-flex;
-  align-items: center;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--uc-accent) 28%, var(--uc-line));
-  background: color-mix(in srgb, var(--uc-accent) 10%, transparent);
-  overflow: hidden;
-  transition: border-color .15s, background .15s;
-}
-.vc-sfx-pill.is-playing {
-  border-color: var(--uc-ok);
-  background: color-mix(in srgb, var(--uc-ok) 22%, transparent);
-}
-.vc-sfx-play,
-.vc-pill-edit {
+.vc-audio-edit {
   appearance: none;
   border: 0;
   background: transparent;
-  color: var(--uc-fg);
-  font-size: 10.5px;
-  line-height: 1.2;
-  cursor: pointer;
-}
-.vc-sfx-play {
-  padding: 3px 6px 3px 7px;
-}
-.vc-sfx-play:hover {
-  background: color-mix(in srgb, var(--uc-accent) 18%, transparent);
-}
-.vc-pill-edit {
-  padding: 3px 5px 3px 4px;
   color: var(--uc-muted);
-  border-left: 1px solid color-mix(in srgb, var(--uc-line) 70%, transparent);
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  cursor: pointer;
+  flex: none;
 }
-.vc-pill-edit:hover {
+.vc-audio-edit:hover {
   color: var(--uc-fg);
   background: color-mix(in srgb, var(--uc-fg) 10%, transparent);
 }
-.vc-swatch-pill,
-.vc-chip-pill {
-  appearance: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 7px;
-  border-radius: 999px;
+
+/* 配色可视化编辑网格 */
+.vc-swatch-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.vc-swatch-tile {
+  border-radius: 8px;
   border: 1px solid var(--uc-line);
-  background: color-mix(in srgb, var(--uc-fg) 4%, transparent);
-  color: var(--uc-fg);
-  font-size: 10.5px;
-  line-height: 1.3;
+  background: color-mix(in srgb, var(--uc-fg) 3%, transparent);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.vc-swatch-block {
+  position: relative;
+  height: 36px;
+  width: 100%;
   cursor: pointer;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
-.vc-swatch-pill:hover,
-.vc-chip-pill:hover {
-  border-color: var(--uc-accent);
-  background: color-mix(in srgb, var(--uc-accent) 12%, transparent);
-}
-.vc-swatch-dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  flex: none;
-}
-.vc-svg-thumb {
-  display: inline-flex;
-  width: 13px;
-  height: 13px;
-  flex: none;
-}
-.vc-svg-thumb svg {
+.vc-swatch-input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
   width: 100%;
   height: 100%;
+}
+.vc-swatch-info {
+  padding: 4px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.vc-swatch-label {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--uc-fg);
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vc-swatch-val {
+  font-size: 9.5px;
+  color: var(--uc-muted);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+/* 视觉与关卡缩略图网格 + 画布实时截图 */
+.vc-snap-box {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.vc-snap-img {
+  width: 100%;
+  border-radius: 6px;
+  border: 1px solid var(--uc-line);
   display: block;
+  background: #060b1c;
+}
+.vc-snap-hint {
+  font-size: 10.5px;
+  color: var(--uc-muted);
+  text-align: center;
+  padding: 8px;
+  border-radius: 6px;
+  border: 1px dashed var(--uc-line);
+}
+.vc-lv-grid,
+.vc-svg-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.vc-lv-card,
+.vc-svg-card {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 5px;
+  border-radius: 8px;
+  border: 1px solid var(--uc-line);
+  background: color-mix(in srgb, var(--uc-fg) 3%, transparent);
+  color: var(--uc-fg);
+  cursor: pointer;
+  text-align: left;
+}
+.vc-lv-card:hover,
+.vc-svg-card:hover {
+  border-color: var(--uc-accent);
+  background: color-mix(in srgb, var(--uc-accent) 10%, transparent);
+}
+.vc-lv-svg {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  border-radius: 5px;
+  display: block;
+}
+.vc-lv-name {
+  font-size: 10.5px;
+  color: var(--uc-fg);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vc-svg-preview {
+  width: 100%;
+  height: 54px;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 5px;
+}
+.vc-svg-preview svg {
+  max-width: 44px;
+  max-height: 44px;
 }
 
 /* ===== allde-canvas-drag-perf-20261221 ===== */
