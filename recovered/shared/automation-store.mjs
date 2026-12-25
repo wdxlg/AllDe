@@ -211,6 +211,31 @@ function initialState(text){
     bindings:{},workspaces:{},roles:defaultRoles(),agents:{},tasks:[],events:[]};
   return addDefaultLibrary(initializeCollaborationState(state));
 }
+export const RULE_SCOPES=['all','internal','external'];
+export function normalizeRuleScope(value,fallback='all'){return value==='internal'||value==='external'||value==='all'?value:fallback;}
+export function inferRuleScope(rule){
+  if(!rule||typeof rule!=='object')return 'all';
+  if(rule.scope==='internal'||rule.scope==='external'||rule.scope==='all')return rule.scope;
+  const lid=String(rule.libraryRuleId||rule.id||'');
+  const nm=String(rule.name||'');
+  const tx=String(rule.text||'');
+  if(
+    lid==='lib_arena_step_budget_guard'||
+    lid==='lib_skills_read'||
+    lid==='lib_skills_tasks'||
+    lid==='lib_codex_memory_workflow'||
+    /(?:AUTO_STEP_RESET|allde_step_reset_checkpoint|tools\/list|handoff\(action="start"\))/.test(tx)||
+    /Arena\s*百步/.test(nm)
+  )return 'external';
+  return 'all';
+}
+function ruleMatchesSurface(rule,surface){
+  const sc=inferRuleScope(rule);
+  if(sc==='internal')return surface!=='mcp';
+  if(sc==='external')return surface==='mcp';
+  return true;
+}
+
 function checkState(value,acceptedSchema=SCHEMA){
   if(!value || value.format!==FORMAT || value.schemaVersion!==acceptedSchema) fail('RULES_SCHEMA_UNSUPPORTED','规则数据格式不支持（文件 format='+String(value?.format)+'，schema='+String(value?.schemaVersion)+'；本版本需要 '+FORMAT+' / schema '+acceptedSchema+'）；保留原文件，禁止回退版本重置或覆盖它。');
   if(!Array.isArray(value.presets)||!Array.isArray(value.roles)||!Array.isArray(value.tasks)||!value.bindings||!value.workspaces||!value.agents||!Array.isArray(value.events)) fail('RULES_DATA_INVALID','规则数据不完整；原文件不会被默认值覆盖。');
@@ -231,7 +256,10 @@ function checkState(value,acceptedSchema=SCHEMA){
     if(acceptedSchema===1){if(typeof preset.text!=='string')fail('RULES_DATA_INVALID','旧规则正文无效；原文件不会被覆盖。');}
     else{
       if(!Array.isArray(preset.rules)||preset.rules.length>MAX_RULES_PER_GROUP||!unique(preset.rules,'id'))fail('RULES_DATA_INVALID','规则组条目无效或 ID 重复。');
-      for(const rule of preset.rules)if(typeof rule.id!=='string'||typeof rule.name!=='string'||typeof rule.text!=='string'||typeof rule.enabled!=='boolean')fail('RULES_DATA_INVALID','组内规则字段无效。');
+      for(const rule of preset.rules){
+        if(typeof rule.id!=='string'||typeof rule.name!=='string'||typeof rule.text!=='string'||typeof rule.enabled!=='boolean')fail('RULES_DATA_INVALID','组内规则字段无效。');
+        if(rule.scope!==undefined&&!RULE_SCOPES.includes(rule.scope))fail('RULES_DATA_INVALID','组内规则作用范围无效（须为 all / internal / external）。');
+      }
       if(compileRules(preset.rules,value.ruleLibrary||[]).length>MAX_EFFECTIVE_RULE_CHARS)fail('RULES_TOO_LONG','生效规则超过长度上限；不会截断。');
     }
     // persona-step01: 规则组可带一段人设（放进系统提示词）；可选字段，旧数据没有它
@@ -1157,15 +1185,13 @@ export class AutomationService {
     // chat-rules-20261210: 只对 Chat 入口（AllDe 自带对话）叠加 Chat 规则组；优先级 Chat > 工作区 > 通用。外部 MCP、协作不受影响。
     const chatPreset=surface==='chat'&&typeof state.chatPresetId==='string'&&state.chatPresetId&&state.chatPresetId!==general.id&&state.chatPresetId!==extraPreset?.id?state.presets.find(p=>p.id===state.chatPresetId)||null:null;
     let activeRules,text,layers=null,groupName=general.name;
-    const isExternalOnlyRule=(rule)=>Boolean(rule&&(rule.libraryRuleId==='lib_arena_step_budget_guard'||rule.id==='lib_arena_step_budget_guard'||/(?:AUTO_STEP_RESET|allde_step_reset_checkpoint)/.test(String(rule.text||''))));
     if(!extraPreset&&!chatPreset){
-      activeRules=resolveRules(general.rules,state.ruleLibrary);
-      if(surface==='chat')activeRules=activeRules.filter(rule=>!isExternalOnlyRule(rule));
+      activeRules=resolveRules(general.rules,state.ruleLibrary).filter(rule=>ruleMatchesSurface(rule,surface)).map(rule=>({...rule,scope:inferRuleScope(rule)}));
       text=compileRules(activeRules,state.ruleLibrary);
     }
     else{
       const stack=[{kind:'global',label:'通用',preset:general},...(extraPreset?[{kind:'workspace',label:'工作区',preset:extraPreset}]:[]),...(chatPreset?[{kind:'chat',label:'Chat',preset:chatPreset}]:[])],merged=new Map();
-      for(const item of stack)for(const rule of item.preset.rules){const key=String(rule.name||'').trim();if(merged.has(key))merged.delete(key);if(rule.enabled){const [resolved]=resolveRules([rule],state.ruleLibrary);if(surface==='chat'&&item.kind!=='chat'&&isExternalOnlyRule(resolved))continue;merged.set(key,{...resolved,layer:item.label});}}
+      for(const item of stack)for(const rule of item.preset.rules){const key=String(rule.name||'').trim();if(merged.has(key))merged.delete(key);if(rule.enabled){const [resolved]=resolveRules([rule],state.ruleLibrary);const withScope={...resolved,scope:inferRuleScope(resolved)};if(!ruleMatchesSurface(withScope,surface))continue;merged.set(key,{...withScope,layer:item.label});}}
       activeRules=[...merged.values()];text=activeRules.map(rule=>rule.text?`## ${rule.name}\n${rule.text}`:'').filter(Boolean).join('\n\n');
       layers=stack.map(item=>({kind:item.kind,label:item.label,preset_id:item.preset.id,preset_name:item.preset.name,preset_version:item.preset.version}));
       groupName=stack.map(item=>item.label+'「'+item.preset.name+'」').join(' + ');
@@ -1313,9 +1339,11 @@ export class AutomationService {
       if(rule.id&&!known.has(rule.id))fail('RULE_UNKNOWN','规则 ID 必须属于正在编辑的规则组。新规则不传 ID。');
       const id=rule.id||'rule_'+crypto.randomUUID();if(ids.has(id))fail('RULE_DUPLICATE','规则 ID 重复。');ids.add(id);
       if(typeof rule.enabled!=='boolean')fail('INVALID_RULE','启用状态必须是布尔值。');
+      const prevRule=existing?.rules.find(item=>item.id===id);
       const name=requiredText(rule.name),preset=state.ruleLibrary.find(item=>item.name===name);
-      if(preset){if(rule.libraryVersion!==undefined&&rule.libraryVersion!==preset.version)fail('RULE_LIBRARY_VERSION_CONFLICT','库规则已更新，请重新读取后保存。');return {id,name,text:preset.text,enabled:rule.enabled,libraryRuleId:preset.id,libraryVersion:preset.version};}
-      return {id,name,text:cleanText(rule.text??'',Infinity),enabled:rule.enabled};
+      const scope=normalizeRuleScope(rule.scope,prevRule?.scope||inferRuleScope(preset?{...rule,libraryRuleId:preset.id,text:preset.text}:rule));
+      if(preset){if(rule.libraryVersion!==undefined&&rule.libraryVersion!==preset.version)fail('RULE_LIBRARY_VERSION_CONFLICT','库规则已更新，请重新读取后保存。');return {id,name,text:preset.text,enabled:rule.enabled,scope,libraryRuleId:preset.id,libraryVersion:preset.version};}
+      return {id,name,text:cleanText(rule.text??'',Infinity),enabled:rule.enabled,scope};
     });
     if(compileRules(rules,state.ruleLibrary).length>MAX_EFFECTIVE_RULE_CHARS)fail('RULES_TOO_LONG','同时启用的规则超过 96000 字符；请明确调整，不会静默截断。');
     const item={...(existing||{}),id:existing?.id||'preset_'+crypto.randomUUID(),name:requiredText(input.name),rules,version:(existing?.version||0)+1,updatedAt:now()};delete item.text;delete item.policies;delete item.persona;delete item.personaLibraryId;delete item.personaLibraryVersion;
@@ -1407,7 +1435,8 @@ export class AutomationService {
     for(const agent of dialogues.values())agents.set(agent.id,agent);
     const time=task=>Date.parse(task.updatedAt||task.createdAt||'')||0;
     const tasks=enabled?state.tasks.filter(task=>task.workspaceId===id).slice().sort((a,b)=>time(b)-time(a)||(Date.parse(b.createdAt)||0)-(Date.parse(a.createdAt)||0)||String(a.id).localeCompare(String(b.id))).map(task=>{const result=this.publicTask(task);if(task.owner){const live=activeAgents.get(task.owner),saved=state.agents[task.owner];result.ownerName=live?.name||saved?.name||task.owner;result.ownerConnected=!!live;}return result;}):[];
-    return {revision:state.revision,storageFile:this.file,defaultPersona:'',personaLibrary:clone(state.personaLibrary||[]),presets:clone(state.presets),ruleLibrary:clone(state.ruleLibrary),ruleLibraryVersion:state.ruleLibraryVersion,globalPresetId:state.globalPresetId,globalSelectionVersion:state.globalSelectionVersion,chatPresetId:typeof state.chatPresetId==='string'?state.chatPresetId:'',chatSelectionVersion:state.chatSelectionVersion||0,bindings:clone(state.bindings),personaSelection:clone(normalizeRulesShape(clone(state)).personaSelection),personaSelectionVersion:state.personaSelectionVersion||0,personaSurfaces:PERSONA_SURFACES.map(id=>({id,name:PERSONA_SURFACE_NAMES[id]})),mcpTunnel:this.mcpTunnel(),mcpTunnelNames:MCP_TUNNEL_NAMES,workspaces,collaborationVersion:state.collaborationVersion||0,nativeTaskReviewRequired:state.nativeTaskReviewRequired===true,nativeTaskReviewVersion:state.nativeTaskReviewVersion||0,taskCategories:enabled?clone(state.taskCategories):[],messages:enabled?state.messages.filter(message=>message.workspaceId===id).map(message=>this.collaboration.publicMessage(message)):[],roles:enabled?clone(state.roles):[],agents:[...agents.values()],tasks,workspaceId:id,effectiveRules:this.effective(id,undefined,state),events:state.events.filter(event=>enabled||!COLLABORATION_MUTATIONS.has(event.kind)).slice(-50)};
+    const presetsView=clone(state.presets).map(p=>({...p,rules:(p.rules||[]).map(r=>({...r,scope:inferRuleScope(r)}))}));
+    return {revision:state.revision,storageFile:this.file,defaultPersona:'',personaLibrary:clone(state.personaLibrary||[]),presets:presetsView,ruleLibrary:clone(state.ruleLibrary),ruleLibraryVersion:state.ruleLibraryVersion,globalPresetId:state.globalPresetId,globalSelectionVersion:state.globalSelectionVersion,chatPresetId:typeof state.chatPresetId==='string'?state.chatPresetId:'',chatSelectionVersion:state.chatSelectionVersion||0,bindings:clone(state.bindings),personaSelection:clone(normalizeRulesShape(clone(state)).personaSelection),personaSelectionVersion:state.personaSelectionVersion||0,personaSurfaces:PERSONA_SURFACES.map(id=>({id,name:PERSONA_SURFACE_NAMES[id]})),mcpTunnel:this.mcpTunnel(),mcpTunnelNames:MCP_TUNNEL_NAMES,workspaces,collaborationVersion:state.collaborationVersion||0,nativeTaskReviewRequired:state.nativeTaskReviewRequired===true,nativeTaskReviewVersion:state.nativeTaskReviewVersion||0,taskCategories:enabled?clone(state.taskCategories):[],messages:enabled?state.messages.filter(message=>message.workspaceId===id).map(message=>this.collaboration.publicMessage(message)):[],roles:enabled?clone(state.roles):[],agents:[...agents.values()],tasks,workspaceId:id,effectiveRules:this.effective(id,undefined,state),events:state.events.filter(event=>enabled||!COLLABORATION_MUTATIONS.has(event.kind)).slice(-50)};
   }
   async handleTool(name,args,owner,extra={}){
     if(STAFF_TOOL_NAMES.has(name))return (this.staffRegistry||this.staff).handleTool(name,args,owner,extra);

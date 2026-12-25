@@ -548,9 +548,10 @@ function buildNodeInstructions(p, n, { readOnly, collabMember, structChanged }) 
     const files = (u.files || []).slice(0, 6).map(f => f.relPath).filter(Boolean);
     return `- ${u.number}「${u.name}」：${sum || nodeStateCn(u)}${files.length ? `（涉及：${files.join('、')}）` : ''}`;
   });
+  // 同图节点列表不附实时状态（运行中/已完成），避免其他节点状态跳动导致当前节点 <runtime_context> 缓存失效；实时状态见 .blueprint/分工表.md
   const others = p.nodes
     .filter(x => x.id !== n.id && !x.skipped)
-    .map(x => `${x.number}「${x.name}」(${nodeStateCn(x)})`)
+    .map(x => `${x.number}「${x.name}」`)
     .join('、');
   const safeTask = String(n.task || p.goal || '').replaceAll('@', '＠');
   const safeTitle = String(p.title || p.goal || '').replaceAll('@', '＠');
@@ -558,22 +559,24 @@ function buildNodeInstructions(p, n, { readOnly, collabMember, structChanged }) 
   const lines = [
     '<blueprint_context>',
     `蓝图：${safeTitle}（目录：${p.root}）`,
-    `当前节点：${n.number}「${n.name}」${collabMember ? ` · 协作成员「${collabMember.name}」` : ''}${readOnly ? ' · 只读' : ''}`,
+    `当前节点：${n.number}「${n.name}」${collabMember ? ` · 协作成员「${collabMember.name}」` : ''}${readOnly ? ' · 只读规划' : ''}`,
     `本卡任务：${safeTask}`
   ];
   if (collabMember?.roleInstructions) {
-    lines.push(`成员职责：${String(collabMember.roleInstructions).trim().slice(0, 1200).replaceAll('@', '＠')}`);
+    lines.push(`成员职责：${String(collabMember.roleInstructions).trim().slice(0, 1000).replaceAll('@', '＠')}`);
   }
   if (upLines.length) {
     lines.push(`前置结论：\n${upLines.join('\n')}`);
   }
   if (others) {
-    lines.push(`${structChanged ? '【结构变了】' : ''}同图节点：${others}（按需读 .blueprint/分工表.md 或 .blueprint/节点/N#.md；跨节点协同调 pass_note，扩展下游节点调 propose_nodes；严格聚焦本卡任务范围，勿越界修改其他进行中节点负责的文件）`);
+    lines.push(`${structChanged ? '【结构已变更】' : ''}同图节点：${others}（实时进展按需读 .blueprint/分工表.md；跨节点协同调 pass_note，增改下游节点调 propose_nodes）`);
   } else {
-    lines.push('需要拆分下游节点时直接调用 propose_nodes（保持职责正交、文件范围不重叠）。');
+    lines.push('工具指引：拆分下游任务调 propose_nodes（保持职责正交、文件不重叠、避免过度拆碎）。');
   }
   if (readOnly) {
-    lines.push('只读约束：当前节点禁止修改业务文件或执行写操作命令。');
+    lines.push('规划准则：当前为只读节点，禁止写文件或执行写命令。简单咨询/澄清直接答复；需要多步实现时调研现状后调 propose_nodes 给出清晰正交的节点方案。');
+  } else {
+    lines.push('执行准则：严格聚焦本卡任务与文件范围（不越界修改其他进行中节点负责的文件），完成后按风险验证并简明汇报改动与结论。');
   }
   lines.push('</blueprint_context>');
   return lines.join('\n');

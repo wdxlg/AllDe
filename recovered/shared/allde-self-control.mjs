@@ -286,7 +286,8 @@ export const ALLDE_CONTROL_TOOL_DEFINITION = {
       key: { type: "string", description: "设置项键名（如 allde.chat.permissionMode）或存储键名。" },
       value: { description: "设置值或写入内容。" },
       preset: { type: "string", description: "规则组标识：'chat'（当前 Chat 规则组）、'global'（通用规则组）、规则组 ID 或规则组名称。" },
-      scope: { type: "string", enum: ["global", "workspace", "user", "session"], description: "作用域（默认 global 或 user）。" },
+      scope: { type: "string", enum: ["global", "workspace", "user", "session", "all", "internal", "external"], description: "作用域（设置/文件用 global/workspace/user/session；规则可用 all/internal/external）。" },
+      rule_scope: { type: "string", enum: ["all", "internal", "external"], description: "规则生效范围（domain=rules）：'all' 全部、'internal' 仅内部对话、'external' 仅外部 MCP。" },
       enabled: { type: "boolean", description: "启用或停用开关。" },
       activate_for: { type: "string", description: "保存人设或规则组后同时激活到的入口：'chat' | 'collab' | 'mcp' | 'session' | 'floatball'。" },
       patch: { type: "object", description: "结构化更新字段对象。" },
@@ -914,6 +915,7 @@ export function createAllDeSelfControlHost(deps = {}) {
                 id: r.id,
                 name: r.name,
                 enabled: r.enabled,
+                scope: r.scope || "all",
                 text: r.text,
                 ...(r.libraryRuleId ? { libraryRuleId: r.libraryRuleId } : {})
               }))
@@ -936,9 +938,13 @@ export function createAllDeSelfControlHost(deps = {}) {
           if (!finalName) throw new Error("缺少规则名称 name。");
           const finalText = args.text !== undefined ? String(args.text) : (existing?.text ?? "");
           const finalEnabled = typeof args.enabled === "boolean" ? args.enabled : (existing ? existing.enabled : true);
+          const normRuleScope = (v, fb = "all") => (v === "internal" || v === "external" || v === "all") ? v : fb;
+          const scopeLabel = (s) => s === "internal" ? "仅内部" : s === "external" ? "仅外部" : "全部";
+          const prevScope = normRuleScope(existing?.scope, "all");
+          const finalScope = normRuleScope(args.rule_scope ?? args.ruleScope ?? args.scope, prevScope);
 
-          const beforeDoc = existing ? `状态：${existing.enabled ? "启用" : "停用"}\n名称：${existing.name}\n\n${existing.text}` : undefined;
-          const afterDoc = `状态：${finalEnabled ? "启用" : "停用"}\n名称：${finalName}\n\n${finalText}`;
+          const beforeDoc = existing ? `状态：${existing.enabled ? "启用" : "停用"} · 范围：${scopeLabel(prevScope)}\n名称：${existing.name}\n\n${existing.text}` : undefined;
+          const afterDoc = `状态：${finalEnabled ? "启用" : "停用"} · 范围：${scopeLabel(finalScope)}\n名称：${finalName}\n\n${finalText}`;
 
           await requireApproval(callCtx, {
             domain,
@@ -957,12 +963,12 @@ export function createAllDeSelfControlHost(deps = {}) {
           const fresh = service.read();
           const targetGroup = resolvePresetGroup(fresh, group.id);
           if (!targetGroup) throw new Error("规则组在确认期间已被移除。");
-          const nextRules = targetGroup.rules.map((r) => ({ id: r.id, name: r.name, text: r.text, enabled: r.enabled }));
+          const nextRules = targetGroup.rules.map((r) => ({ id: r.id, name: r.name, text: r.text, enabled: r.enabled, ...(r.scope ? { scope: r.scope } : {}) }));
           const idx2 = nextRules.findIndex((r) => (existing && r.id === existing.id) || r.name === finalName);
           if (idx2 >= 0) {
-            nextRules[idx2] = { ...nextRules[idx2], name: finalName, text: finalText, enabled: finalEnabled };
+            nextRules[idx2] = { ...nextRules[idx2], name: finalName, text: finalText, enabled: finalEnabled, scope: finalScope };
           } else {
-            nextRules.push({ name: finalName, text: finalText, enabled: finalEnabled });
+            nextRules.push({ name: finalName, text: finalText, enabled: finalEnabled, scope: finalScope });
           }
           const saved = await service.savePreset({
             id: targetGroup.id,
@@ -998,7 +1004,8 @@ export function createAllDeSelfControlHost(deps = {}) {
             id: r.id,
             name: r.name,
             text: r.text,
-            enabled: r.id === targetRule.id ? nextEnabled : r.enabled
+            enabled: r.id === targetRule.id ? nextEnabled : r.enabled,
+            ...(r.scope ? { scope: r.scope } : {})
           }));
           const saved = await service.savePreset({ id: g2.id, name: g2.name, expected_version: g2.version, rules: nextRules });
           return okResult({ preset: saved, ruleId: targetRule.id, enabled: nextEnabled }, `用户已批准，规则「${targetRule.name}」已${nextEnabled ? "启用" : "停用"}。`);
@@ -1024,7 +1031,7 @@ export function createAllDeSelfControlHost(deps = {}) {
 
           const fresh = service.read();
           const g2 = resolvePresetGroup(fresh, group.id);
-          const nextRules = g2.rules.filter((r) => r.id !== targetRule.id).map((r) => ({ id: r.id, name: r.name, text: r.text, enabled: r.enabled }));
+          const nextRules = g2.rules.filter((r) => r.id !== targetRule.id).map((r) => ({ id: r.id, name: r.name, text: r.text, enabled: r.enabled, ...(r.scope ? { scope: r.scope } : {}) }));
           const saved = await service.savePreset({ id: g2.id, name: g2.name, expected_version: g2.version, rules: nextRules });
           return okResult({ preset: saved, deletedRuleId: targetRule.id }, `用户已批准，已从「${saved.name}」删除规则「${targetRule.name}」。`);
         }
@@ -1034,8 +1041,8 @@ export function createAllDeSelfControlHost(deps = {}) {
           const presetName = String(args.name || existing?.name || "").trim();
           if (!presetName) throw new Error("缺少规则组名称 name。");
           const rulesInput = Array.isArray(args.rules)
-            ? args.rules.map((r) => ({ ...(r.id ? { id: r.id } : {}), name: String(r.name || "").trim(), text: String(r.text || ""), enabled: r.enabled !== false }))
-            : (existing?.rules || []).map((r) => ({ id: r.id, name: r.name, text: r.text, enabled: r.enabled }));
+            ? args.rules.map((r) => ({ ...(r.id ? { id: r.id } : {}), name: String(r.name || "").trim(), text: String(r.text || ""), enabled: r.enabled !== false, ...(r.scope ? { scope: r.scope } : {}) }))
+            : (existing?.rules || []).map((r) => ({ id: r.id, name: r.name, text: r.text, enabled: r.enabled, ...(r.scope ? { scope: r.scope } : {}) }));
 
           await requireApproval(callCtx, {
             domain,

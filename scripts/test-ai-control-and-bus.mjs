@@ -16,6 +16,12 @@ import {
   createAllDeSelfControlHost
 } from '../recovered/shared/allde-self-control.mjs';
 import {
+  RULE_SCOPES,
+  normalizeRuleScope,
+  inferRuleScope,
+  AutomationService
+} from '../recovered/shared/automation-store.mjs';
+import {
   ALLDE_AI_CHAT_TOOL_NAME,
   ALLDE_AI_CHAT_TOOL_DEFINITION,
   MAX_AI_BUS_HOPS,
@@ -670,6 +676,61 @@ test('static guardrails: modal approval popup is completely deleted and in-chat 
   assert.match(mod2765, /id:\s*"alldeSensitive"[\s\S]*?auto:\s*"ask"[\s\S]*?fullAuto:\s*"allow"/);
   assert.match(mod2812, /if \(id === "allde_control_confirm"\) return `ctrl:/, 'workbench must support session 始终允许 for allde_control_confirm');
   assert.match(mod2787, /toolData\.id === "allde_control_confirm"[\s\S]*?`ctrl:/, 'sessions must support session 始终允许 for allde_control_confirm');
+
+  // Prompt optimization & Rule Center scope UI guardrails
+  const rulesJs = fs.readFileSync(path.join(root, 'recovered/standalone/resources/app/extensions/allde/media/task-workbench/rules.js'), 'utf8');
+  const autoCss = fs.readFileSync(path.join(root, 'assets/resources/app/extensions/allde/media/task-workbench/automation.css'), 'utf8');
+  const toolCat = fs.readFileSync(path.join(root, 'recovered/esm/002-agent-host.js/agent-tool-catalog.mjs'), 'utf8');
+  const autoWb = fs.readFileSync(path.join(root, 'recovered/shared/automation-workbench.mjs'), 'utf8');
+  assert.match(rulesJs, /rule-scope-pill/);
+  assert.match(rulesJs, /rule-scope-seg/);
+  assert.match(autoCss, /\.rule-scope-pill\.is-internal/);
+  assert.match(autoCss, /\.rule-scope-pill\.is-external/);
+  assert.doesNotMatch(toolCat, /Live AllDe host tools enabled for this session:/, 'must not duplicate <tool_map> list');
+  assert.match(autoWb, /<team_recent_chat>/, 'recent group chat must live in extraPromptContext rather than static <runtime_context>');
+});
+
+test('per-rule scope (all/internal/external) filters internal Chat vs external MCP cleanly', async () => {
+  assert.deepEqual(RULE_SCOPES, ['all', 'internal', 'external']);
+  assert.equal(normalizeRuleScope('internal'), 'internal');
+  assert.equal(normalizeRuleScope('external'), 'external');
+  assert.equal(normalizeRuleScope('bogus'), 'all');
+  assert.equal(inferRuleScope({ name: '执行 · Arena 百步防截断与批量吞吐', text: 'AUTO_STEP_RESET' }), 'external');
+  assert.equal(inferRuleScope({ name: '普通代码规范', text: '保持函数简洁' }), 'all');
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'allde-scope-test-'));
+  try {
+    const svc = new AutomationService({ directory: tmpDir });
+    await svc.initialize();
+    const st = svc.read();
+    const gen = st.presets.find((p) => p.id === st.globalPresetId);
+    const saved = await svc.savePreset({
+      id: gen.id,
+      name: gen.name,
+      expected_version: gen.version,
+      rules: [
+        { name: '双端通用规范', text: '所有端都遵守。', enabled: true, scope: 'all' },
+        { name: '仅内部对话规范', text: '仅 AllDe 原生对话遵守。', enabled: true, scope: 'internal' },
+        { name: '仅外部 MCP 规范', text: '仅外部 MCP 宿主遵守。', enabled: true, scope: 'external' }
+      ]
+    });
+    assert.equal(saved.rules.find((r) => r.name === '仅内部对话规范').scope, 'internal');
+    assert.equal(saved.rules.find((r) => r.name === '仅外部 MCP 规范').scope, 'external');
+
+    const chatEff = svc.effective('global', 'native-chat:test-1');
+    const chatNames = chatEff.active_rules.map((r) => r.name);
+    assert.ok(chatNames.includes('双端通用规范'));
+    assert.ok(chatNames.includes('仅内部对话规范'));
+    assert.ok(!chatNames.includes('仅外部 MCP 规范'), 'external-only rule must not leak to internal Chat');
+
+    const mcpEff = svc.effective('global', 'mcp-client:arena-1');
+    const mcpNames = mcpEff.active_rules.map((r) => r.name);
+    assert.ok(mcpNames.includes('双端通用规范'));
+    assert.ok(mcpNames.includes('仅外部 MCP 规范'));
+    assert.ok(!mcpNames.includes('仅内部对话规范'), 'internal-only rule must not leak to external MCP');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });
 
 test('allde_control respects permission modes (ask/auto/fullAuto/readonly), category overrides, and session always-allow', async () => {

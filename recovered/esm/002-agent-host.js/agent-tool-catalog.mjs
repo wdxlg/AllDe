@@ -487,23 +487,21 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
   ] : lightweight ? (
     enabled("apply_patch") || enabled("write_files")
       ? []
-      : ["No local file editing tool is enabled for this request; do not claim files were modified."]
+      : ["No local file editing tool is enabled; do not claim files were modified."]
   ) : enabled("apply_patch") ? [
-    "Edit files with apply_patch (read first, pass expected_versions, batch related edits in one patch, avoid shell edits like sed -i). Confirm destructive deletes/moves/rewrites before acting; re-read on stale hunks."
+    "Edits: read first, use `apply_patch` (batch related edits, pass `expected_versions`, re-read on stale hunks); confirm destructive deletes/rewrites."
   ] : enabled("write_files") ? [
-    "write_files is available for explicitly authorized writes; confirm before overwriting existing content."
+    "Use `write_files` only for explicitly authorized writes; confirm before overwriting existing content."
   ] : [
-    "No local file editing tool is enabled for this request; do not claim files were modified."
+    "No local file editing tool is enabled; do not claim files were modified."
   ];
-  if (localTools.length) editingInstructions.unshift(`Live AllDe host tools enabled for this session: ${localTools.join(", ")}. Every tool in \`<tool_map>\` is enabled and permitted (\`*\` means schema is deferred via \`tool_search\`); never claim an enabled tool is unavailable, and do not write files merely to prove access.`);
   if (localTools.includes("read_image")) editingInstructions.push("Inspect image file paths via `read_image` before commenting on their visual contents.");
-  // AllDe: 工具说明精简版，保留关键契约并大幅降低固定系统提示 token 占用
+  // AllDe: DSH-aligned slim tool contract (detailed schemas live in each tool definition + <tool_map>)
   const describedToolNames = ["list_directory", "find_files", "search_files", "read_files", "get_diagnostics", "lsp"];
   const toolInstructions = (availableTools.length > 0 ? (lightweight ? [
-    "Only call provided tools; answer directly when no tool call is needed. Never repeat a failing call unchanged."
+    "Only call provided tools; answer directly when no tool is needed. Never repeat a failing call unchanged."
   ] : [
-    "Only call provided tools; answer directly when no workspace evidence is needed. Never repeat a failing call unchanged.",
-    "Use list_directory (shallow), find_files (paths/globs), search_files (literal text by default; is_regex=true for regex), lsp (symbols/refs/hover; empty may be inconclusive—fall back to search_files), read_files (batch independent files, use line ranges for large files), and get_diagnostics (post-edit checks)."
+    "Only call provided tools; answer directly when no workspace evidence is needed. Batch independent reads/searches in parallel; never repeat a failing call unchanged."
   ]) : []).filter((line) => describedToolNames.every((name) => availableToolNames.has(name) || !new RegExp(`\\b${name}\\b`).test(line)));
   if (!ocDesktopDelegated && (enabled("desktop_act") || enabled("desktop_see"))) {
     const canAct = enabled("desktop_act") || enabled("desktop_uia") || enabled("desktop_app");
@@ -554,7 +552,7 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
       return `[${group.id}] ${items.join(", ")}`;
     });
     toolInstructions.push(
-      `Tool map (all listed tools are enabled & permitted in this session; prefer dedicated tools over shell scripts; * = schema deferred to save tokens, call tool_search to load before first use):\n<tool_map>\n${compactMapLines.join("\n")}\n</tool_map>`
+      `Tool map (all listed tools are enabled & permitted—never claim an enabled tool is unavailable; prefer dedicated tools over shell scripts; * = load schema via \`tool_search\` before first use):\n<tool_map>\n${compactMapLines.join("\n")}\n</tool_map>`
     );
   }
   // tool-defer-step01: 加载时追加到末尾（不重排），已发送过的前缀保持不变，利于前缀缓存。

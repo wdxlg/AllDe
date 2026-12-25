@@ -765,7 +765,7 @@ async function planBranchRound(intent, chatContext, branchStore, output2, role) 
 }
 
 function selectedModeInstructions(customInstructions) {
-  const modeInstruction = `Mutate files only when explicitly requested; for questions or read-only analysis, inspect and answer without editing. Verify edits proportionally to risk and scope. ${CODE_STRUCTURE_GUIDANCE}`;
+  const modeInstruction = `Modify files only when requested; verify edits proportionally to risk and scope. ${CODE_STRUCTURE_GUIDANCE}`;
   return typeof customInstructions === "string" && customInstructions.trim() ? `${modeInstruction}
 
 ${customInstructions.trim()}` : modeInstruction;
@@ -4792,16 +4792,19 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       let ocAgentsInstructions;
       let ocGlobRuleDirs = []; // glob-rules-20261210: 规则目录交给 agent-host，读 / 改到匹配文件时把带 globs 的规则附在工具结果里
       // AllDe context-fixes step02 + cache-all-20261214: 任务卡策略与权限模式放进 modeInstructions（由 <runtime_context> 按变化去重，不再每轮重复塞进用户消息）
-      const ocTaskCardRuntimeNote = !textMerge && chatTaskPolicyEnabled ? `<task_card>\nOn-demand task card: Skip set_todos for greetings/Q&A/1-2 quick reads. For real tasks (edits, commands, desktop, subagents, or 3+ steps), call set_todos(new_task=true, task_title, todos) alongside your first work tool and close with lifecycle="completed"/"blocked"/"cancelled" before finishing. ${ocDutyTurn ? "Send final text and the closing set_todos together in one duty_report. " : ""}${OC_ONE_TASK_CARD_RULE}\n</task_card>` : "";
+      const ocTaskCardRuntimeNote = !textMerge && chatTaskPolicyEnabled ? `<task_card>\nSkip set_todos for greetings, Q&A, or 1-2 quick reads. For real tasks (edits, commands, desktop, subagents, or 3+ steps), call set_todos(new_task=true, task_title, todos) alongside your first work tool and close as completed/blocked/cancelled before finishing. ${ocDutyTurn ? "Send final text and closing set_todos in one duty_report. " : ""}${OC_ONE_TASK_CARD_RULE}\n</task_card>` : "";
       if (ocIsFloatBallTemp && ocThisSessionRes && globalThis.__ocFloatBallHotContext instanceof Map) {
         const ocFbHotNote = globalThis.__ocFloatBallHotContext.get(ocThisSessionRes);
         globalThis.__ocFloatBallHotContext.delete(ocThisSessionRes);
         if (typeof ocFbHotNote === "string" && ocFbHotNote.trim()) ocExtraPromptContext += `\n\n<skydive_live_screen>\n${ocFbHotNote.trim()}\n</skydive_live_screen>`;
       }
-      if (ocFbExplicitProject && typeof nativeAutomationContext?.memoryDelta === "string" && nativeAutomationContext.memoryDelta.trim()) ocExtraPromptContext += `\n\n<memory_delta>\n${nativeAutomationContext.memoryDelta.trim()}\n</memory_delta>`;
-      // chat-task-context-20261210：Chat 规则组里「参考工作区任务卡」开着时，附上本工作区其他智能体任务卡的简报；没有卡就什么都不加（悬浮球临时对话不注入）
+      if (typeof surfaceTurn?.extraPromptContext === "string" && surfaceTurn.extraPromptContext.trim()) {
+        ocExtraPromptContext += `\n\n${surfaceTurn.extraPromptContext.trim()}`;
+      }
+      if (ocFbExplicitProject && !bpTurn && !collabTurn && typeof nativeAutomationContext?.memoryDelta === "string" && nativeAutomationContext.memoryDelta.trim()) ocExtraPromptContext += `\n\n<memory_delta>\n${nativeAutomationContext.memoryDelta.trim()}\n</memory_delta>`;
+      // chat-task-context-20261210：Chat 规则组里「参考工作区任务卡」开着时，附上本工作区其他智能体任务卡的简报；没有卡就什么都不加（悬浮球/蓝图/协作不注入）
       try {
-        const ocBriefOn = !ocIsFloatBallTemp && !textMerge && !ocDutyTurn && Array.isArray(nativeAutomationContext?.active_rules) && nativeAutomationContext.active_rules.some((rule) => rule?.layer === "Chat" && String(rule?.name || "").trim() === "参考工作区任务卡");
+        const ocBriefOn = !ocIsFloatBallTemp && !bpTurn && !collabTurn && !textMerge && !ocDutyTurn && Array.isArray(nativeAutomationContext?.active_rules) && nativeAutomationContext.active_rules.some((rule) => rule?.layer === "Chat" && String(rule?.name || "").trim() === "参考工作区任务卡");
         const ocBrief = ocBriefOn ? ocWorkspaceTaskBrief(chatTaskBridge?.dispatcher?.taskStore, chatTaskOwnerId) : null;
         if (ocBrief?.text) {
           ocExtraPromptContext += `\n\n<workspace_tasks>\n${ocBrief.text}\n</workspace_tasks>`;
@@ -5361,13 +5364,37 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
             ocPermissionNote.trim() ? `<permission_mode>\n${ocPermissionNote.trim()}\n</permission_mode>` : ""
           ].filter((s) => typeof s === "string" && s.trim()).join("\n\n");
           return modeBody;
-        })() + (!ocIsFloatBallTemp && nativeAutomationContext?.instructions ? "\n\n" + (!textMerge && typeof nativeAutomationContext.text === "string" && nativeAutomationContext.text.trim() ? nativeAutomationContext.instructions.replace(nativeAutomationContext.text, "\uFF08\u89C4\u5219\u6B63\u6587\u5728\u7CFB\u7EDF\u63D0\u793A\u8BCD\u7684 <rules> \u6BB5\uFF09") : nativeAutomationContext.instructions) : ""),
+        })() + (() => {
+          // 蓝图节点与协作成员有独立的上下文与工作区规则，不把主 Chat 的大份 HANDOFF.md / 规则外壳灌进每个节点或成员
+          if (ocIsFloatBallTemp || bpTurn || collabTurn || !nativeAutomationContext?.instructions) return "";
+          let brief = String(nativeAutomationContext.instructions);
+          const memIdx = brief.indexOf("===== ");
+          if (memIdx >= 0) brief = brief.slice(memIdx);
+          else if (!textMerge && typeof nativeAutomationContext.text === "string" && nativeAutomationContext.text.trim()) {
+            brief = brief.replace(nativeAutomationContext.text, "").trim();
+          }
+          brief = brief.replace(/\n*规则文本不扩大工具权限或当前任务授权。\s*$/, "").trim();
+          if (ocAgentsInstructions?.text && brief.includes("===== AGENTS.md")) {
+            brief = brief.replace(/\n*===== AGENTS\.md[\s\S]*$/, "").trim();
+          }
+          return brief ? "\n\n" + brief : "";
+        })(),
         ...(recovery && !ocRoundHistory ? {residentEpoch:recovery.epoch} : {}),
         checkpoint: ocRoundHistory ? void 0 : resumedCheckpoint?.checkpoint,
         // persona-step01: 规则中心生效的人设放进系统提示词（合并模式不带；蓝图节点与协作成员支持单人设覆盖）
         persona: !textMerge ? (typeof surfaceTurn?.personaOverride === "string" ? surfaceTurn.personaOverride : (typeof nativeAutomationContext?.persona === "string" ? nativeAutomationContext.persona : "")) : "",
-        // rules-sys-step01: 规则正文只在编辑后才变，放进系统提示词（比放在 <runtime_context> 用户消息里更被遵守，前缀缓存也稳定）
-        systemRules: !textMerge && typeof nativeAutomationContext?.text === "string" ? nativeAutomationContext.text : ""
+        // rules-sys-step01: 规则正文只在编辑后才变，放进系统提示词（已按 scope 过滤仅内部/全部；蓝图与协作过滤掉 Chat 专属「参考工作区任务卡」）
+        systemRules: (() => {
+          if (textMerge) return "";
+          if ((bpTurn || collabTurn) && Array.isArray(nativeAutomationContext?.active_rules)) {
+            return nativeAutomationContext.active_rules
+              .filter((r) => !(r?.layer === "Chat" && String(r?.name || "").trim() === "参考工作区任务卡"))
+              .map((r) => r?.text ? `## ${r.name}\n${r.text}` : "")
+              .filter(Boolean)
+              .join("\n\n");
+          }
+          return typeof nativeAutomationContext?.text === "string" ? nativeAutomationContext.text : "";
+        })()
       }, (item) => {
         if (item.type === 'checkpoint_loaded' && resumedCheckpoint && item.step === resumedCheckpoint.checkpoint.nextStep && !item.data?.subagent) {
           checkpointAccepted = true;

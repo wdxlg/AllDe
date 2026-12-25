@@ -862,23 +862,33 @@ export function registerAutomationWorkbench(context,bridge,output){
     const name=x=>allMembers.find(m=>m.id===x)?.name||x;
     const roster=allMembers.filter(m=>m.enabled).map(m=>`- @${m.name}（${m.roleName}）${m.id===eff.id?' 【你自己】':rel.up.includes(m.id)?' 【你的上级】':rel.down.includes(m.id)?' 【你的下级】':rel.peers.includes(m.id)?' 【同级】':''}${m.roleInstructions?'：'+String(m.roleInstructions).replace(/\s+/g,' ').slice(0,80):''}`).join('\n');
     const vis=visibleTo(team,eff.id,ch);
-    const recentHist=vis.slice(-24).map(m=>{
+    const recentHist=vis.slice(-14).map(m=>{
       const toNote=m.to?.length?`（@ ${m.to.map(x=>x==='user'?'用户':name(x)).join('、')}）`:'';
-      return `[${speaker(m,name,team)}]${toNote} ${String(m.text||'').slice(0,1200)}`;
+      return `[${speaker(m,name,team)}]${toNote} ${String(m.text||'').slice(0,600)}`;
     }).join('\n');
+    const delegatable=[...rel.peers,...rel.down].map(x=>allMembers.find(m=>m.id===x)).filter(m=>m&&m.enabled&&m.kind==='api').map(m=>'@'+m.name+'（'+m.roleName+'）').join('、')||'无';
     const rules=dm
-      ? `这是用户和你的私聊。规则：\n1. 只以「${eff.name}」的身份回复，简洁直接。\n2. 直接使用可用工具完成工作；需要派发异步任务卡时调用 \`team_assign\`。`
-      : `这是一个团队群聊。规则：\n1. 只以「${eff.name}」的身份发言，简洁直接，不要替别人说话。\n2. 群聊默认全员可见；用 @名字 点名或调用 \`team_assign\` 派给画布上的 API 成员，都会在**当前同一轮对话内并行执行并实时展示过程**，全部完成后自动唤回负责人收尾。\n3. 可直接调用工具（读写代码、运行命令、MCP/技能工具、\`team_inspect\` / \`team_assign\` / \`team_task\` / \`team_review\` / \`team_board\` / \`bridge_ask_user\` / \`present_files\`）把事情做完。${isLeader?`\n\n这次由你负责统筹并给出最终答复，按实际需要决定自己处理还是分工协作：${opts.callback?'你指派的成员已经在本轮完成工作并汇报（见上面的群聊记录）：请直接检查他们的真实产物并完成必要整合/验证；若全部达标就向用户给出简洁明确的最终交付结果；若有缺漏或问题就继续点名或派工返工。':'根据任务实际需要判断是否派工：你一个人能直接答完或做完的事，就直接处理并回复，不必为了协作而硬派活；只有确实需要对应岗位的同级/下级配合时，才只指派真正需要的成员（绝不强行给所有成员都分配任务）。如需派工，用 @名字 点名并写清分工或调用 \`team_assign\` 指派；被指派成员会在当前对话内并行执行，全部完成后自动唤回你核对收尾，不要说“等以后验收再整合”。'}（可指派：${[...rel.peers,...rel.down].map(x=>allMembers.find(m=>m.id===x)).filter(m=>m&&m.enabled&&m.kind==='api').map(m=>'@'+m.name+'（'+m.roleName+'）').join('、')||'无'}）`:''}`;
-    const assignedBlock=opts.assignedTask?`【本轮指派给你的任务】\n派发人：${opts.assignedTask.by||'负责人'}\n任务：${opts.assignedTask.title}\n具体要求：${opts.assignedTask.goal}\n请直接调用工具完成上述开发/修改与必要检查，并在回复里简明汇报实际改了哪些文件、结果如何。`:'';
+      ? `私聊规则：仅以「${eff.name}」身份简洁作答，直接调用可用工具完成工作。`
+      : `群聊规则：\n- 仅以「${eff.name}」身份简洁作答，不替他人发言；直接使用可用工具完成工作。\n- 用 @名字 或 \`team_assign\` 指派 API 成员会在本轮并行执行并自动回传结果。${isLeader?`\n- 你负责统筹收尾：独立可完成的直接做完；确需配合时只指派必要岗位（可指派：${delegatable}），勿硬派给所有成员。`:''}`;
+    // 静态身份与团队结构留在 instructions（<runtime_context>），保证多轮前缀缓存稳定；
+    // 会每轮变化的近期群聊/本轮指派/回调说明放进 extraPromptContext（附在本轮 user 消息末尾）。
     const instructions=[
-      `你是团队成员「${eff.name}」，岗位：${eff.roleName}。${eff.roleInstructions?'\n岗位职责：'+eff.roleInstructions:''}`,
-      `你的上级：${rel.up.map(name).join('、')||'无（直接对用户负责）'} | 下级：${rel.down.map(name).join('、')||'无'} | 伙伴：${rel.peers.map(name).join('、')||'无'}`,
-      `团队成员：\n${roster}`,
+      `<team_member>`,
+      `身份：${eff.name}（${eff.roleName}）${eff.roleInstructions?'\n职责：'+eff.roleInstructions:''}`,
+      `关系：上级=${rel.up.map(name).join('、')||'无'} | 下级=${rel.down.map(name).join('、')||'无'} | 伙伴=${rel.peers.map(name).join('、')||'无'}`,
+      `花名册：\n${roster}`,
       rules,
-      assignedBlock,
-      opts.judged?'这条群聊消息没有点名任何人，大家会同时各自回复：只说和你岗位相关的部分，简短直接；别的成员也在回，不要 @ 他们，除非确实要他接手做事。':'',
       isLeader&&team.rules?`团队规则：\n${team.rules}`:'',
-      !dm&&recentHist?`群聊近期记录（全员可见）：\n${recentHist}`:''
+      `</team_member>`
+    ].filter(Boolean).join('\n\n');
+    const assignedBlock=opts.assignedTask?`<assigned_task>\n派发人：${opts.assignedTask.by||'负责人'}\n任务：${opts.assignedTask.title}\n要求：${opts.assignedTask.goal}\n请直接用工具完成并简明汇报改动与结果。\n</assigned_task>`:'';
+    const callbackBlock=isLeader&&!dm&&opts.callback?`<collab_callback>\n被指派成员已在本轮汇报（见近期群聊）：请核对真实产物并整合验证；达标即给出简洁最终答复，有缺漏则继续指派返工。\n</collab_callback>`:'';
+    const judgedBlock=opts.judged?`<collab_parallel_reply>\n本消息未点名，大家并行回复：仅简短回答与你岗位相关的部分，非必要勿 @ 他人。\n</collab_parallel_reply>`:'';
+    const extraPromptContext=[
+      assignedBlock,
+      callbackBlock,
+      judgedBlock,
+      !dm&&recentHist?`<team_recent_chat>\n${recentHist}\n</team_recent_chat>`:''
     ].filter(Boolean).join('\n\n');
     const personaParts=[collabPersonaBlock(eff).trim(),memberPromptLayer(eff).trim()].filter(Boolean);
     const personaOverride=personaParts.join('\n\n');
@@ -943,6 +953,7 @@ export function registerAutomationWorkbench(context,bridge,output){
       modelConfig:eff.modelConfig||void 0,
       personaOverride,
       instructions,
+      extraPromptContext,
       customTools,
       allowTool,
       onFinish:async({answer,canceled,error})=>{

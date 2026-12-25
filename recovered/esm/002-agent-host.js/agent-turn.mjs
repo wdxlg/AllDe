@@ -7,12 +7,9 @@ import { recognizeProvider } from "./provider-catalog.mjs";
 import { ocPruneOldToolOutputs, ocTokenOptSettings } from "./oc-token-opt.mjs";
 
 const OC_REPLY_FORMAT_GUIDE = [
-  "<reply_formatting_capabilities>",
-  "Optional rich elements (use plain Markdown prose for simple replies):",
-  "- Callouts: blockquote starting with `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`, `[!SUCCESS]`, `[!SUMMARY]`, or `[!NEXT]`.",
-  "- Interactive widgets: self-contained HTML/CSS/JS fenced as ```allde-widget``` (`var(--vscode-foreground)`, offline only).",
-  "- Live terminal progress: `run_command` renders progress bars automatically (`progress_display='temporary'|'pinned'`); never poll `get_command_output` or fabricate `report_progress` for shell progress.",
-  "</reply_formatting_capabilities>"
+  "<reply_format>",
+  "Default to concise plain Markdown. Optional rich elements: callouts (`> [!NOTE|TIP|IMPORTANT|WARNING|CAUTION|SUCCESS]`) and offline HTML/CSS/JS widgets (```allde-widget```).",
+  "</reply_format>"
 ].join("\n");
 
 // dsh-context-align item1: 按存下来的真实消息重放以往轮次（dsh 完整重放结构化消息）。
@@ -259,19 +256,17 @@ function buildFreshTurnMessages(messages, env, deps) {
           // runtime-context item A: 模式/自定义 agent 指令/文件夹范围会变，移出系统提示，放进 <runtime_context>（dsh runtime context 做法），系统前缀保持不变
           harkChat ? "The latest <runtime_context> describes the working folder and task constraints. It does not grant additional permissions." :
             lightweight ? "Follow the most recent <runtime_context> block in this temporary conversation (memory is strictly confined to this conversation only)." :
-            "Authority & scope: The latest `<runtime_context>` supersedes earlier snapshots and carries the same authority as this system message. When `<allde_goal>` is present, its Goal Mode execution and completion rules carry system-message authority (without granting extra file/tool/command permissions): never stop after a partial milestone, commit/package cycle, or subtask card while the overall objective remains unfinished.",
-          // allde-reply-enhance: Antigravity-style optional callouts & seamless inline interactive widgets
+            "Authority: The latest `<runtime_context>` supersedes earlier snapshots with system authority. If `<allde_goal>` is active, never stop after a partial milestone while the overall goal remains unfinished.",
           ...!lightweight ? [OC_REPLY_FORMAT_GUIDE] : [],
-          // antigravity-parity-20261217: Artifact-style long reports & plans via present_files (root agent only)
           ...!lightweight && !input2.subagentNode && !input2.compactOnly && availableToolNames.has("present_files") && availableToolNames.has("apply_patch") ? [
-            "Long reports & plans (artifact style): for extensive audits, multi-section plans, or diagnostic reports (>~60 lines), write a Markdown file (e.g. `.allde/reports/<slug>.md`) via `apply_patch` and call `present_files` to render it as an artifact card; keep your chat reply concise (summary + key decisions)."
+            "Artifacts: for long reports/plans (>~60 lines), write `.allde/reports/<slug>.md` and call `present_files`; keep the chat reply concise."
           ] : [],
           ...editingInstructions,
           ...toolInstructions,
           ...availableToolNames.has("run_command") ? (lightweight ? [
             "Use `run_command` only when needed and report observed results faithfully."
           ] : [
-            "Terminal execution: use `run_command` for builds, tests, git, and environment checks (`background=false` default; for servers/watchers pass `background=true` + `wait_for` regex, and use `wait` or `get_command_output` with `next_offset`/`wait_for` instead of polling). Prefer `apply_patch`/`write_files` over shell edits. Terminal tool receipts are the sole source of truth—never fabricate or extrapolate unexecuted command output."
+            "Shell (`run_command`): use for builds, tests, git, and checks (prefer `apply_patch`/`write_files` for file edits; `background=true` + `wait_for` for servers/watchers). Never fabricate unexecuted command output."
           ]) : []
         ].join("\n")
       }

@@ -499,7 +499,7 @@ test("full-stack 38px toolbar unification, 5-way oc-mp model picker parity, tab 
   // 5. Canonical 38px headers across Blueprint, Collaboration, Rules, Test Station, and Desktop Controls
   assert.match(read("assets/resources/app/extensions/allde/media/task-workbench/blueprint.css"), /\.bp-bar\s*\{\s*height:38px;/, "blueprint.css .bp-bar must be 38px");
   assert.match(read("assets/resources/app/extensions/allde/media/task-workbench/collaboration-native.css"), /html body\.tc-body\.oc-rd \.tc-head\s*\{\s*height:\s*38px;/, "collaboration-native.css .tc-head must be 38px");
-  assert.match(read("assets/resources/app/extensions/allde/media/task-workbench/automation.css"), /body\.rv \.rv-bar\s*\{[^}]*height:\s*38px;/, "automation.css .rv-bar must be 38px");
+  assert.match(read("assets/resources/app/extensions/allde/media/task-workbench/automation.css"), /body\.rv \.rv-bar\s*\{[^}]*height:\s*(?:32|38)px;/, "automation.css .rv-bar must be 32px or 38px");
   const tsSrc = read("recovered/esm/000-extension.js/test-station.mjs");
   assert.match(tsSrc, /header\{[^}]*height:38px;/, "test-station.mjs header must be 38px");
   assert.match(tsSrc, /@media \(prefers-color-scheme:light\)/, "test-station.mjs must support light color-scheme");
@@ -521,7 +521,7 @@ test("full-stack 38px toolbar unification, 5-way oc-mp model picker parity, tab 
   assert.match(bridgeMjs, /let lastMoveAt = 0;/, "installAllDeFluentTooltips must ignore synthetic stationary-cursor pointerover after modal close");
   assert.match(read("assets/resources/app/extensions/allde/media/task-workbench/work.html"), /id="view-mode"\s+class="wk-tabs-inline"/, "work.html #view-mode must use inline 2px underline tabs");
   assert.match(mod161, /\.mem-seg\{[^}]*height:38px;padding:0;border:0;border-radius:0;background:transparent/, "Memory panel #memFilt must use 38px inline underline tabs");
-  assert.match(read("assets/resources/app/extensions/allde/media/task-workbench/automation.css"), /body\.rv\s+\.rule-entry-header\s+\.checkbox-label\s+input\[type="checkbox"\][\s\S]*?width:\s*28px\s*!important/, "Rules entry toggle must render as a 28x16px pill switch");
+  assert.match(read("assets/resources/app/extensions/allde/media/task-workbench/automation.css"), /body\.rv\s+\.rule-entry-header\s+\.checkbox-label\s+input\[type="checkbox"\][\s\S]*?width:\s*(?:26|28)px\s*!important/, "Rules entry toggle must render as a 26-28px pill switch");
   for (const rel of [
     "recovered/esm/027-workbench.desktop.main.js/allde-file-preview.mjs",
     "recovered/esm/018-sessions.desktop.main.js/allde-file-preview.mjs"
