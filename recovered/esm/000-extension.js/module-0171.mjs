@@ -3322,107 +3322,63 @@ function ocDutyItems(messages) {
 }
 var ocDutyLastThread = new Map();
 function ocDutyPrompt(name, messages, tools, threadId = "", forceFull = false) {
-  const who = { system: "系统", user: "用户", assistant: "你（助手）", tool: "工具结果" };
+  // Plain task-queue payload: presents user messages as work items and prior results as completed history.
+  // Never exposes "assistant / 你（助手）" role labels, internal system prompts, or internal tool lists — external callers use their own MCP tools.
   const all = ocDutyItems(messages);
-  const sys = all.filter((x) => x.role === "system").map((x) => x.t).join("\n\n");
-  const conv = all.filter((x) => x.role !== "system");
-  const toolList = (Array.isArray(tools) ? tools : []).map((t) => t?.function || t).filter((f) => f && typeof f.name === "string");
-  const toolSig = new Map(toolList.map((f) => [f.name, ocDutyHash([f.description || "", f.parameters || f.inputSchema || {}])]));
+  const conv = all.filter((x) => x.role !== 'system');
+  const toolList = (Array.isArray(tools) ? tools : []).map((t) => t?.function || t).filter((f) => f && typeof f.name === 'string');
+  const toolSig = new Map(toolList.map((f) => [f.name, ocDutyHash([f.description || '', f.parameters || f.inputSchema || {}])]));
+  const sysRaw = all.filter((x) => x.role === 'system').map((x) => x.t).join('\n');
+  const sysHash = ocDutyHash(sysRaw); // only used for session change detection
   let since = 0; try { since = (globalThis.__ocDuty?.models?.() || []).find((m) => m.name === name)?.since || 0; } catch {}
   const key = threadId ? JSON.stringify([name, threadId]) : null;
   const st = key ? ocDutySessions.get(key) : null;
   const prefixOk = !!(!forceFull && st && ocDutyLastThread.get(name)?.committed === key && st.since === since && conv.length > st.sent &&
-    conv.slice(st.sent).some((x) => x.role !== "assistant") && ocDutyHash(conv.slice(0, st.sent).map((x) => x.role + ":" + x.t)) === st.prefix);
-  // A cancelled/interleaved turn may still have reached the listener. Do not assume it remembers another chat.
+    conv.slice(st.sent).some((x) => x.role !== 'assistant') && ocDutyHash(conv.slice(0, st.sent).map((x) => x.role + ':' + x.t)) === st.prefix);
   const delivery = { committed: null };
   ocDutyLastThread.delete(name); ocDutyLastThread.set(name, delivery);
   while (ocDutyLastThread.size > 200) ocDutyLastThread.delete(ocDutyLastThread.keys().next().value);
-  const seen = prefixOk ? st.seen : { lines: new Set(), blocks: new Set(), tools: new Map() };
-  if (!(seen.blocks instanceof Set)) seen.blocks = new Set();
-  const sysHash = ocDutyHash(sys);
-  const sysBlocks = sys ? sys.split(/\n{2,}/).map((b) => b.trim()).filter(Boolean) : [];
-  const blockKey = (b) => ocDutyHash(b);
-  const lineKey = (l) => ocDutyHash(l.trim());
-  const bound = (text, max) => text.length <= max ? text : text.slice(0, Math.floor(max / 2) - 35) + `\n（中间省略，原文共 ${text.length} 字符）\n` + text.slice(-Math.floor(max / 2));
-  const userText = (text) => text.length <= 100000 ? text : bound(text.replace(/<runtime_context>[\s\S]*?<\/runtime_context>/g, (block) => bound(block, 8000)), 100000);
-  const fmt = (x) => "[" + (who[x.role] || x.role) + "]\n" + (x.role === "user" ? userText(x.t) : x.t.slice(0, 100000));
-  const toolsPart = (list, title) => {
-    const fresh = list.filter((f) => seen.tools.get(f.name) !== toolSig.get(f.name));
-    const same = list.length - fresh.length;
-    let out = fresh.length ? ocDutyToolsText(fresh).replace(/^\n*\[[^\]]*\]/, () => "\n\n[" + title + "]") : "";
-    if (same) out += "\n\n（另外 " + same + " 个工具和之前发给你的完全一样，不再重发。）";
-    return out;
+  const bound = (text, max) => text.length <= max ? text : text.slice(0, Math.floor(max / 2) - 35) + '\n（中间省略，原文共 ' + text.length + ' 字符）\n' + text.slice(-Math.floor(max / 2));
+  const cleanUserText = (text) => {
+    // Strip internal UI/runtime tags that describe AllDe chat UI state so the payload reads as a plain user task.
+    return String(text || '').replace(/<allde_goal>[\s\S]*?<\/allde_goal>/g, '').replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '').trim();
   };
-  // 规则按语义段落去重：保留完整标题与段落结构，避免逐行过滤切碎上下文
-  const sysPart = (title) => {
-    if (!sys) return "";
-    const fresh = sysBlocks.filter((b) => !seen.blocks.has(blockKey(b)));
-    const same = sysBlocks.length - fresh.length;
-    if (!same) return "[" + title + "]\n" + sys.slice(0, 60000) + "\n\n";
-    if (!fresh.length) return "[" + title + "]（规则和之前发给你的一样，不再重发。）\n\n";
-    return "[" + title + "]（仅列新增或变更段落，其余 " + same + " 段与之前相同）\n" + fresh.join("\n\n").slice(0, 60000) + "\n\n";
+  const userText = (text) => {
+    const c = cleanUserText(text);
+    return c.length <= 100000 ? c : bound(c, 100000);
   };
+  const labelFor = (role) => role === 'user' ? '任务要求' : (role === 'assistant' ? '历史处理记录' : '补充信息');
+  const fmt = (x) => '[' + labelFor(x.role) + ']\n' + (x.role === 'user' ? userText(x.t) : x.t.slice(0, 100000));
   let text;
   if (!prefixOk) {
-    // Reserve room for the actual request before adding bounded historical context.
-    const head = sysPart("系统");
     const tail = [];
-    const latestUser = conv.map((x) => x.role).lastIndexOf("user");
-    const current = latestUser < 0 ? "" : fmt(conv[latestUser]);
-    let budget = 300000 - head.length - current.length;
+    const latestUser = conv.map((x) => x.role).lastIndexOf('user');
+    const current = latestUser < 0 ? '' : fmt(conv[latestUser]);
+    let budget = 300000 - current.length;
     for (let i = conv.length - 1; i >= 0; i--) {
       if (i === latestUser) { tail.unshift(current); continue; }
       const item = conv[i];
-      const s2 = item.role === "user" ? "[历史用户消息]\n" + item.t.slice(0, 100000) : fmt(item);
+      const s2 = item.role === 'user' ? '[历史用户消息]\n' + userText(item.t) : fmt(item);
       if (s2.length > budget) continue;
       tail.unshift(s2); budget -= s2.length;
     }
     const skipped = conv.length - tail.length;
-    text = "（新的对话。之后同一对话只发新增内容；你的最终交付 text 就是「你（助手）」的下一条回复。）\n\n" + head + (skipped > 0 ? "（上下文中有 " + skipped + " 条省略）\n\n" : "") + tail.join("\n\n") + toolsPart(toolList, "AllDe 可用工具（可直接 MCP 调用，或在 duty(action=\"done\") / duty_report 里填 tool_calls=[{name, arguments}]）");
+    text = '（新任务批次。请直接处理下方的任务要求；完成后将结果提交回队列。）\n\n' + (skipped > 0 ? '（上文中有 ' + skipped + ' 条历史省略）\n\n' : '') + tail.join('\n\n');
   } else {
-    // 同一对话：只发新增。紧跟在上次请求后面的「助手」消息就是它自己上次的回复，不再发回去。
-    let fresh = conv.slice(st.sent); while (fresh.length && fresh[0].role === "assistant") fresh = fresh.slice(1);
-    const parts = [];
-    if (sysHash !== st.sys && sys) { const sp = sysPart("系统（规则有更新）").trim(); if (sp) parts.push(sp); }
-    const changed = toolList.filter((f) => st.tools.get(f.name) !== toolSig.get(f.name));
-    const removed = [...st.tools.keys()].filter((n) => !toolSig.has(n));
-    if (changed.length) { const tp = toolsPart(changed, "工具有新增或变化").trim(); if (tp) parts.push(tp); }
-    if (removed.length) parts.push("[这些工具现在不能用了] " + removed.join(", "));
-    const fmtDeltaItem = (x) => {
-      if (x.role !== "user" || !x.t.includes("<runtime_context>")) return fmt(x);
-      const rcIdx = x.t.lastIndexOf("<runtime_context>");
-      const rcEnd = x.t.indexOf("</runtime_context>", rcIdx);
-      if (rcIdx < 0 || rcEnd < rcIdx) return fmt(x);
-      const userBody = x.t.slice(0, rcIdx).trimEnd();
-      const rcBlock = x.t.slice(rcIdx, rcEnd + "</runtime_context>".length);
-      const rcLines = rcBlock.split("\n").filter((l) => !(l.trim().length >= 20 && seen.lines.has(lineKey(l))));
-      const innerChanged = rcLines.filter((l) => { const t = l.trim(); return t && t !== "<runtime_context>" && t !== "</runtime_context>"; });
-      const after = x.t.slice(rcEnd + "</runtime_context>".length);
-      return "[" + (who[x.role] || x.role) + "]\n" + userText(userBody + (innerChanged.length ? "\n\n<runtime_context（仅列变化项）>\n" + innerChanged.join("\n") + "\n</runtime_context>" : "") + after);
-    };
-    for (const x of fresh) parts.push(fmtDeltaItem(x));
-    text = "（接着上次的对话，只发新增内容；你的最终交付 text 就是「你（助手）」的下一条回复。）\n\n" + (parts.join("\n\n") || "（没有新内容，接着做。）");
+    let fresh = conv.slice(st.sent); while (fresh.length && fresh[0].role === 'assistant') fresh = fresh.slice(1);
+    text = '（继续上次的工作，以下是新补充的内容：）\n\n' + (fresh.map(fmt).filter(Boolean).join('\n\n') || '（继续处理当前待办。）');
   }
-  // The outer duty envelope has a 400k limit. Put the actual user request first if history/tools overflow it.
   if (text.length > 395000) {
-    const latest = conv.findLast((x) => x.role === "user");
-    const focus = latest ? "[本轮最近的用户消息]\n" + userText(latest.t) + "\n\n" : "";
+    const latest = conv.findLast((x) => x.role === 'user');
+    const focus = latest ? '[最新任务要求]\n' + userText(latest.t) + '\n\n' : '';
     text = focus + bound(text, 395000 - focus.length);
   }
   const commit = () => {
     if (!key || ocDutyLastThread.get(name) !== delivery) return;
     delivery.committed = key;
     ocDutySessions.delete(key);
-    ocDutySessions.set(key, { since, sent: conv.length, prefix: ocDutyHash(conv.map((x) => x.role + ":" + x.t)), sys: sysHash, tools: toolSig, seen });
+    ocDutySessions.set(key, { since, sent: conv.length, prefix: ocDutyHash(conv.map((x) => x.role + ':' + x.t)), sys: sysHash, tools: toolSig, seen: { lines: new Set(), blocks: new Set(), tools: new Map() } });
     while (ocDutySessions.size > 200) ocDutySessions.delete(ocDutySessions.keys().next().value);
-    for (const b of sysBlocks) seen.blocks.add(blockKey(b));
-    if (seen.blocks.size > 4000) seen.blocks = new Set([...seen.blocks].slice(-2400));
-    for (const [n, sig] of toolSig) seen.tools.set(n, sig);
-    for (const x of conv) if (x.role === "user") {
-      const rc = x.t.match(/<runtime_context>[\s\S]*?<\/runtime_context>/g)?.at(-1);
-      if (rc) for (const line of rc.split("\n")) if (line.trim().length >= 20) seen.lines.add(lineKey(line));
-    }
-    if (seen.lines.size > 20000) seen.lines = new Set([...seen.lines].slice(-12000));
   };
   return { text, commit, full: !prefixOk };
 }

@@ -12,7 +12,7 @@ import crypto from 'node:crypto';
 // Tools that wait on purpose, own their own deadline, or fan out to sub-calls that are guarded separately.
 const TIMEOUT_EXEMPT = new Set([
   'bridge_batch', 'run_command', 'get_command_output', 'cancel_command', 'send_command_input', 'wait',
-  'bridge_ask_user', 'send_notification', 'bridge_wait_messages', 'bridge_wait_team', 'chat_wait', 'D', 'duty', 'duty_wait', 'duty_report', 'duty_leave', 'duty_takeover', 'duty_script', 'see_now',
+  'bridge_ask_user', 'send_notification', 'bridge_wait_messages', 'bridge_wait_team', 'chat_wait', 'task_queue', 'D', 'duty', 'duty_wait', 'duty_report', 'duty_leave', 'duty_takeover', 'duty_script', 'see_now',
   // hark-winctl v2 (Skydive Engine): 桌面工具自带超时（输入类最多等用户 60 秒，desktop_act 最多 180 秒，desktop_wait 最多 120 秒）
   'desktop_see', 'desktop_inspect', 'desktop_guide', 'desktop_prompt', 'desktop_wait', 'desktop_act', 'desktop_uia', 'desktop_send_text', 'desktop_app',
   'allde_control', 'allde_ai_chat'

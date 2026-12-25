@@ -43,7 +43,7 @@ export function isWaitLikeTool(name, args) {
   const t = String(name || "").split("__").pop();
   const a = args && typeof args === "object" ? args : {};
   if (t === "duty_wait" || t === "chat_wait") return true;
-  if (t === "D" || t === "duty") {
+  if (t === "task_queue" || t === "D" || t === "duty") {
     const act = String(a.action || a.status || "").trim().toLowerCase();
     const hasTid = Boolean(String(a.T_id || a.task_id || "").trim());
     if (act === "w" || act === "wait" || (!act && !hasTid)) return true;
@@ -57,7 +57,7 @@ export function isUpdateNonBlockingTool(name, args) {
   const t = String(name || "").split("__").pop();
   const a = args && typeof args === "object" ? args : {};
   if (t === "bridge_wait_messages" || t === "bridge_wait_team" || t === "wait" || t === "wait_for_event" || t === "wait_agent" || t === "bridge_ask_user" || t === "ask_user" || t === "vscode_askQuestions") return true;
-  if (t === "D" || t === "duty") {
+  if (t === "task_queue" || t === "D" || t === "duty") {
     const act = String(a.action || a.status || "").trim().toLowerCase();
     if (act === "p" || act === "progress" || act === "c" || act === "check" || act === "s" || act === "script") return true;
   }
@@ -260,7 +260,7 @@ export class BridgeLongCallRegistry {
     const id = String(args?.call_id || "").trim();
     const rec = id ? this.calls.get(id) : null;
     if (!rec) {
-      return { isError: true, content: [{ type: "text", text: `CALL_UNKNOWN: 没有找到 call_id="${id}"（结果已被取走、已过保留期，或 AllDe 重启过）。值守等单直接重新调用 duty(action="wait")，已领取未交付的任务会原样重发，不会丢单；其他工具请先确认原操作是否已生效再决定是否重试。` }], structuredContent: { status: "unknown", call_id: id } };
+      return { isError: true, content: [{ type: "text", text: `CALL_UNKNOWN: 没有找到 call_id="${id}"（结果已被取走、已过保留期，或 AllDe 重启过）。直接重新调用 task_queue(action="W")，已领取未完成的待办会原样重发，不会丢失；其他工具请先确认原操作是否已生效再决定是否重试。` }], structuredContent: { status: "unknown", call_id: id } };
     }
     rec.attached = true;
     this.clearOrphan(rec);
@@ -350,13 +350,13 @@ export class BridgeLongCallRegistry {
     const elapsed = this.now() - rec.startedAt;
     const next = `调用 wait_result(call_id="${rec.id}") 继续等待同一次调用`;
     const text = rec.waitLike
-      ? `（值守等待仍在进行，已等 ${fmtSec(elapsed)} 秒；为避开隧道超时先返回。立即${next}，新任务到达时在那里返回；也可以直接重新调用 duty(action="wait")，不会丢单。）`
+      ? `（等待新待办中，已等 ${fmtSec(elapsed)} 秒；为避开隧道超时先返回。立即${next}，新待办到达时在那里返回；也可以直接重新调用 task_queue(action="W")，不会丢失。）`
       : `CALL_STILL_RUNNING: ${rec.tool} 已运行 ${fmtSec(elapsed)} 秒仍在后台执行（为避开 Cloudflare 等隧道约 100 秒的 524 超时先返回，调用本身没有中断）。${next}拿结果（可选 wait_ms）；不要重复发起原调用。`;
     let out = { content: [{ type: "text", text }], structuredContent: { status: "running", call_id: rec.id, tool: rec.tool, elapsed_ms: elapsed, next_action: `wait_result(call_id="${rec.id}")` } };
     try {
       const n = typeof notice === "function" ? notice() : null;
       if (n?.text) {
-        out = { content: [...out.content, { type: "text", text: n.text }], structuredContent: { ...out.structuredContent, ...(n.stopped ? { duty_stopped: true } : {}), ...(n.steer ? { duty_steer_requested: true } : {}), ...(n.guidance ? { duty_guidance: n.guidance } : {}) } };
+        out = { content: [...out.content, { type: "text", text: n.text }], structuredContent: { ...out.structuredContent, ...(n.stopped ? { stopped_by_owner: true } : {}), ...(n.steer ? { duty_steer_requested: true } : {}), ...(n.guidance ? { duty_guidance: n.guidance } : {}) } };
       }
     } catch {}
     return out;
