@@ -1782,6 +1782,14 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
 .vc-card.is-dragging {
   border-color: var(--uc-accent);
 }
+.vc-card.is-dragging iframe {
+  pointer-events: none;
+}
+.vc-card.is-html .vc-card-body,
+.vc-card.is-image .vc-card-body,
+.vc-card.is-video .vc-card-body {
+  overflow: hidden;
+}
 .vc-card.is-flash {
   animation: vc-card-flash 700ms ease-out;
 }

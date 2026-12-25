@@ -3349,13 +3349,17 @@
             onPortDown: (side, ev) => wireStart(n.id, side, ev),
             onPortClick: (side, portEl, ev) => n.onPortClick?.(side, portEl, ev)
           },
-          outPorts: {
-            show: true,
-            artifactLinked: feedsOf().some(f => (f.from === n.id || (!pos[f.from] && resolveFeedNodeKey(f.from, pos) === n.id)) && f.out === 'artifact'),
-            conclusionLinked: feedsOf().some(f => (f.from === n.id || (!pos[f.from] && resolveFeedNodeKey(f.from, pos) === n.id)) && f.out === 'conclusion'),
-            activeOut: fwire && fwire.from === n.id ? fwire.out : null,
-            onOutPortDown: (o, ev) => fwireStart({ from: n.id, out: o.out, port: 'knowledge', a: { x: NODE_W, y: o.y }, owner: n.id }, ev)
-          },
+          outPorts: (() => {
+            const artifactLinked = feedsOf().some(f => (f.from === n.id || (!pos[f.from] && resolveFeedNodeKey(f.from, pos) === n.id)) && f.out === 'artifact');
+            const conclusionLinked = feedsOf().some(f => (f.from === n.id || (!pos[f.from] && resolveFeedNodeKey(f.from, pos) === n.id)) && f.out === 'conclusion');
+            return {
+              show: artifactLinked || conclusionLinked || (fwire && fwire.from === n.id),
+              artifactLinked,
+              conclusionLinked,
+              activeOut: fwire && fwire.from === n.id ? fwire.out : null,
+              onOutPortDown: (o, ev) => fwireStart({ from: n.id, out: o.out, port: 'knowledge', a: { x: NODE_W, y: o.y }, owner: n.id }, ev)
+            };
+          })(),
           portRows: {
             rows,
             catalogPorts: pcat().ports || {},

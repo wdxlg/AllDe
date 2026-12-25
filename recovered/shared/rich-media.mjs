@@ -93,6 +93,19 @@ function ensurePreviewServer() {
           'Access-Control-Allow-Origin': '*',
           'Accept-Ranges': 'bytes'
         };
+        if (req.method !== 'HEAD' && /^text\/html\b/i.test(mime) && st.size <= 4 * 1024 * 1024) {
+          let htmlText = fs.readFileSync(absFile, 'utf8');
+          const scrollStyle = '<style data-allde-scrollbar>:root{color-scheme:dark;scrollbar-width:thin;scrollbar-color:rgba(148,163,184,0.34) transparent}*{scrollbar-width:thin;scrollbar-color:rgba(148,163,184,0.34) transparent}::-webkit-scrollbar{width:6px;height:6px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:rgba(148,163,184,0.3);border-radius:999px}::-webkit-scrollbar-thumb:hover{background:rgba(148,163,184,0.52)}::-webkit-scrollbar-corner{background:transparent}</style>';
+          if (!htmlText.includes('data-allde-scrollbar')) {
+            htmlText = /<\/head>/i.test(htmlText)
+              ? htmlText.replace(/<\/head>/i, m => scrollStyle + m)
+              : scrollStyle + htmlText;
+          }
+          const outBuf = Buffer.from(htmlText, 'utf8');
+          res.writeHead(200, { ...commonHeaders, 'Content-Length': String(outBuf.length) });
+          res.end(outBuf);
+          return;
+        }
         const range = req.headers.range;
         if (range && /^bytes=\d*-\d*$/i.test(range)) {
           const [sStr, eStr] = range.replace(/^bytes=/i, '').split('-');
