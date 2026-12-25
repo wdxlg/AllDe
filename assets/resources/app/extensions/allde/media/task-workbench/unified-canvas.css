@@ -1894,6 +1894,13 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   color: var(--uc-fg);
   opacity: 1;
 }
+.vc-fold-chev {
+  display: block;
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.vc-card.is-collapsed .vc-fold-chev {
+  transform: rotate(-90deg);
+}
 .vc-card-body {
   flex: 1;
   min-height: 0;

@@ -4921,17 +4921,16 @@
         btnReveal.type = 'button';
         btnReveal.title = '在文件夹中定位素材';
       }
-      const btnFold = el('button', '−', 'vc-card-btn');
+      const btnFold = el('button', null, 'vc-card-btn is-fold');
       btnFold.type = 'button';
-      btnFold.title = '折叠 / 展开预览';
-      const btnHide = el('button', '✕', 'vc-card-btn');
-      btnHide.type = 'button';
-      btnHide.title = '暂时收起画布卡片（点节点上的「可视化」可重新展开）';
+      btnFold.title = '收起预览';
+      btnFold.setAttribute('aria-expanded', 'true');
+      btnFold.innerHTML = '<svg class="vc-fold-chev" width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2.75 4.5L6 7.75L9.25 4.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
       if (btnRefresh) acts.append(btnRefresh);
       if (btnExpand) acts.append(btnExpand);
       acts.append(btnOpen);
       if (btnReveal) acts.append(btnReveal);
-      acts.append(btnFold, btnHide);
+      acts.append(btnFold);
       head.append(badge, title, ownerTag, acts);
 
       const body = el('div', null, 'vc-card-body');
@@ -4949,18 +4948,14 @@
         ev.stopPropagation();
         if (collapsedKeys.has(key)) {
           collapsedKeys.delete(key);
-          btnFold.textContent = '−';
+          btnFold.title = '收起预览';
+          btnFold.setAttribute('aria-expanded', 'true');
         } else {
           collapsedKeys.add(key);
-          btnFold.textContent = '+';
+          btnFold.title = '展开预览';
+          btnFold.setAttribute('aria-expanded', 'false');
         }
         applyCardGeom(entry);
-        updateConnectors();
-      });
-      btnHide.addEventListener('click', ev => {
-        ev.stopPropagation();
-        hiddenKeys.add(key);
-        card.hidden = true;
         updateConnectors();
       });
 
@@ -5215,7 +5210,10 @@
       if (!entry) return null;
       hiddenKeys.delete(entry.key);
       collapsedKeys.delete(entry.key);
-      if (entry.btnFold) entry.btnFold.textContent = '−';
+      if (entry.btnFold) {
+        entry.btnFold.title = '收起预览';
+        entry.btnFold.setAttribute('aria-expanded', 'true');
+      }
       entry.el.hidden = false;
       applyCardGeom(entry);
       updateConnectors();
@@ -5239,7 +5237,10 @@
           if (owns && (hiddenKeys.has(entry.key) || collapsedKeys.has(entry.key))) {
             hiddenKeys.delete(entry.key);
             collapsedKeys.delete(entry.key);
-            if (entry.btnFold) entry.btnFold.textContent = '−';
+            if (entry.btnFold) {
+              entry.btnFold.title = '收起预览';
+              entry.btnFold.setAttribute('aria-expanded', 'true');
+            }
             entry.el.hidden = false;
             applyCardGeom(entry);
             changed = true;
