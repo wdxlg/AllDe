@@ -7,7 +7,7 @@
   const panelKey=typeof window.__ALLDE_BOOT__?.panelKey==='string'&&window.__ALLDE_BOOT__.panelKey?window.__ALLDE_BOOT__.panelKey:'allde.collaboration';
   /* collab-restyle-20261125: 原生 Chat / 侧栏风格样式表（与 automation.css 同目录），追加在 automation.css 之后；加载完成前先不显示，避免旧样式闪一下 */
   (()=>{try{if(document.getElementById('oc-native-css')){document.body.classList.add('oc-rd');return;}const base=document.querySelector('link[rel="stylesheet"][href*="automation.css"]');if(!base)return;const l=document.createElement('link');l.id='oc-native-css';l.rel='stylesheet';l.href=base.href.replace(/automation\.css(?=$|[?#])/,'collaboration-native.css');const n=document.querySelector('script[nonce]')?.nonce;if(n)l.nonce=n;const de=document.documentElement;/* collab-redesign-20261125: 新版布局（标题栏分段标签、居中对话列、任务卡等）只在样式表加载后生效 */document.body.classList.add('oc-rd');de.style.visibility='hidden';const show=()=>{de.style.visibility='';};l.onload=show;l.onerror=show;setTimeout(show,1000);document.head.append(l);}catch{}})();
-  const NODE_W=224,NODE_H=90,GAP_X=44,GAP_Y=76,PAD=40,TOP=84,PILL_H=24,PILL_GAP=6,TITLE_H=30,SLOT1=47,SLOT2=72,WID1=37,WID2=62,COL_GAP=120,ROW_GAP=36;
+  const NODE_W=224,NODE_H=116,GAP_X=44,GAP_Y=76,PAD=40,TOP=84,PILL_H=24,PILL_GAP=6,TITLE_H=30,SLOT1=47,SLOT2=72,WID1=37,WID2=62,COL_GAP=120,ROW_GAP=36;
   // member-custom：与成员页统一的轻量配置项（人设 / 职责与提示词 / 只读模式 / 模型额外配置）
   const CUSTOM_KEYS=['personaId','goal','backstory','tools','modelConfig','modelConfigSummary'];
   const customOf=m=>Object.fromEntries(CUSTOM_KEYS.map(k=>[k,m?.[k]??null])),customized=m=>Boolean(m?.personaId||String(m?.goal||'').trim()||String(m?.backstory||'').trim()||isMemberReadOnly(m)||(m?.modelConfig&&Object.keys(m.modelConfig).length));
@@ -219,7 +219,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     if(cvNodeQuery){const q=cvNodeQuery.toLowerCase();return [m.name,roleName(m.roleId),shortModel(m),m.goal].some(s=>String(s||'').toLowerCase().includes(q));}
     return true;
   }
-  function canvasSig(){const list=canvasNodes(),busy=data.team?.busy;return JSON.stringify([list.map(m=>[m.id,avatarUrl(m.id).length,avatarUrl(m.id).slice(-32),m.name,m.enabled,m.kind,m.temporary,m.roleId,m.model,m.model?modelName(m.model):'',customized(m)]),members().length?1:0,team().nodes,team().copies||null,localPos,team().edges,team().settings,subs().map(s=>[s.id,s.parentId,s.name,s.status,s.task]),busy?[busy.memberId,busy.subId]:null,(data.tasks||[]).filter(t=>t.status==='running').map(t=>[t.id,chatTaskOwner(t.id)]),(data.roles||[]).map(r=>[r.id,r.name]),linkFrom,selectedEdge,[...selection],[...pendingLinks],wire?[wire.id,wire.side,wire.lift]:null,portsSig(),cvNodeQuery,cvNodeFilter]);}
+  function canvasSig(){const list=canvasNodes(),busy=data.team?.busy;return JSON.stringify([list.map(m=>[m.id,avatarUrl(m.id).length,avatarUrl(m.id).slice(-32),m.name,m.enabled,m.kind,m.temporary,m.roleId,m.model,m.model?modelName(m.model):'',customized(m)]),members().length?1:0,team().nodes,team().copies||null,localPos,team().edges,team().settings,subs().map(s=>[s.id,s.parentId,s.name,s.status,s.task]),busy?[busy.memberId,busy.subId]:null,(data.tasks||[]).filter(t=>t.status==='running').map(t=>[t.id,chatTaskOwner(t.id)]),(data.roles||[]).map(r=>[r.id,r.name]),linkFrom,selectedEdge,[...selection],[...pendingLinks],wire?[wire.id,wire.side,wire.lift]:null,portsSig(),cvNodeQuery,cvNodeFilter,window.__ocLiveMeta?.sig||'']);}
   // collab-style: 画布动效——新节点缩放淡入、删除的节点淡出（只在同一项目内），连线流动层在节点下面
   const NODE_R=4,enterNodes=makeEnter();let fxWs=null,fxEdges=null;
   function fxLayer(id){let g=$(id);if(!g){g=svg('g',{id,class:id,'aria-hidden':'true'});$('tc-world').insertBefore(g,$('tc-nodes'));}return g;}
@@ -254,6 +254,17 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
       const stTxt=!m.enabled?'已停用':(speaking?'发言中':working?'执行任务':queued?'排队中':ro?'只读':'');
       const tone=!m.enabled?'idle':speaking?'done':working?'running':queued?'queued':'idle';
       const rows=portRows(m.id);
+      const liveMeta=window.__ocLiveMeta?.get?.(m.memberId,m.name)||null;
+      const runTask=(data.tasks||[]).find(t=>t.status==='running'&&taskOwnedBy(t.id,m));
+      const liveText=liveMeta?.text||(speaking?'正在群聊中发言…':runTask?.title?`执行：${runTask.title}`:working?'正在执行任务…':queued?'任务排队中':!m.enabled?'已停用':'待命中');
+      const liveActivity={
+        text:liveText,
+        active:Boolean(speaking||working||liveMeta?.active),
+        error:Boolean(liveMeta?.error),
+        artifactCount:liveMeta?.artifacts?.length||0,
+        tip:`${m.name}：${liveText}`,
+        onOpenVisual:()=>window.__ocLiveMeta?.openVisual?.(m.memberId,m.name)
+      };
       const g=UC.renderNode({
         id:m.id,
         baseId:m.memberId,
@@ -296,6 +307,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
         moreOpen:morePanel?.id===m.id,
         showMore:editable,
         onOpenMore:()=>openMorePanel(m.id),
+        liveActivity,
         ports:{
           tips:PORT_TIPS,
           inLinked:portLinked(m.id,'in'),
@@ -524,6 +536,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
   window.__ocCanvas={
     view:()=>view,
     ready:()=>!!data,
+    redraw:()=>drawCanvas(),
     ws:()=>data?.workspaceId||'',
     setAiRects(fn){canvasHooks.aiRects=fn;},
     aiChanged(){renderMini();canvasHooks.memberChanged();},
@@ -2432,6 +2445,102 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
   const nodeCache = new Map();
   // collab-style: 新出现的 AI 卡片 / 分组 / 网页预览、侧栏新行才播入场
   const enterCards = CV.makeEnter();
+  // 可视化产物画布层（独立于 #cv-items，避免快照刷新重建 iframe / 正在播放的音效）
+  let collabVisualMgr = null;
+  const ensureCollabVisualMgr = () => {
+    if (collabVisualMgr) return collabVisualMgr;
+    const UC = window.AllDeUnifiedCanvas;
+    const world = $('cv-world');
+    if (!UC?.createVisualCardsManager || !world) return null;
+    let layer = $('cv-visual-layer');
+    if (!layer) {
+      layer = el('div', 'tc-wlayer');
+      layer.id = 'cv-visual-layer';
+      world.append(layer);
+    }
+    collabVisualMgr = UC.createVisualCardsManager(layer, {
+      getHost: () => rxvHost,
+      getView: () => CV.view?.() || { x: 0, y: 0, k: 1 },
+      getConnectLayer: () => null
+    });
+    return collabVisualMgr;
+  };
+  let lastLiveMetaSig = '';
+  function syncCollabLiveAndVisuals() {
+    const UC = window.AllDeUnifiedCanvas;
+    const byKey = new Map();
+    const norm = s => String(s || '').trim().toLowerCase();
+    const ensureBucket = k => {
+      if (!byKey.has(k)) byKey.set(k, { text: '', active: false, error: false, artifacts: [], seenPaths: new Set() });
+      return byKey.get(k);
+    };
+    const aiNameOf = k => aiByKey(k)?.name || '';
+    for (const a of snap?.ais || []) {
+      const keys = [a.key, String(a.key || '').replace(/^member:/, ''), norm(a.name)].filter(Boolean);
+      const txt = a.activity || a.statusText || (a.status === 'working' ? '工作中…' : '');
+      for (const k of keys) {
+        const b = ensureBucket(k);
+        if (txt && !b.text) b.text = txt;
+        if (a.status === 'working') b.active = true;
+      }
+    }
+    const acts = [...(snap?.activity || [])].sort((a, b) => (b.at || 0) - (a.at || 0));
+    for (const ev of acts) {
+      const rawAi = String(ev.ai || '');
+      const keys = [rawAi, rawAi.replace(/^member:/, ''), norm(aiNameOf(rawAi))].filter(Boolean);
+      const label = ev.summary || ev.label || (ev.tool ? (TOOL_CN[ev.tool] || ev.tool) : '');
+      const paths = [];
+      if (ev.path) paths.push(ev.path);
+      if (Array.isArray(ev.paths)) paths.push(...ev.paths);
+      for (const k of keys) {
+        const b = ensureBucket(k);
+        if (label && !b.text) b.text = label;
+        if (ev.status === 'running' || ev.status === 'in_progress') b.active = true;
+        if (ev.status === 'error' || ev.status === 'failed') b.error = true;
+        if (UC?.detectVisualKind) {
+          for (const p of paths) {
+            if (!p || b.seenPaths.has(p) || !UC.detectVisualKind(p)) continue;
+            b.seenPaths.add(p);
+            b.artifacts.push({ path: p, updatedAt: ev.at || 0, title: String(p).replace(/\\/g, '/').split('/').pop() || p });
+          }
+        }
+      }
+    }
+    const visualItems = [];
+    const nodePosMap = {};
+    const seenVisual = new Set();
+    for (const [k, b] of byKey.entries()) {
+      if (!b.artifacts.length) continue;
+      const box = CV.memberBox?.(k);
+      if (!box) continue;
+      nodePosMap[k] = box;
+      for (const art of b.artifacts) {
+        const vkey = `${k}::${art.path}`;
+        if (seenVisual.has(vkey)) continue;
+        seenVisual.add(vkey);
+        visualItems.push({ key: vkey, nodeId: k, nodeName: aiNameOf('member:' + k) || k, path: art.path, title: art.title, updatedAt: art.updatedAt });
+      }
+    }
+    const mgr = ensureCollabVisualMgr();
+    if (mgr) mgr.sync(visualItems, nodePosMap);
+    const sig = JSON.stringify([...byKey.entries()].map(([k, b]) => [k, b.text, b.active ? 1 : 0, b.artifacts.length]));
+    window.__ocLiveMeta = {
+      sig,
+      get(memberId, name) {
+        return byKey.get(memberId) || byKey.get('member:' + memberId) || byKey.get(norm(name)) || null;
+      },
+      openVisual(memberId, name) {
+        const b = byKey.get(memberId) || byKey.get('member:' + memberId) || byKey.get(norm(name));
+        if (!b?.artifacts?.length) return;
+        mgr?.unhideNode?.(memberId);
+        UC?.openVisualModal?.({ ...b.artifacts[0], nodeName: name || memberId }, rxvHost);
+      }
+    };
+    if (sig !== lastLiveMetaSig) {
+      lastLiveMetaSig = sig;
+      CV.redraw?.();
+    }
+  }
   function renderCanvas() {
     if (!snap) return;
     const L = layout(); lastLayout = L;
@@ -2444,6 +2553,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     enterCards(want.map((w) => [w[0], nodeCache.get(w[0])]));
     while (items.children.length > i) items.lastElementChild.remove();
     renderLinks(L);
+    syncCollabLiveAndVisuals();
     CV.aiChanged();
   }
   function browserCard(b, old) {

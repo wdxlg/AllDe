@@ -2123,6 +2123,14 @@ export function createBlueprint({
     const liveTools = new Map();
     const roundFiles = new Map();
     let proposalCreatedInTurn = false;
+    const VISUAL_FILE_RE = /(?:^|[\s"'`([<：:=])((?:[a-zA-Z]:[\\/]|[\w.\-@/\\]+?[\\/])?[\w.\-@/\\]+?\.(?:html?|svg|png|jpe?g|gif|webp|bmp|ico|mp3|wav|ogg|m4a|flac|aac|opus|mp4|webm|mov|pdf))(?=$|[\s"'`),，。；;:）\]>])/gi;
+
+    const syncLiveFiles = () => {
+      if (!roundFiles.size) return;
+      const mergedFiles = new Map((n.files || []).map(f => [f.path, f]));
+      for (const [fp, entry] of roundFiles) mergedFiles.set(fp, entry);
+      n.files = [...mergedFiles.values()].slice(-48);
+    };
 
     const recordFile = (absOrRel, action = '更新', added, removed) => {
       if (typeof absOrRel !== 'string' || !absOrRel.trim()) return;
@@ -2130,7 +2138,78 @@ export function createBlueprint({
       const rel = path.relative(p.root, abs);
       if (!rel || rel === '..' || path.isAbsolute(rel) || rel.startsWith('..' + path.sep)) return;
       if (rel.startsWith('.blueprint' + path.sep) || rel.startsWith('.blueprint/')) return;
-      roundFiles.set(abs, { path: abs, relPath: rel.replace(/\\/g, '/'), action, added, removed });
+      roundFiles.set(abs, {
+        path: abs,
+        relPath: rel.replace(/\\/g, '/'),
+        action,
+        added,
+        removed,
+        updatedAt: Date.now()
+      });
+      syncLiveFiles();
+    };
+
+    const scanOutputVisualFiles = (rawText) => {
+      const s = String(rawText || '').replace(/\\\\/g, '\\');
+      if (!s || s.length > 60000) return;
+      VISUAL_FILE_RE.lastIndex = 0;
+      let m;
+      let hits = 0;
+      while ((m = VISUAL_FILE_RE.exec(s)) && hits < 12) {
+        const cand = m[1];
+        if (!cand || /^https?:\/\//i.test(cand)) continue;
+        try {
+          const abs = path.isAbsolute(cand) ? cand : path.resolve(p.root, cand);
+          const rel = path.relative(p.root, abs);
+          if (!rel || rel === '..' || path.isAbsolute(rel) || rel.startsWith('..' + path.sep)) continue;
+          if (rel.startsWith('.blueprint' + path.sep) || rel.startsWith('.blueprint/')) continue;
+          if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
+            if (!roundFiles.has(abs)) recordFile(abs, '产物');
+            hits++;
+          }
+        } catch {}
+      }
+    };
+
+    const shortBase = (fp) => {
+      const s = String(fp || '').replace(/\\/g, '/').replace(/\/+$/, '');
+      return s.slice(s.lastIndexOf('/') + 1) || s;
+    };
+
+    const describeToolActivity = (name, args) => {
+      const a = args && typeof args === 'object' ? args : {};
+      if (name === 'apply_patch' && typeof a.patch === 'string') {
+        const ts = patchTargets(a.patch);
+        if (ts.length) return `修改 ${shortBase(ts[0].path)}${ts.length > 1 ? ` 等${ts.length}个文件` : ''}`;
+        return '修改代码文件';
+      }
+      if (name === 'write_files' && Array.isArray(a.files) && a.files.length) {
+        const first = a.files[0]?.path || a.files[0];
+        return `写入 ${shortBase(first)}${a.files.length > 1 ? ` 等${a.files.length}个文件` : ''}`;
+      }
+      if (/^(write_file|create_file|edit_file|replace_file_content|multi_replace_file_content)$/i.test(name)) {
+        const fp = a.path || a.TargetFile || a.file_path || a.filePath;
+        return fp ? `写入 ${shortBase(fp)}` : '写入文件';
+      }
+      if (name === 'present_files' && Array.isArray(a.files) && a.files.length) {
+        const first = typeof a.files[0] === 'string' ? a.files[0] : a.files[0]?.path;
+        return `交付 ${shortBase(first)}`;
+      }
+      if (/^(run_command|execute_bash|run_in_terminal)$/i.test(name)) {
+        const cmd = text(String(a.command || a.cmd || ''), 42);
+        return cmd ? `运行 ${cmd}` : '运行命令';
+      }
+      if (/^(read_files|read_file|view_file)$/i.test(name)) {
+        const fp = Array.isArray(a.files) ? (a.files[0]?.path || a.files[0]) : (a.path || a.AbsolutePath || a.file_path);
+        return fp ? `查看 ${shortBase(fp)}` : '查看文件';
+      }
+      if (/^(search_files|codebase_search|find_files|grep_search)$/i.test(name)) {
+        const q = text(String(a.pattern || a.query || (Array.isArray(a.patterns) ? a.patterns[0] : '') || ''), 32);
+        return q ? `搜索 ${q}` : '检索代码';
+      }
+      if (name === PROPOSE_NODES_TOOL_NAME) return '规划蓝图节点分工';
+      if (name === PASS_NOTE_TOOL_NAME) return `向 ${a.to || '节点'} 递纸条`;
+      return `调用 ${name}`;
     };
 
     const resolvedPersonaId = collabMember?.personaId || p.personaId || '';
@@ -2168,6 +2247,11 @@ export function createBlueprint({
       }),
       onStreamText(accum) {
         n.stream = text(accum, 12000);
+        const hasRunningTool = [...liveTools.values()].some(t => t.running);
+        if (!hasRunningTool) {
+          const brief = extractSummaryText(accum, 44);
+          n.currentActivity = brief ? `生成中：${brief}` : '思考与生成中…';
+        }
         publish();
       },
       onTrace(item) {
@@ -2187,11 +2271,18 @@ export function createBlueprint({
           const args = d.arguments && typeof d.arguments === 'object' ? d.arguments : d.raw_input && typeof d.raw_input === 'object' ? d.raw_input : {};
           if (name === 'apply_patch' && typeof args.patch === 'string') {
             for (const target of patchTargets(args.patch)) recordFile(target.path, target.action || '修改');
+          } else if (name === 'write_files' && Array.isArray(args.files)) {
+            for (const f of args.files) recordFile(typeof f === 'string' ? f : f?.path, '写入');
+          } else if (/^(write_file|create_file|edit_file|replace_file_content|multi_replace_file_content)$/i.test(name)) {
+            const fp = args.path || args.TargetFile || args.file_path || args.filePath;
+            if (fp) recordFile(fp, name === 'create_file' ? '新增' : '写入');
           } else if (name === 'present_files' && Array.isArray(args.files)) {
             for (const f of args.files) recordFile(typeof f === 'string' ? f : f?.path, '交付');
           }
-          liveTools.set(id, { id, name, running: true, error: false, startedAt: Date.now() });
-          n.tools = [...liveTools.values()].slice(-24).map(({ name: nm, running, error, errorMessage, ms }) => ({ name: nm, running, error, ...(errorMessage ? { errorMessage } : {}), ms }));
+          const detail = describeToolActivity(name, args);
+          n.currentActivity = detail;
+          liveTools.set(id, { id, name, detail, running: true, error: false, startedAt: Date.now() });
+          n.tools = [...liveTools.values()].slice(-24).map(({ name: nm, detail: dt, running, error, errorMessage, ms }) => ({ name: nm, ...(dt ? { detail: dt } : {}), running, error, ...(errorMessage ? { errorMessage } : {}), ms }));
           publish();
           return;
         }
@@ -2209,7 +2300,10 @@ export function createBlueprint({
           } else if (d.name) {
             liveTools.set(id || randomUUID(), { id, name: text(d.name, 90), running: false, error: isErr, errorMessage: errMsg, ms });
           }
-          n.tools = [...liveTools.values()].slice(-24).map(({ name: nm, running, error, errorMessage, ms: durMs }) => ({ name: nm, running, error, ...(errorMessage ? { errorMessage } : {}), ms: durMs }));
+          if (!isErr) scanOutputVisualFiles(d.text || d.output || '');
+          const activeTool = [...liveTools.values()].reverse().find(t => t.running);
+          n.currentActivity = activeTool ? (activeTool.detail || `调用 ${activeTool.name}`) : (prev?.detail ? `刚完成：${prev.detail}` : '');
+          n.tools = [...liveTools.values()].slice(-24).map(({ name: nm, detail: dt, running, error, errorMessage, ms: durMs }) => ({ name: nm, ...(dt ? { detail: dt } : {}), running, error, ...(errorMessage ? { errorMessage } : {}), ms: durMs }));
           publish();
         }
       },
@@ -2234,13 +2328,10 @@ export function createBlueprint({
           else delete n.model;
         }
         for (const t of liveTools.values()) t.running = false;
-        n.tools = [...liveTools.values()].slice(-24).map(({ name: nm, running, error: errFlag, errorMessage, ms }) => ({ name: nm, running, error: errFlag, ...(errorMessage ? { errorMessage } : {}), ms }));
-
-        if (roundFiles.size) {
-          const mergedFiles = new Map((n.files || []).map(f => [f.path, f]));
-          for (const [fp, entry] of roundFiles) mergedFiles.set(fp, entry);
-          n.files = [...mergedFiles.values()].slice(-40);
-        }
+        n.tools = [...liveTools.values()].slice(-24).map(({ name: nm, detail: dt, running, error: errFlag, errorMessage, ms }) => ({ name: nm, ...(dt ? { detail: dt } : {}), running, error: errFlag, ...(errorMessage ? { errorMessage } : {}), ms }));
+        if (typeof answer === 'string' && answer) scanOutputVisualFiles(answer);
+        syncLiveFiles();
+        delete n.currentActivity;
 
         const cleanAnswer = text(answer, 12000);
         if (cleanAnswer) {

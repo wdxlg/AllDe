@@ -121,9 +121,15 @@ function makeHost(vs, type, resultType, prefix) {
 }
 function wrapHost(rich) {
   const cache = new Map();
+  const bustUrl = (r) => {
+    if (!r || !r.ok || !r.url || !r.mtime) return r;
+    const sep = r.url.includes('?') ? '&' : '?';
+    return { ...r, url: r.url + sep + 'v=' + encodeURIComponent(String(Math.floor(r.mtime))) };
+  };
   const host = {
     rich,
-    resolve: (path) => { const k = String(path || '').toLowerCase(); if (!cache.has(k)) { const p = rich('resolve', { path }).catch((e) => ({ ok: false, error: String(e.message || e) })); cache.set(k, p); p.then((r) => { if (!r || !r.ok) setTimeout(() => cache.delete(k), 4000); }); if (cache.size > 300) cache.delete(cache.keys().next().value); } return cache.get(k); },
+    resolve: (path, fresh) => { const k = String(path || '').toLowerCase(); if (fresh) cache.delete(k); if (!cache.has(k)) { const p = rich('resolve', { path }).then(bustUrl).catch((e) => ({ ok: false, error: String(e.message || e) })); cache.set(k, p); p.then((r) => { if (!r || !r.ok) setTimeout(() => cache.delete(k), 4000); }); if (cache.size > 300) cache.delete(cache.keys().next().value); } return cache.get(k); },
+    resolveFresh: (path) => host.resolve(path, true),
     read: (path, max) => rich('read', { path, max }),
     open: (path) => rich('open', { path }).catch(note),
     preview: (path, list) => rich('preview', { path, list }).catch(note),
@@ -273,12 +279,13 @@ function renderHtml(d, host, opts) {
     f.body.append(ifr, el('div', 'rx-muted small', '静态预览（脚本不运行）'));
   } else {
     // 本地 HTML：独立沙箱（可运行脚本、表单，不能访问本页），相对路径资源从文件所在目录加载
-    ifr.setAttribute('sandbox', 'allow-scripts allow-forms allow-modals allow-popups allow-pointer-lock allow-downloads');
+    ifr.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-pointer-lock allow-downloads');
+    ifr.setAttribute('allow', 'autoplay; fullscreen; clipboard-read; clipboard-write; encrypted-media');
     f.body.append(ifr);
     const tb = el('div', 'rx-tb');
-    tb.append(btn('刷新', 'refresh', () => { const s = ifr.src; ifr.src = 'about:blank'; setTimeout(() => { ifr.src = s; }, 30); }), btn('在内置浏览器中打开', 'browser', () => host.rich('browserFile', { path: d.path }).catch(note)));
+    tb.append(btn('刷新', 'refresh', () => { ifr.src = 'about:blank'; host.resolveFresh(d.path).then((r) => { if (r?.ok) ifr.src = r.url; }).catch(() => {}); }), btn('在内置浏览器中打开', 'browser', () => host.rich('browserFile', { path: d.path }).catch(note)));
     f.body.append(tb);
-    srcFor(d, host).then((r) => { ifr.src = r.url; }).catch((e) => missing(f, e, opts));
+    (opts.fresh ? host.resolveFresh(d.path) : srcFor(d, host)).then((r) => { if (r?.ok || r?.url) ifr.src = r.url; else throw new Error((r && r.error) || '文件不存在'); }).catch((e) => missing(f, e, opts));
   }
   return f.box;
 }

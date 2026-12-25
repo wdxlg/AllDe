@@ -1629,16 +1629,300 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   color: var(--uc-muted);
 }
 
-:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-desc {
+/* ===== 节点实时工作态条（显示当前正在干什么 + 可视化产物徽章） ===== */
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-live-bg {
+  fill: color-mix(in srgb, var(--uc-fg) 4.5%, transparent);
+  stroke: color-mix(in srgb, var(--uc-fg) 8%, transparent);
+  stroke-width: 1;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-live.is-running .tc-node-live-bg {
+  fill: color-mix(in srgb, var(--uc-accent, #4f8cff) 10%, transparent);
+  stroke: color-mix(in srgb, var(--uc-accent, #4f8cff) 28%, transparent);
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-live-dot {
   fill: var(--uc-muted);
-  font-size: 11.5px;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-live.is-running .tc-node-live-dot {
+  fill: var(--uc-accent, #4f8cff);
+  animation: tc-live-pulse 1.2s ease-in-out infinite;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-live.is-done .tc-node-live-dot {
+  fill: var(--uc-ok, #4cbb5e);
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-live.is-error .tc-node-live-dot {
+  fill: var(--uc-err, #e0607e);
+}
+@keyframes tc-live-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-live-text {
+  fill: var(--uc-muted);
+  font-size: 10.5px;
   pointer-events: none;
   user-select: none;
 }
-:is(html body.tc-body #page-canvas, #bp-canvas) .cv-zoombar.is-lite > .cv-findwrap,
-:is(html body.tc-body #page-canvas, #bp-canvas) .cv-zoombar.is-lite > .cv-findwrap + .cv-sep,
-:is(html body.tc-body #page-canvas, #bp-canvas) .cv-zoombar.is-lite button[data-tb="focus"] {
-  display: none;
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-live.is-running .tc-node-live-text {
+  fill: var(--uc-fg);
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-vizpill {
+  cursor: pointer;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-vizpill rect {
+  fill: color-mix(in srgb, var(--uc-accent, #4f8cff) 16%, transparent);
+  stroke: color-mix(in srgb, var(--uc-accent, #4f8cff) 42%, transparent);
+  stroke-width: 1;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-vizpill:hover rect {
+  fill: color-mix(in srgb, var(--uc-accent, #4f8cff) 28%, transparent);
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-vizpill text {
+  fill: var(--uc-fg);
+  font-size: 9.5px;
+  font-weight: 600;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* ===== 画布可视化产物卡片（HTML 游戏 / 音效音频 / 图片 / 视频 / 文档） ===== */
+.vc-card {
+  position: absolute;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  background: var(--vscode-editorWidget-background, var(--uc-card, #1e1e1e));
+  border: 1px solid color-mix(in srgb, var(--uc-accent, #4f8cff) 34%, var(--uc-line, #444));
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  overflow: hidden;
+  color: var(--uc-fg, #ddd);
+  font-family: var(--vscode-font-family, system-ui, sans-serif);
+}
+.vc-card:hover {
+  border-color: var(--uc-accent, #4f8cff);
+}
+.vc-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  background: color-mix(in srgb, var(--uc-fg) 4%, transparent);
+  border-bottom: 1px solid var(--uc-line-subtle, rgba(128, 128, 128, 0.16));
+  cursor: grab;
+  user-select: none;
+  min-height: 28px;
+}
+.vc-head:active { cursor: grabbing; }
+.vc-kind {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--uc-accent, #4f8cff) 18%, transparent);
+  color: var(--uc-fg);
+  flex: none;
+}
+.vc-kind.is-audio { background: color-mix(in srgb, #22b8a6 22%, transparent); }
+.vc-kind.is-image { background: color-mix(in srgb, #9b7bf2 22%, transparent); }
+.vc-kind.is-video { background: color-mix(in srgb, #e07a3c 22%, transparent); }
+.vc-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vc-owner {
+  font-size: 10px;
+  color: var(--uc-muted);
+  max-width: 84px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: none;
+}
+.vc-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+.vc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--uc-muted);
+  cursor: pointer;
+  font-size: 12px;
+  padding: 0;
+}
+.vc-btn:hover {
+  background: color-mix(in srgb, var(--uc-fg) 10%, transparent);
+  color: var(--uc-fg);
+}
+.vc-body {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  background: var(--vscode-editor-background, #141414);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.vc-body iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+  background: #0d0f14;
+}
+.vc-body img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  cursor: zoom-in;
+}
+.vc-body video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  background: #000;
+}
+.vc-body.is-audio {
+  padding: 10px 12px;
+  flex-direction: column;
+  gap: 6px;
+  align-items: stretch;
+}
+.vc-body.is-audio audio {
+  width: 100%;
+  height: 36px;
+}
+.vc-empty {
+  padding: 12px;
+  font-size: 11.5px;
+  color: var(--uc-muted);
+  text-align: center;
+}
+.vc-resize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 14px;
+  height: 14px;
+  cursor: nwse-resize;
+  background: linear-gradient(135deg, transparent 50%, color-mix(in srgb, var(--uc-fg) 28%, transparent) 50%);
+  opacity: 0.6;
+}
+.vc-resize:hover { opacity: 1; }
+
+/* ===== 节点详情面板「可视化」工作台 ===== */
+.vc-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px 16px;
+}
+.vc-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.vc-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--uc-line, #444);
+  background: color-mix(in srgb, var(--uc-fg) 4%, transparent);
+  color: var(--uc-fg);
+  font-size: 11.5px;
+  cursor: pointer;
+  max-width: 100%;
+}
+.vc-tab.is-active {
+  border-color: var(--uc-accent, #4f8cff);
+  background: color-mix(in srgb, var(--uc-accent, #4f8cff) 16%, transparent);
+  font-weight: 600;
+}
+.vc-tab-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 180px;
+}
+.vc-stage-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.vc-stage-box .rx-html {
+  min-height: 380px;
+}
+
+/* ===== 大屏展开浮层（在画布上放大玩游戏 / 听音效 / 看图） ===== */
+.vc-modal {
+  position: fixed;
+  inset: 28px;
+  z-index: 2500;
+  display: flex;
+  flex-direction: column;
+  background: var(--vscode-editor-background, #181818);
+  border: 1px solid var(--uc-line, #444);
+  border-radius: 12px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+}
+.vc-modal-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--uc-line, #333);
+  background: var(--vscode-editorWidget-background, #202020);
+}
+.vc-modal-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vc-modal-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+}
+.vc-modal-body .rx {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.vc-modal-body .rx-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.vc-modal-body .rx-html {
+  flex: 1;
+  height: 100% !important;
+  min-height: 460px;
 }
 
 /* ===== allde-canvas-drag-perf-20261221 ===== */

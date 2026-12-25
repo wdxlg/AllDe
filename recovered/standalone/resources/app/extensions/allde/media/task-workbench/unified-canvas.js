@@ -3,8 +3,7 @@
 
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const NODE_W = 224;
-  const NODE_H = 90;
-  const COMPACT_NODE_H = 62;
+  const NODE_H = 116;
   const TITLE_H = 30;
   const NODE_R = 4;
   const SLOT1 = 47;
@@ -224,8 +223,7 @@
       avatarUrl = '',
       x = 0,
       y = 0,
-      height = spec?.compact ? COMPACT_NODE_H : NODE_H,
-      compact = false,
+      height = NODE_H,
       collapsed = false,
       selected = false,
       linking = false,
@@ -248,6 +246,7 @@
       showMore = true,
       moreTip = '成员设置（启用、模型配置、子代理、人设、提示词、只读）',
       onOpenMore = null,
+      liveActivity = null,
       ports = null,
       outPorts = null,
       portRows = null,
@@ -256,7 +255,6 @@
 
     const cls = [
       'tc-node',
-      compact && 'compact',
       linking && 'linking',
       selected && 'selected',
       pending && 'pending',
@@ -306,7 +304,7 @@
       g.append(ic, it);
     }
 
-    const hasMoreBtn = !compact && showMore && typeof onOpenMore === 'function';
+    const hasMoreBtn = showMore && typeof onOpenMore === 'function';
     let rightCursor = NODE_W - 8;
     if (hasMoreBtn) rightCursor -= 24;
     const rightReserve = NODE_W - rightCursor + (allowSubagents ? 16 : 4);
@@ -372,13 +370,7 @@
     setSvgTip(titleHit, '双击改名 · 拖动移动');
     g.append(titleHit);
 
-    if (compact) {
-      if (!collapsed) {
-        const desc = svg('text', { x: 14, y: TITLE_H + 21, class: 'tc-node-desc' });
-        desc.textContent = fitText(primaryWidget?.value || '', NODE_W - 28, 11.5);
-        g.append(desc);
-      }
-    } else {
+    if (!collapsed) {
       const addWidget = (wy, wSpec, wKind) => {
         if (!wSpec) return;
         const editable = !!wSpec.editable && typeof wSpec.onClick === 'function';
@@ -415,17 +407,57 @@
 
       addWidget(WID1, primaryWidget, 'role');
       addWidget(WID2, modelWidget, 'model');
+
+      // 实时工作态底栏（显示当前正在做什么 + 可视化产物快速入口）
+      const liveW = NODE_W - 20;
+      const liveText = String(liveActivity?.text || statusText || '待命中').trim();
+      const liveActive = Boolean(liveActivity?.active ?? (tone === 'running' || working));
+      const liveErr = Boolean(liveActivity?.error ?? (tone === 'error'));
+      const vizCount = Number(liveActivity?.artifactCount) || 0;
+      const liveG = svg('g', {
+        class: 'tc-node-live' + (liveActive ? ' is-active' : '') + (liveErr ? ' is-error' : ''),
+        transform: 'translate(10,88)'
+      });
+      liveG.append(
+        svg('rect', { width: liveW, height: 22, rx: 4, class: 'tc-node-live-box' }),
+        svg('circle', { cx: 9, cy: 11, r: 3, class: 'tc-node-live-dot' })
+      );
+      let pillW = 0;
+      if (vizCount > 0) {
+        const pillLabel = `可视化 ${vizCount}`;
+        pillW = Math.min(72, Math.max(48, Math.round(pillLabel.length * 8.2 + 12)));
+        const pillG = svg('g', {
+          class: 'tc-node-vizpill',
+          transform: `translate(${liveW - pillW - 3},3)`,
+          role: 'button',
+          'aria-label': pillLabel
+        });
+        pillG.append(svg('rect', { width: pillW, height: 16, rx: 8, class: 'tc-node-vizpill-box' }));
+        const pt = svg('text', { x: pillW / 2, y: 11.4, 'text-anchor': 'middle', class: 'tc-node-vizpill-text' });
+        pt.textContent = pillLabel;
+        pillG.append(pt);
+        setSvgTip(pillG, `查看本节点的 ${vizCount} 个可视化产物（网页/游戏/音效/图片）`);
+        pillG.addEventListener('pointerdown', ev => { if (ev.button === 0 && !spaceDown()) ev.stopPropagation(); });
+        pillG.addEventListener('click', ev => { ev.stopPropagation(); liveActivity?.onOpenVisual?.(ev); });
+        pillG.addEventListener('dblclick', ev => ev.stopPropagation());
+        liveG.append(pillG);
+      }
+      const lt = svg('text', { x: 17, y: 14.5, class: 'tc-node-live-text' });
+      lt.textContent = fitText(liveText, Math.max(48, liveW - 22 - (pillW ? pillW + 6 : 0)), 10.5);
+      liveG.append(lt);
+      setSvgTip(liveG, liveActivity?.tip || liveText);
+      g.append(liveG);
     }
 
-    // 主关系端口（紧凑模式下仅保留左入 / 右出依赖口，去掉冗余协作口与菱形口）
+    // 主关系端口（上/下依赖 + 左/右协作）
     if (ports) {
       const tips = ports.tips || {
         in: '前置依赖：拖到上游节点建立依赖；已有连线时拖起可改接或拖到空白断开',
-        out: compact ? '后续节点：点击直接添加下游节点，或拖到目标节点连线' : '下级：拖到下游节点建立依赖/管理连线；拖到空白处可搜索或新建节点',
+        out: '下级：拖到下游节点建立依赖/管理连线；拖到空白处可搜索或新建节点',
         left: '协作：拖到另一节点建立双向协作连线',
         right: '协作：拖到另一节点建立双向协作连线'
       };
-      const sides = compact && !ports.showPeers ? ['in', 'out'] : ['in', 'out', 'left', 'right'];
+      const sides = ['in', 'out', 'left', 'right'];
       for (const side of sides) {
         const at = portXY({ x: 0, y: 0, h: height, c: collapsed }, side);
         const isDisabled = Boolean(ports[side + 'Disabled']);
@@ -493,7 +525,7 @@
     }
 
     // 右侧两个绿色菱形输出口（产物 / 结论）
-    if (!compact && outPorts && outPorts.show !== false) {
+    if (outPorts && outPorts.show !== false) {
       for (const o of OUT_PORTS) {
         const linked = o.out === 'artifact' ? !!outPorts.artifactLinked : !!outPorts.conclusionLinked;
         const active = outPorts.activeOut === o.out;
@@ -521,8 +553,8 @@
 
     // 子代理胶囊
     if (Array.isArray(subagents) && subagents.length) {
-      const baseH = compact ? COMPACT_NODE_H : NODE_H;
-      const pRowsLen = compact ? 0 : (portRows?.rows?.length || 0);
+      const baseH = NODE_H;
+      const pRowsLen = portRows?.rows?.length || 0;
       const pRowsH = pRowsLen ? pRowsLen * PROW + 6 : 0;
       subagents.forEach((s, i) => {
         const pw = (NODE_W - 24 - PILL_GAP) / 2;
@@ -797,7 +829,8 @@
     const feedsG = svg('g', { class: 'tc-feeds' });
     const nodesG = svg('g', { class: 'tc-nodes' });
     const pnodesG = svg('g', { class: 'tc-pnodes' });
-    worldG.append(groupsG, edgesG, flowsG, feedsG, nodesG, pnodesG);
+    const vlinksG = svg('g', { class: 'tc-vlinks' });
+    worldG.append(groupsG, edgesG, flowsG, feedsG, vlinksG, nodesG, pnodesG);
     svgEl.append(defs, bgRect, worldG);
 
     const wLayer = el('div', null, 'tc-wlayer');
@@ -812,7 +845,7 @@
     miniSvg.append(miniNodesG, miniViewRect);
     minimapEl.append(miniSvg);
 
-    const toolbarEl = el('div', null, 'cv-zoombar' + (adapter.liteStage ? ' is-lite' : ''));
+    const toolbarEl = el('div', null, 'cv-zoombar');
     const tb = buildToolbarDom(toolbarEl, {
       searchPlaceholder: adapter.searchPlaceholder || '找节点或任务  /',
       primaryButton: adapter.primaryToolbarButton || null
@@ -863,6 +896,12 @@
     let deferredDraw = false;
     const hist = { undo: [], redo: [] };
     let replaying = false;
+
+    const visualMgr = createVisualCardsManager(wLayer, {
+      getHost: () => adapter.getRichHost?.() || null,
+      getView: () => view,
+      getConnectLayer: () => vlinksG
+    });
 
     const motionOK = () => !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
 
@@ -933,9 +972,8 @@
     };
     function nodeHeight(id) {
       if (isCollapsed(id)) return TITLE_H;
-      const baseH = adapter.compactNode ? COMPACT_NODE_H : NODE_H;
       const subs = adapter.getNodeSubagents?.(id) || [];
-      return (subs.length ? baseH + 10 + Math.ceil(subs.length / 2) * (PILL_H + PILL_GAP) : baseH) + (adapter.compactNode ? 0 : portRowsH(id));
+      return (subs.length ? NODE_H + 10 + Math.ceil(subs.length / 2) * (PILL_H + PILL_GAP) : NODE_H) + portRowsH(id);
     }
     const rowY = (id, port) => {
       const i = portRowsFor(id).indexOf(port);
@@ -1246,8 +1284,7 @@
       const ppos = providerPosOf();
       const items = Object.entries(pos);
       const provs = Object.entries(ppos);
-      const minForMini = adapter.liteStage ? 6 : 1;
-      minimapEl.hidden = (items.length + provs.length) < minForMini;
+      minimapEl.hidden = (items.length + provs.length) < 1;
       if (minimapEl.hidden) return;
       const r = getSvgRect();
       const vw = {
@@ -3154,12 +3191,6 @@
     }
 
     function renderChipsBar(nodes) {
-      if (adapter.liteStage && nodes.length < 6) {
-        if (statusFilter !== 'all') statusFilter = 'all';
-        chipsEl.hidden = true;
-        chipsEl.replaceChildren();
-        return;
-      }
       const counts = {
         all: nodes.length,
         running: nodes.filter(n => n.tone === 'running').length,
@@ -3267,7 +3298,6 @@
           x: p.x,
           y: p.y,
           height: p.h,
-          compact: Boolean(adapter.compactNode),
           collapsed: p.c,
           selected: selection.has(n.id),
           pending: Boolean(n.pending),
@@ -3305,12 +3335,12 @@
           moreOpen: morePanel?.id === n.id,
           showMore: Boolean(adapter.onSaveNodeCustom),
           onOpenMore: () => openNodeMorePanel(n.id),
+          liveActivity: n.liveActivity || null,
           ports: {
             inLinked: edges.some(e => e.type === 'manage' && e.to === n.id),
             outLinked: edges.some(e => e.type === 'manage' && e.from === n.id),
             leftLinked: edges.some(e => e.type === 'peer' && (e.from === n.id || e.to === n.id)),
             rightLinked: edges.some(e => e.type === 'peer' && (e.from === n.id || e.to === n.id)),
-            showPeers: !adapter.compactNode || edges.some(e => e.type === 'peer' && (e.from === n.id || e.to === n.id)),
             activeSide: wire && wire.id === n.id ? wire.side : null,
             inDisabled: Boolean(n.inDisabled),
             outDisabled: Boolean(n.outDisabled),
@@ -3378,6 +3408,7 @@
             elNode?.setAttribute('transform', `translate(${localPos[id].x},${localPos[id].y})`);
           }
           redrawEdgesOnly(drag.movedSet);
+          visualMgr.updateConnectors(positionsOf());
           scheduleMinimap();
         };
         g.addEventListener('pointermove', ev => {
@@ -3439,7 +3470,7 @@
           draw();
         });
         g.addEventListener('dblclick', ev => {
-          if (ev.target.closest?.('.tc-widget.editable,.tc-wtoggle,.tc-wmore,.tc-node-act,.tc-node-fold,.tc-node-titlehit,.tc-node-name,.tc-port,.tc-prow')) return;
+          if (ev.target.closest?.('.tc-widget.editable,.tc-wtoggle,.tc-wmore,.tc-node-act,.tc-node-fold,.tc-node-titlehit,.tc-node-name,.tc-port,.tc-prow,.tc-node-vizpill')) return;
           if (inlineEdit) return;
           adapter.onNodeDoubleClick?.(n.id, ev);
         });
@@ -3460,6 +3491,7 @@
       drawGroups();
       drawProviders();
       drawFeeds();
+      visualMgr.sync(adapter.getVisualArtifacts?.() || [], pos);
       applyView();
     }
 
@@ -3670,10 +3702,6 @@
     svgEl.addEventListener('dblclick', ev => {
       if (ev.target.closest?.('.tc-node,.tc-pnode,.tc-edge-hit,.tc-edge-dot,.tc-reroute,.tc-wedit,.tc-group-head')) return;
       ev.preventDefault();
-      if (adapter.liteStage && adapter.canAddNode?.() && adapter.onAddNode) {
-        adapter.onAddNode(null, toWorld(ev.clientX, ev.clientY));
-        return;
-      }
       openAddPop(ev.clientX, ev.clientY);
     });
 
@@ -3683,7 +3711,7 @@
       const at = toWorld(ev.clientX, ev.clientY);
       const cx = ev.clientX;
       const cy = ev.clientY;
-      const provItems = adapter.liteStage ? [] : Object.entries(pcat().providers || {}).map(([type, p]) => {
+      const provItems = Object.entries(pcat().providers || {}).map(([type, p]) => {
         const isStandalone = !p.port || p.standalone;
         const dw = type === 'note' ? NOTE_DEFAULT_W : PW;
         const dh = type === 'note' ? NOTE_DEFAULT_H : PH;
@@ -3697,16 +3725,14 @@
       showMenu(cx, cy, [
         ...(adapter.onAddNode ? [{ label: adapter.addNodeMenuLabel || '添加节点…', disabled: !adapter.canAddNode?.(), run: () => adapter.onAddNode(null, at, null) }] : []),
         ...(provItems.length ? [{ label: '添加接口节点', sub: () => provItems }] : []),
-        ...(!adapter.liteStage ? [
-          { label: '搜索或添加节点…', key: '双击', run: () => openAddPop(cx, cy, at) },
-          { label: selection.size ? `为选中的 ${selection.size} 个节点建分组` : '新建分组', key: 'Ctrl+G', run: () => createGroup(at) },
-          { label: '新建便签', run: () => void addProvider('note', { x: Math.round(at.x - NOTE_DEFAULT_W / 2), y: Math.round(at.y - NOTE_DEFAULT_H / 2) }) }
-        ] : []),
+        { label: '搜索或添加节点…', key: '双击', run: () => openAddPop(cx, cy, at) },
+        { label: selection.size ? `为选中的 ${selection.size} 个节点建分组` : '新建分组', key: 'Ctrl+G', run: () => createGroup(at) },
+        { label: '新建便签', run: () => void addProvider('note', { x: Math.round(at.x - NOTE_DEFAULT_W / 2), y: Math.round(at.y - NOTE_DEFAULT_H / 2) }) },
         ...(adapter.getExtraCanvasMenuItems ? adapter.getExtraCanvasMenuItems(at) : []),
         '-',
         { label: '自动排列', run: () => tb.autoBtn.click(), disabled: !(adapter.getNodes()?.length) },
         { label: '适应画布', key: '.', run: () => animView(fitView) },
-        ...(!adapter.liteStage ? [{ label: '全选', key: 'Ctrl+A', run: () => { selection = new Set([...(adapter.getNodes() || []).map(n => n.id), ...Object.keys(providersOf())]); adapter.onSelectionChange?.([...selection].filter(id => !providersOf()[id])); draw(); } }] : []),
+        { label: '全选', key: 'Ctrl+A', run: () => { selection = new Set([...(adapter.getNodes() || []).map(n => n.id), ...Object.keys(providersOf())]); adapter.onSelectionChange?.([...selection].filter(id => !providersOf()[id])); draw(); } },
         '-',
         { label: '撤销' + (hist.undo.length ? '：' + hist.undo[hist.undo.length - 1].label : ''), key: 'Ctrl+Z', disabled: !hist.undo.length, run: () => void undoStep(true) },
         { label: '重做' + (hist.redo.length ? '：' + hist.redo[hist.redo.length - 1].label : ''), key: 'Ctrl+Y', disabled: !hist.redo.length, run: () => void undoStep(false) }
@@ -3977,6 +4003,18 @@
       toggleBypass,
       createGroup,
       showMenu,
+      focusVisualArtifact(key) {
+        const rect = visualMgr.focus(key);
+        if (!rect) return false;
+        const cx = rect.x + rect.w / 2;
+        const cy = rect.y + rect.h / 2;
+        animView(() => {
+          view = { ...view, x: (stageEl.clientWidth || 800) / 2 - cx * view.k, y: (stageEl.clientHeight || 500) / 2 - cy * view.k };
+          applyView();
+          adapter.onViewChange?.({ ...view });
+        });
+        return true;
+      },
       closeOverlays() {
         wireCancel();
         fwireCancel();
@@ -4004,10 +4042,356 @@
     };
   }
 
+  // ---------------- Canvas Visual Artifacts Engine ----------------
+  const VISUAL_EXT_MAP = {
+    html: { kind: 'html', badge: 'HTML', label: '交互网页 / 游戏', w: 420, h: 320 },
+    htm: { kind: 'html', badge: 'HTML', label: '交互网页 / 游戏', w: 420, h: 320 },
+    mp3: { kind: 'audio', badge: 'AUDIO', label: '音频 / 音效', w: 300, h: 112 },
+    wav: { kind: 'audio', badge: 'AUDIO', label: '音频 / 音效', w: 300, h: 112 },
+    ogg: { kind: 'audio', badge: 'AUDIO', label: '音频 / 音效', w: 300, h: 112 },
+    m4a: { kind: 'audio', badge: 'AUDIO', label: '音频 / 音效', w: 300, h: 112 },
+    flac: { kind: 'audio', badge: 'AUDIO', label: '音频 / 音效', w: 300, h: 112 },
+    aac: { kind: 'audio', badge: 'AUDIO', label: '音频 / 音效', w: 300, h: 112 },
+    opus: { kind: 'audio', badge: 'AUDIO', label: '音频 / 音效', w: 300, h: 112 },
+    png: { kind: 'image', badge: 'IMG', label: '图片预览', w: 320, h: 240 },
+    jpg: { kind: 'image', badge: 'IMG', label: '图片预览', w: 320, h: 240 },
+    jpeg: { kind: 'image', badge: 'IMG', label: '图片预览', w: 320, h: 240 },
+    gif: { kind: 'image', badge: 'GIF', label: '动图预览', w: 320, h: 240 },
+    webp: { kind: 'image', badge: 'IMG', label: '图片预览', w: 320, h: 240 },
+    bmp: { kind: 'image', badge: 'IMG', label: '图片预览', w: 320, h: 240 },
+    ico: { kind: 'image', badge: 'IMG', label: '图标预览', w: 260, h: 180 },
+    svg: { kind: 'image', badge: 'SVG', label: '矢量图', w: 320, h: 240 },
+    mp4: { kind: 'video', badge: 'VIDEO', label: '视频预览', w: 360, h: 240 },
+    webm: { kind: 'video', badge: 'VIDEO', label: '视频预览', w: 360, h: 240 },
+    mov: { kind: 'video', badge: 'VIDEO', label: '视频预览', w: 360, h: 240 },
+    pdf: { kind: 'pdf', badge: 'PDF', label: 'PDF 预览', w: 380, h: 300 }
+  };
+
+  function detectVisualKind(filePath) {
+    const s = String(filePath || '').trim().split(/[?#]/)[0];
+    const m = /\.([a-z0-9]{1,8})$/i.exec(s);
+    if (!m) return null;
+    return VISUAL_EXT_MAP[m[1].toLowerCase()] || null;
+  }
+
+  function basenameOf(p) {
+    const s = String(p || '').replace(/\\/g, '/');
+    const i = s.lastIndexOf('/');
+    return i >= 0 ? s.slice(i + 1) : s;
+  }
+
+  let activeVisualModal = null;
+  function openVisualModal(item, host) {
+    if (!item || !item.path) return;
+    if (activeVisualModal) {
+      activeVisualModal.remove();
+      activeVisualModal = null;
+    }
+    const meta = detectVisualKind(item.path) || { kind: 'file', badge: 'FILE', label: '预览' };
+    const modal = el('div', null, 'vc-modal');
+    const box = el('div', null, 'vc-modal-box');
+    const head = el('div', null, 'vc-modal-head');
+    const badge = el('span', meta.badge, 'vc-card-badge is-' + meta.kind);
+    const title = el('span', item.title || basenameOf(item.path), 'vc-modal-title');
+    title.title = item.path;
+    const sub = el('span', item.nodeName ? `来自节点：${item.nodeName}` : item.path, 'vc-modal-sub');
+    const acts = el('div', null, 'vc-card-acts');
+    const refreshBtn = el('button', '刷新', 'vc-card-btn');
+    refreshBtn.type = 'button';
+    const openBtn = el('button', '打开源文件', 'vc-card-btn');
+    openBtn.type = 'button';
+    const closeBtn = el('button', '关闭 ✕', 'vc-card-btn');
+    closeBtn.type = 'button';
+    acts.append(refreshBtn, openBtn, closeBtn);
+    head.append(badge, title, sub, acts);
+
+    const body = el('div', null, 'vc-modal-body');
+    box.append(head, body);
+    modal.append(box);
+
+    const renderBody = (bust) => {
+      body.replaceChildren();
+      const R = window.AllDeRich;
+      if (!R || !host) {
+        body.append(el('div', '当前窗口未连接预览通道', 'vc-empty'));
+        return;
+      }
+      const ref = { path: item.path, updatedAt: bust || item.updatedAt || Date.now() };
+      const node = R.render(ref, host, { height: '100%' });
+      body.append(node);
+    };
+    renderBody(item.updatedAt);
+
+    const close = () => {
+      document.removeEventListener('keydown', onEsc, true);
+      modal.remove();
+      if (activeVisualModal === modal) activeVisualModal = null;
+    };
+    const onEsc = ev => {
+      if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); close(); }
+    };
+    refreshBtn.addEventListener('click', () => renderBody(Date.now()));
+    openBtn.addEventListener('click', () => host?.open?.(item.path));
+    closeBtn.addEventListener('click', close);
+    modal.addEventListener('click', ev => { if (ev.target === modal) close(); });
+    document.addEventListener('keydown', onEsc, true);
+    document.body.append(modal);
+    activeVisualModal = modal;
+  }
+
+  function createVisualCardsManager(layerEl, opts = {}) {
+    const entries = new Map();
+    const layout = new Map();
+    const hiddenKeys = new Set();
+    let lastNodePos = {};
+    let dragState = null;
+
+    const getHost = () => opts.getHost?.() || null;
+    const getView = () => opts.getView?.() || { x: 0, y: 0, k: 1 };
+
+    function renderCardBody(entry, bust) {
+      entry.body.replaceChildren();
+      const host = getHost();
+      const R = window.AllDeRich;
+      if (!R || !host) {
+        entry.body.append(el('div', '等待连接预览通道…', 'vc-empty'));
+        return;
+      }
+      const kind = entry.meta.kind;
+      const ref = { path: entry.item.path, updatedAt: bust || entry.item.updatedAt || Date.now() };
+      if (kind === 'html' || kind === 'pdf') {
+        const node = R.render(ref, host, { height: '100%' });
+        entry.body.append(node);
+      } else {
+        const node = R.render(ref, host);
+        entry.body.append(node);
+      }
+    }
+
+    function applyCardGeom(entry) {
+      const g = layout.get(entry.key);
+      if (!g) return;
+      entry.el.style.left = Math.round(g.x) + 'px';
+      entry.el.style.top = Math.round(g.y) + 'px';
+      entry.el.style.width = Math.round(g.w) + 'px';
+      entry.el.style.height = Math.round(g.h) + 'px';
+    }
+
+    function updateConnectors(nodePositions) {
+      if (nodePositions) lastNodePos = nodePositions;
+      const connLayer = opts.getConnectLayer?.();
+      if (!connLayer) return;
+      connLayer.replaceChildren();
+      for (const entry of entries.values()) {
+        if (entry.el.hidden) continue;
+        const np = lastNodePos[entry.item.nodeId];
+        const g = layout.get(entry.key);
+        if (!np || !g) continue;
+        const x1 = np.x + NODE_W;
+        const y1 = np.y + Math.min(np.h || NODE_H, NODE_H) * 0.78;
+        const x2 = g.x;
+        const y2 = g.y + 18;
+        const dx = Math.max(36, Math.abs(x2 - x1) * 0.45);
+        const d = `M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}`;
+        const p = svg('path', { d, class: 'vc-connector' });
+        connLayer.append(p);
+      }
+    }
+
+    function createEntry(item, meta) {
+      const key = item.key;
+      const card = el('div', null, 'vc-card is-' + meta.kind);
+      card.dataset.vkey = key;
+      card.addEventListener('pointerdown', ev => ev.stopPropagation());
+      card.addEventListener('wheel', ev => {
+        if (!ev.ctrlKey) ev.stopPropagation();
+      }, { passive: true });
+
+      const head = el('div', null, 'vc-card-head');
+      const badge = el('span', meta.badge, 'vc-card-badge is-' + meta.kind);
+      const title = el('span', item.title || basenameOf(item.path), 'vc-card-title');
+      title.title = item.path;
+      const acts = el('div', null, 'vc-card-acts');
+      const btnRefresh = el('button', '↻', 'vc-card-btn');
+      btnRefresh.type = 'button';
+      btnRefresh.title = '刷新预览';
+      const btnExpand = el('button', '⛶', 'vc-card-btn');
+      btnExpand.type = 'button';
+      btnExpand.title = '大屏交互预览';
+      const btnOpen = el('button', '↗', 'vc-card-btn');
+      btnOpen.type = 'button';
+      btnOpen.title = '打开源文件';
+      const btnHide = el('button', '✕', 'vc-card-btn');
+      btnHide.type = 'button';
+      btnHide.title = '暂时收起画布卡片（点节点上的「可视化」可重新展开）';
+      acts.append(btnRefresh, btnExpand, btnOpen, btnHide);
+      head.append(badge, title, acts);
+
+      const body = el('div', null, 'vc-card-body');
+      const resize = el('div', null, 'vc-card-resize');
+      resize.title = '拖动缩放预览卡片';
+      card.append(head, body, resize);
+
+      const entry = { key, item, meta, el: card, title, body, rev: item.updatedAt || 0 };
+
+      btnRefresh.addEventListener('click', ev => { ev.stopPropagation(); renderCardBody(entry, Date.now()); });
+      btnExpand.addEventListener('click', ev => { ev.stopPropagation(); openVisualModal(entry.item, getHost()); });
+      btnOpen.addEventListener('click', ev => { ev.stopPropagation(); getHost()?.open?.(entry.item.path); });
+      btnHide.addEventListener('click', ev => {
+        ev.stopPropagation();
+        hiddenKeys.add(key);
+        card.hidden = true;
+        updateConnectors();
+      });
+
+      head.addEventListener('pointerdown', ev => {
+        if (ev.button !== 0 || ev.target.closest('button')) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        const g = layout.get(key);
+        if (!g) return;
+        dragState = { mode: 'move', key, sx: ev.clientX, sy: ev.clientY, orig: { ...g } };
+        card.classList.add('is-dragging');
+        try { head.setPointerCapture(ev.pointerId); } catch {}
+      });
+      head.addEventListener('pointermove', ev => {
+        if (!dragState || dragState.mode !== 'move' || dragState.key !== key) return;
+        const k = getView().k || 1;
+        const g = layout.get(key);
+        g.x = Math.round(dragState.orig.x + (ev.clientX - dragState.sx) / k);
+        g.y = Math.round(dragState.orig.y + (ev.clientY - dragState.sy) / k);
+        applyCardGeom(entry);
+        updateConnectors();
+      });
+      const endDrag = () => {
+        if (!dragState || dragState.key !== key) return;
+        dragState = null;
+        card.classList.remove('is-dragging');
+      };
+      head.addEventListener('pointerup', endDrag);
+      head.addEventListener('pointercancel', endDrag);
+
+      resize.addEventListener('pointerdown', ev => {
+        if (ev.button !== 0) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        const g = layout.get(key);
+        if (!g) return;
+        dragState = { mode: 'resize', key, sx: ev.clientX, sy: ev.clientY, orig: { ...g } };
+        card.classList.add('is-dragging');
+        try { resize.setPointerCapture(ev.pointerId); } catch {}
+      });
+      resize.addEventListener('pointermove', ev => {
+        if (!dragState || dragState.mode !== 'resize' || dragState.key !== key) return;
+        const k = getView().k || 1;
+        const g = layout.get(key);
+        g.w = Math.max(240, Math.min(960, Math.round(dragState.orig.w + (ev.clientX - dragState.sx) / k)));
+        g.h = Math.max(96, Math.min(760, Math.round(dragState.orig.h + (ev.clientY - dragState.sy) / k)));
+        applyCardGeom(entry);
+      });
+      resize.addEventListener('pointerup', endDrag);
+      resize.addEventListener('pointercancel', endDrag);
+
+      layerEl.append(card);
+      entries.set(key, entry);
+      renderCardBody(entry, item.updatedAt);
+      return entry;
+    }
+
+    function sync(items, nodePositions) {
+      if (nodePositions) lastNodePos = nodePositions;
+      const list = Array.isArray(items) ? items : [];
+      const seen = new Set();
+      const stackByNode = new Map();
+
+      for (const item of list) {
+        const meta = detectVisualKind(item.path);
+        if (!meta) continue;
+        const key = item.key || `${item.nodeId || 'canvas'}::${item.path}`;
+        const normalized = { ...item, key };
+        seen.add(key);
+
+        if (!layout.has(key)) {
+          const np = lastNodePos[normalized.nodeId] || { x: 80, y: 80, h: NODE_H };
+          const yOff = stackByNode.get(normalized.nodeId) || 0;
+          layout.set(key, {
+            x: Math.round(np.x + NODE_W + 48),
+            y: Math.round(np.y + yOff),
+            w: meta.w,
+            h: meta.h
+          });
+          stackByNode.set(normalized.nodeId, yOff + meta.h + 16);
+        } else {
+          const g = layout.get(key);
+          const prev = stackByNode.get(normalized.nodeId) || 0;
+          stackByNode.set(normalized.nodeId, Math.max(prev, (g.y - (lastNodePos[normalized.nodeId]?.y || 0)) + g.h + 16));
+        }
+
+        let entry = entries.get(key);
+        if (!entry) {
+          entry = createEntry(normalized, meta);
+        } else {
+          entry.item = normalized;
+          const nextTitle = normalized.title || basenameOf(normalized.path);
+          if (entry.title.textContent !== nextTitle) entry.title.textContent = nextTitle;
+          const nextRev = normalized.updatedAt || 0;
+          if (nextRev && nextRev !== entry.rev) {
+            entry.rev = nextRev;
+            renderCardBody(entry, nextRev);
+          }
+        }
+        entry.el.hidden = hiddenKeys.has(key);
+        applyCardGeom(entry);
+      }
+
+      for (const [key, entry] of [...entries.entries()]) {
+        if (!seen.has(key)) {
+          entry.el.remove();
+          entries.delete(key);
+        }
+      }
+      updateConnectors();
+    }
+
+    function focus(key) {
+      const entry = entries.get(key);
+      if (!entry) return null;
+      hiddenKeys.delete(key);
+      entry.el.hidden = false;
+      updateConnectors();
+      entry.el.classList.remove('is-flash');
+      void entry.el.offsetWidth;
+      entry.el.classList.add('is-flash');
+      return layout.get(key) || null;
+    }
+
+    return {
+      sync,
+      focus,
+      updateConnectors,
+      unhideNode(nodeId) {
+        let changed = false;
+        for (const entry of entries.values()) {
+          if (entry.item.nodeId === nodeId && hiddenKeys.has(entry.key)) {
+            hiddenKeys.delete(entry.key);
+            entry.el.hidden = false;
+            changed = true;
+          }
+        }
+        if (changed) updateConnectors();
+        return changed;
+      },
+      destroy() {
+        for (const entry of entries.values()) entry.el.remove();
+        entries.clear();
+        opts.getConnectLayer?.()?.replaceChildren();
+      }
+    };
+  }
+
   window.AllDeUnifiedCanvas = {
     NODE_W,
     NODE_H,
-    COMPACT_NODE_H,
     TITLE_H,
     NODE_R,
     SLOT1,
@@ -4043,6 +4427,9 @@
     buildToolbarDom,
     renderStatusChips,
     createCustomEditor,
-    createGraphStage
+    createGraphStage,
+    detectVisualKind,
+    openVisualModal,
+    createVisualCardsManager
   };
 })();
