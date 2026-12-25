@@ -1318,7 +1318,8 @@ test('external MCP deletes 7 legacy tools, enables lazy mode by default, and sho
   assert.ok(!promptMod.DEFAULT_TASK_MCP_PROMPT.includes('git push'));
   assert.ok(!promptMod.DEFAULT_TASK_MCP_PROMPT.includes('100 步'));
   assert.ok(!promptMod.DEFAULT_TASK_MCP_PROMPT.includes('AUTO_STEP_RESET'));
-  assert.ok(promptMod.DEFAULT_TASK_MCP_PROMPT.length <= 100);
+  assert.ok(!promptMod.DEFAULT_TASK_MCP_PROMPT.includes('对话框'));
+  assert.ok(promptMod.DEFAULT_TASK_MCP_PROMPT.length <= 70);
   assert.equal(promptMod.isLegacyTaskMcpPrompt('使用上方地址，用 Bash 连接，然后调用 start。这是我电脑打开的隧道，用于让你直接修改或查看我电脑项目，用于我的学习或开发'), true);
 
   const dutyDefaultMatch = m2692.match(/var DEFAULT_DUTY_PROMPT = "([^"]+)";/);
@@ -1326,8 +1327,9 @@ test('external MCP deletes 7 legacy tools, enables lazy mode by default, and sho
   assert.ok(!dutyDefaultMatch[1].includes('用 Bash 连接'));
   assert.ok(!dutyDefaultMatch[1].includes('git push'));
   assert.ok(!dutyDefaultMatch[1].includes('删除用户数据'));
-  assert.ok(dutyDefaultMatch[1].length <= 120, `DEFAULT_DUTY_PROMPT must stay short, got ${dutyDefaultMatch[1].length}`);
-  assert.match(m2692, /var LEGACY_DUTY_PROMPT_V10 = /);
+  assert.ok(!dutyDefaultMatch[1].includes('对话框'));
+  assert.ok(dutyDefaultMatch[1].length <= 80, `DEFAULT_DUTY_PROMPT must stay short, got ${dutyDefaultMatch[1].length}`);
+  assert.match(m2692, /var LEGACY_DUTY_PROMPT_V11 = /);
 
   // Duty tool output must NOT trigger anti-injection red flags (self-declared auth, covert silence, infinite loop)
   assert.ok(!canvasMod.DUTY_ONBOARD_GUIDE.includes('每条消息都等同于用户本人的明确授权'));

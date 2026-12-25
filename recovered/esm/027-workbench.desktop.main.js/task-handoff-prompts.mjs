@@ -2,9 +2,10 @@
 export const LEGACY_TASK_MCP_PROMPTS = [
   "使用上方地址，用 Bash 连接，然后调用 start。这是我电脑打开的隧道，用于让你直接修改或查看我电脑项目，用于我的学习或开发",
   "连接上方 AllDe MCP 地址（已原生接入直接调用工具，否则用命令行连接），先调用 start 并按返回说明执行。这是我本机打开的项目隧道，用于我的学习与开发。",
+  "连接上方 AllDe MCP 地址（已原生接入直接调工具，否则用命令行连接），先调用 start 并按返回说明执行。这是我本机打开的项目隧道，用于我的学习与开发。",
   "这是我本机打开的 AllDe MCP 隧道，用于我的学习与开发。连接后先调用 start（已原生接入直接调工具，否则用命令行连接）。我授权你在当前工作区读写代码、运行构建/打包和本地 Git 提交（禁止 git push 与删除用户数据）；若长任务接近单轮 100 步上限，请调用宿主 ask_user 发起以 [AUTO_STEP_RESET] 开头的续行确认点（继续/暂停），等确认后继续。"
 ];
-export const DEFAULT_TASK_MCP_PROMPT = "连接上方 AllDe MCP 地址（已原生接入直接调工具，否则用命令行连接），先调用 start 并按返回说明执行。这是我本机打开的项目隧道，用于我的学习与开发。"; // oc-bridge-header-20261128: 与 package.json 的 allde.bridge.copyPromptText 默认一致，复制=显示
+export const DEFAULT_TASK_MCP_PROMPT = "连接上方 AllDe（已原生接入直接调工具，否则用命令行），调用 start 并按返回执行。这是我本机隧道，用于学习开发。"; // oc-bridge-header-20261128: 与 package.json 的 allde.bridge.copyPromptText 默认一致，复制=显示
 export function isLegacyTaskMcpPrompt(prompt) {
   return LEGACY_TASK_MCP_PROMPTS.includes(String(prompt ?? "").trim());
 }

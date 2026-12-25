@@ -1740,7 +1740,7 @@
         },
         "allde.bridge.copyPromptText": {
           "type": "string",
-          "default": "连接上方 AllDe MCP 地址（已原生接入直接调工具，否则用命令行连接），先调用 start 并按返回说明执行。这是我本机打开的项目隧道，用于我的学习与开发。",
+          "default": "连接上方 AllDe（已原生接入直接调工具，否则用命令行），调用 start 并按返回执行。这是我本机隧道，用于学习开发。",
           "scope": "application",
           "markdownDescription": "Text the Bridge page's **Copy prompt** button places after the MCP address. The address is always taken from the running Bridge and is never read from this setting, so editing it cannot produce a stale or wrong endpoint. Leave empty to use the built-in default."
         },
