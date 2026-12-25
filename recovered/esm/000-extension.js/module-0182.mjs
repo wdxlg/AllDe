@@ -17,35 +17,52 @@ function chatWorkspaceScope(selectedFolder, openedFolders, currentTurnTargets = 
   if (!openedFolders.length) throw new Error("No workspace folder is open.");
   const canonical2 = (folder) => {
     try {
-      return (0, import_node_fs25.realpathSync)(folder);
+      const realpathNative = typeof import_node_fs25.realpathSync?.native === "function"
+        ? import_node_fs25.realpathSync.native
+        : import_node_fs25.realpathSync;
+      return realpathNative(folder);
     } catch {
       return import_node_path31.default.resolve(folder);
     }
   };
-  const workspaceRoots = [...new Set(openedFolders.map(canonical2))];
+  const sameRoot = (a, b) => {
+    const ra = import_node_path31.default.resolve(String(a));
+    const rb = import_node_path31.default.resolve(String(b));
+    return process.platform === "win32" ? ra.toLowerCase() === rb.toLowerCase() : ra === rb;
+  };
+  const workspaceRoots = [];
+  const pushUniqueRoot = (candidate) => {
+    if (typeof candidate !== "string" || !candidate || !import_node_path31.default.isAbsolute(candidate)) return;
+    if (!workspaceRoots.some((root) => sameRoot(root, candidate))) workspaceRoots.push(candidate);
+  };
+  for (const folder of openedFolders) pushUniqueRoot(canonical2(folder));
+  const openedCanonicalRoots = [...workspaceRoots];
   const inside2 = (root, target) => {
     const relative = import_node_path31.default.relative(root, target);
     return relative === "" || relative !== ".." && !relative.startsWith(`..${import_node_path31.default.sep}`) && !import_node_path31.default.isAbsolute(relative);
   };
   for (const target of currentTurnTargets) {
     const named = canonical2(target);
-    if (!workspaceRoots.some((root) => inside2(root, named)) && !workspaceRoots.includes(named) && workspaceRoots.length < 8) {
-      workspaceRoots.push(named);
+    if (!workspaceRoots.some((root) => inside2(root, named)) && workspaceRoots.length < 8) {
+      pushUniqueRoot(named);
     }
   }
   const selected = canonical2(selectedFolder);
-  const opened = openedFolders.some((root) => inside2(canonical2(root), selected));
+  const opened = openedCanonicalRoots.some((root) => inside2(root, selected));
   let selectedDirectory = selected;
   try {
     if ((0, import_node_fs25.statSync)(selected).isFile()) selectedDirectory = import_node_path31.default.dirname(selected);
   } catch {
   }
+  const effectiveRoot = opened ? selectedDirectory : workspaceRoots[0];
+  const orderedRoots = [effectiveRoot, ...workspaceRoots.filter((root) => !sameRoot(root, effectiveRoot))];
   return {
     // The shared file registry can find existing relative files in other open
     // roots. Explicit absolute paths avoid ambiguity between projects.
-    // Chat's selected in-workspace folder still controls its terminal default.
-    workspaceRoot: opened ? selectedDirectory : workspaceRoots[0],
-    workspaceRoots,
+    // Chat's selected in-workspace folder still controls its terminal default
+    // and must stay at workspaceRoots[0] to satisfy agent-host's contract.
+    workspaceRoot: effectiveRoot,
+    workspaceRoots: orderedRoots,
     ...opened ? {} : { externalFolder: selected }
   };
 }

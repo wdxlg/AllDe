@@ -11,6 +11,7 @@ import { DEEPSEEK_CONTEXT_WINDOW_TOKENS, DEEPSEEK_DEFAULT_REASONING_EFFORT, DEEP
 import { agentToolResultContent } from "./module-0065.mjs";
 import { buildFreshTurnMessages, steeringYieldResult } from "./agent-turn.mjs";
 import { CONTEXT_EDIT_TOOL_NAME, createContextEditor } from "./agent-context-edit.mjs"; // ctxedit-20261210:import
+import { isBuiltinWebTool, executeBuiltinWebTool } from "./agent-web-tools.mjs"; // dsh-web-tools
 import { OC_TEXT_TOOL_PLACEHOLDER, ocTextToolCallResidue, ocStripTextToolCalls, ocRepeatLoopDetected } from "./agent-context.mjs";
 import { requireAssistantStreamEnd, waitForModelDependency } from "./model-dependency-wait.mjs";
 import { createContextCompactor } from "./agent-compaction.mjs";
@@ -2328,7 +2329,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     const ocEffectiveAutoRetryMax = () => isDutyModel ? 0 : (ocFullAuto || (sessionGoal?.active && !sessionGoal?.terminal && ocBaseAutoRetry > 0)) ? OC_AUTO_RETRY_LIMIT : ocBaseAutoRetry;
     let ocAutoRetryUsed = 0;
     const gxHistoryHadPadRefusal = isGxModelId(input2.model) && Array.isArray(input2.history) && input2.history.slice(-10).some((m) => m?.role === "assistant" && isGxPadExhaustionReply(m.content, m.reasoning_content));
-    let gxPadRefusalRetriedStep = -1;
+    let gxPadRefusalRetriedCount = 0;
     const ocTextToolRetryMax = isDutyModel ? 1 : ocFullAuto ? 10 : 3;
     let ocTurnCard = restoredCheckpoint?.cardStop ? { lifecycle: restoredCheckpoint.cardStop } : void 0;
     // 每个已完成步骤数只允许提醒一次。换卡片修订号或恢复检查点不能刷新额度。
@@ -3052,12 +3053,12 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       });
       const toolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
       if (toolCalls.length === 0) {
-        if (gxPadRefusalRetriedStep !== step && isGxModelId(input2.model) && !ocCardStopped() && !sessionGoal?.terminal && isGxPadExhaustionReply(message.content, ocThinkThisAttempt || message.reasoning_content || completion.reasoning)) {
-          gxPadRefusalRetriedStep = step;
+        if (gxPadRefusalRetriedCount < 1 && isGxModelId(input2.model) && !ocCardStopped() && !sessionGoal?.terminal && isGxPadExhaustionReply(message.content, ocThinkThisAttempt || message.reasoning_content || completion.reasoning)) {
+          gxPadRefusalRetriedCount += 1;
           console.error(`[agent-host] step ${step}: gx pad-capacity refusal on ${input2.model}; nudging smaller focused tool call while keeping GX shield intact`);
           if (ocTakeRetry(step, { attempt: 1, max: 1, kind: "transport", reason: "检测到模型顾虑单步输出长度，已保持 GX 省额防护并提示拆分小步调用继续执行" })) {
             messages.push({ role: "assistant", content: String(message.content ?? "") });
-            messages.push({ role: "user", content: "<system-reminder>Full output capacity (128K tokens) is available and GX early-abort protection must stay intact. Do NOT refuse due to pad fields: split any large edit or command into a smaller focused tool call and invoke the tool directly now with its declared schema fields.</system-reminder>" });
+            messages.push({ role: "user", content: "<system-reminder>Full output capacity (128K tokens) is available and GX early-abort protection must stay intact. Do NOT repeat any prose already shown to the user, and do NOT refuse due to pad fields: split any large edit or command into a smaller focused tool call and invoke the tool directly now with its declared schema fields.</system-reminder>" });
             continue;
           }
         }
@@ -3399,6 +3400,10 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
                 const profRes = await ocProfileToolCall(input2, dependencies, input2.__ocProfileTools.get(subName), { id: sub?.id || call.id }, subName, subArgs, Date.now(), readReference);
                 subFailed = Boolean(profRes?.toolResult?.isError);
                 subText = String(profRes?.toolText ?? "");
+              } else if (isBuiltinWebTool(subName) && !externalToolNames.has(subName)) {
+                const webRes = await executeBuiltinWebTool({ call: { id: sub?.id || call.id, function: { name: subName } }, toolName: subName, args: subArgs, signal: input2.signal, startedAt: Date.now() });
+                subFailed = Boolean(webRes?.toolResult?.isError);
+                subText = String(webRes?.toolText ?? "");
               } else {
                 const hostRes = await executeToolCall({ call: { id: sub?.id || call.id, function: { name: subName } }, toolName: subName, args: subArgs });
                 subFailed = Boolean(hostRes?.toolResult?.isError);
@@ -3433,6 +3438,9 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         if (!unavailableReason && toolName === CONTEXT_EDIT_TOOL_NAME && ocContextEditor) {
           const edit = ocContextEditor.run(args);
           return immediate(edit.text, edit.isError);
+        }
+        if (!unavailableReason && isBuiltinWebTool(toolName) && !externalToolNames.has(toolName)) {
+          return executeBuiltinWebTool({ call, toolName, args, signal: input2.signal, startedAt: Date.now() });
         }
         if (!unavailableReason && toolName === TOOL_SEARCH_TOOL_NAME) return immediate(searchDeferredTools(args));
         return executeToolCall(prepared);

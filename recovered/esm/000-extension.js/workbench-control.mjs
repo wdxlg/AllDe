@@ -102,22 +102,13 @@ const LAYOUT_OPS = {
 };
 
 const DESCRIPTION = [
-  "直接操控 AllDe 工作台（不需要截图或屏幕点击）。action 决定操作：",
-  "state 工作台快照（窗口、工作区、编辑组与标签、活动编辑器与选区、终端、主题、可见面板）；",
-  "list_commands(filter, limit) 列出全部命令 ID；run_command(command, args) 执行任意命令；run_commands(steps:[{command,args}]) 依次执行；",
-  "layout(op) 常用布局：" + Object.keys(LAYOUT_OPS).join("/") + "，或直接传任意命令 ID；",
-  "open_file(path, line, column, end_line, end_column, view_column, preview, preserve_focus)；list_tabs；focus_tab/close_tabs(path|label, group, all_except, save)；move_tab(path|label, to_group)；",
-  "get_text(path, start_line, end_line)；edit_text(path, edits:[{start_line,start_column,end_line,end_column,text}] 或 replace_all, save)；select(path, line, column, end_line, end_column)；",
-  "get_setting(key, section)；set_setting(key, value, target=global|workspace|folder)；list_settings(prefix)；",
-  "terminal_list/terminal_create(name, cwd, show)/terminal_send(name|index, text, enter=true)/terminal_show/terminal_close；",
-  "open_view(view_id) 聚焦任意视图（如 workbench.view.explorer、某扩展视图 ID）；list_views 列出可聚焦视图命令；",
-  "notify(message, level) 在界面显示通知；theme(name) 读取或切换颜色主题；quick_pick_cancel 关闭打开的快速选择框。",
-  "工作台内部：views(filter) 列出全部视图容器与视图及其位置；move_view(view_id, to=sidebar|panel|auxiliarybar|容器ID)；move_container(container_id, to, index)；reset_views；close_view(view_id)；",
-  "parts 各分区可见性/尺寸/面板位置；set_part(part=sidebar|panel|auxiliarybar|activitybar|statusbar|titlebar|editor, visible, width, height, grow_width, grow_height, panel_position, panel_alignment, focus)；",
-  "quick_input 读取当前快速选择框（标题、值、全部候选项）；quick_input_act(value, select=标签|序号|数组, accept, cancel)；notifications；notification_act(index|message, action=标签|序号, close, clear_all)；",
-  "DOM（工作台渲染进程，按 selector / text / index 定位）：dom_query(selector, text, limit) 返回元素文本/aria/坐标；dom_click(selector|text, index, button=left|right|middle, double)；dom_hover；dom_type(text, selector, append, enter)；dom_key(keys=\"ctrl+shift+p\" 或数组)；dom_drag(from:{selector,text}|{x,y}, to:{selector,text,fraction_x,fraction_y,offset_x,offset_y}|{x,y})；dom_eval(code) 执行 JS 函数体；dom_focused；overlays 列出打开的右键菜单/对话框/悬浮框/webview。",
-  "真实输入（含 webview 里的 Chat 等）：cdp_enable(port=9333) 在 argv.json 打开调试端口（需重启 AllDe 生效）；cdp_status；cdp_targets；cdp_eval(expression, target, frame=webview URL 片段或标题)；cdp_click(x,y 或 selector[, frame])；cdp_mouse(type, x, y, button)；cdp_drag(from:{x,y}, to:{x,y}, steps)；cdp_key(keys)；cdp_type(text)。坐标用 dom_query / overlays 返回的 rect。",
-  "行号与列号从 1 开始。help 返回各 action 参数说明。"
+  "通过扩展 API 直接操控 AllDe 工作台（免截图点击，行/列从 1 开始，help 查各 action 详参）：",
+  "state 快照｜list_commands(filter,limit)｜run_command(command,args)｜run_commands(steps)｜layout(op=" + Object.keys(LAYOUT_OPS).join("/") + " 或命令ID)；",
+  "open_file/get_text/edit_text/select｜list_tabs/focus_tab/close_tabs/move_tab｜get_setting/set_setting/list_settings；",
+  "terminal_list/terminal_create/terminal_send/terminal_show/terminal_close｜open_view/list_views/views/move_view/move_container/reset_views/close_view；",
+  "parts/set_part｜quick_input/quick_input_act/quick_pick_cancel｜notify/notifications/notification_act｜theme；",
+  "DOM 渲染层：dom_query/dom_click/dom_hover/dom_type/dom_key/dom_drag/dom_eval/dom_focused/overlays；",
+  "CDP 真实输入（含 webview）：cdp_enable(port=9333,需重启)/cdp_status/cdp_targets/cdp_eval/cdp_click/cdp_mouse/cdp_drag/cdp_key/cdp_type。"
 ].join("");
 
 const INPUT_SCHEMA = {

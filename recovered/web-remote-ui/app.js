@@ -2880,7 +2880,6 @@ window.OC_MP_EXTERNAL_CSS = true;
       const req = el("div", "interactive-item-container interactive-request");
       req.dataset.ocRowTs = String(t.time || Date.now());
       req.appendChild(itemHeader(false));
-      if (ctl && ckIdx < 0) req.appendChild(checkpointBar(t, ti === 0));
       const rv = el("div", "value");
       const userLong = t.user.length > 900 || t.user.split("\n").length > 14;
       const bubble = el("div", "chat-markdown-part rendered-markdown"); const ptxt = el("p", "chat-request-text"); ptxt.textContent = t.user; ptxt.dataset.ocAppearedAt = String(t.time || Date.now()); bubble.appendChild(ptxt);

@@ -17,10 +17,7 @@ const MINUTE_MS = 60_000;
 export const CLAIM_FILES_TOOL = {
   name: "claim_files",
   title: "文件与目录占用登记（查看 / 预占 / 释放）",
-  description: "多 AI 共用同一工作区时的通用文件占用协调工具（支持文件路径、目录或 glob 通配符如 src/auth/**）。"
-    + "传 paths 登记显式占用（默认 30 分钟，会话结束自动释放）；"
-    + "传 release=true 释放自己的占用（可指定 paths 或 ids，均省略则释放本对话全部占用）；"
-    + "传 list=true（或省略全部参数）查看当前工作区的全部占用清单。普通写文件操作也会自动登记 10 分钟隐式占用。",
+  description: "多 AI 同工作区文件/目录/glob 占用协调：传 paths 登记显式占用（默认 30m，会话结束自动释放）；release=true 释放本对话占用（可按 paths/ids，全省释放全部）；list=true（或无参）查看活动占用。写文件会自动登记 10m 隐式占用。",
   inputSchema: {
     type: "object",
     additionalProperties: false,
@@ -29,37 +26,37 @@ export const CLAIM_FILES_TOOL = {
         type: "array",
         maxItems: 50,
         items: { type: "string", minLength: 1, maxLength: 400 },
-        description: "要登记或释放的工作区相对路径、目录或 glob（如 ['src/api/**', 'package.json']）。"
+        description: "工作区相对路径、目录或 glob（如 ['src/api/**','package.json']）。"
       },
       ids: {
         type: "array",
         maxItems: 50,
         items: { type: "string", minLength: 1, maxLength: 80 },
-        description: "release=true 时可按 claim_id 释放。"
+        description: "release=true 时按 claim_id 释放。"
       },
       release: {
         type: "boolean",
-        description: "true 表示释放本对话的占用；省略 paths 与 ids 时释放本对话全部显式/隐式占用。"
+        description: "true 释放本对话占用（省略 paths/ids 释放全部）。"
       },
       list: {
         type: "boolean",
-        description: "true 表示仅查看当前工作区的活动占用列表。"
+        description: "true 仅查看活动占用。"
       },
       ttl_minutes: {
         type: "integer",
         minimum: MIN_CLAIM_TTL_MIN,
         maximum: MAX_CLAIM_TTL_MIN,
-        description: "显式占用的有效分钟数（默认 30，范围 1–240）。"
+        description: "显式占用分钟数（默认 30，1–240）。"
       },
       task_id: {
         type: "string",
         maxLength: 120,
-        description: "可选关联的任务卡 ID。"
+        description: "关联任务卡 ID。"
       },
       note: {
         type: "string",
         maxLength: 200,
-        description: "可选备注（例如正在重构哪个子模块）。"
+        description: "占用备注。"
       }
     }
   },

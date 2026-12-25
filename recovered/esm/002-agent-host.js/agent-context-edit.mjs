@@ -15,23 +15,21 @@ function contextEditToolDefinition() {
     name: CONTEXT_EDIT_TOOL_NAME,
     alwaysLoad: true,
     description: [
-      "Edit your own conversation context to keep it small and relevant. Every message you see (earlier turns included) has an id such as c12.",
-      "action=list shows each message's id, role, tool name, approximate tokens and a short preview (use min_tokens to show only big ones).",
-      "action=prune replaces the listed messages with a one-line note: a tool result keeps its pairing with its call and becomes the note; an assistant message keeps its tool calls but loses its text, reasoning and bulky arguments.",
-      "action=collapse replaces a contiguous span (from..to, inclusive) with one summary you write in text; the span must contain whole tool call/result pairs.",
-      "Write notes and summaries so you will not need the original again (key facts, paths, numbers, decisions, what is still open).",
-      "Edits apply from your next model call and persist in later turns. Every edit invalidates the prompt cache after the edited point, so edit rarely, in one batch, and mostly old bulky outputs (logs, large reads, search dumps) you no longer need.",
-      "The system prompt, workspace instructions, the user's current message and your current step cannot be edited."
+      "Manage conversation context size by message id (e.g. c12).",
+      "action=list: list message ids, roles, token estimates, and previews (filter via min_tokens).",
+      "action=prune: replace listed messages with a 1-line note (preserves tool_call/result pairing).",
+      "action=collapse: replace contiguous span from..to (inclusive, whole tool call/result pairs only) with summary `text`.",
+      "Include key facts/paths/decisions in `text` so originals are no longer needed. Each edit invalidates prompt cache after the edited index—batch edits rarely on stale bulky outputs only. System prompt, workspace instructions, current user message, and current step are locked."
     ].join(" "),
     inputSchema: {
       type: "object",
       properties: {
-        action: { type: "string", enum: ["list", "prune", "collapse"], description: "list, prune or collapse" },
-        ids: { type: "array", items: { type: "string" }, description: "prune: message ids from the latest list, e.g. [\"c4\",\"c5\"]" },
-        from: { type: "string", description: "collapse: first message id of the span" },
-        to: { type: "string", description: "collapse: last message id of the span (inclusive)" },
-        text: { type: "string", description: "prune: the note that replaces each message (optional); collapse: the summary that replaces the span (required)" },
-        min_tokens: { type: "integer", description: "list: only show messages at least this large (default 0)" }
+        action: { type: "string", enum: ["list", "prune", "collapse"], description: "Operation: list | prune | collapse." },
+        ids: { type: "array", items: { type: "string" }, description: "Message ids to prune (from action=list)." },
+        from: { type: "string", description: "First message id of span to collapse." },
+        to: { type: "string", description: "Last message id of span to collapse (inclusive)." },
+        text: { type: "string", description: "Replacement note (optional for prune; required summary for collapse)." },
+        min_tokens: { type: "integer", description: "Minimum token size filter for list (default 0)." }
       },
       required: ["action"],
       additionalProperties: false
@@ -40,10 +38,7 @@ function contextEditToolDefinition() {
 }
 
 function contextEditInstructions() {
-  return [
-    "Context editing is enabled (edit_context). Your context is your working memory and you pay for every token of it on every call: when it holds bulky material you no longer need (old logs, long file reads, search dumps, finished sub-tasks), prune or collapse it with edit_context, in one batch.",
-    "Do not edit context for its own sake on short tasks, never drop facts you still need, and keep the user's instructions intact."
-  ].join(" ");
+  return "Context editing enabled (edit_context): when stale bulky outputs (logs, large reads, search dumps, completed sub-tasks) accumulate, prune or collapse them in a single batch to preserve prompt cache. Skip on short tasks and never drop active constraints or needed facts.";
 }
 
 function ocTag(message, key, index) {
@@ -305,7 +300,7 @@ function createContextEditor({ messages, cs, contextWindow }) {
     const used = tokens();
     if (used < window * 0.35 || used - lastNudgeTokens < window * 0.15) return "";
     lastNudgeTokens = used;
-    return `context meter: ${meterLine()} If parts of it are no longer needed, prune or collapse them with edit_context (one batch).`;
+    return `context meter: ${meterLine()} Prune or collapse stale bulky outputs in one edit_context batch if no longer needed.`;
   };
   return { run, persistedEdits: () => persisted.slice(), meterLine, meterNudge };
 }

@@ -296,9 +296,9 @@ export function createOcToolPitfalls(options = {}) {
   function format(tool, entries) {
     const lines = entries.map((entry, index) => {
       const changes = (Array.isArray(entry.diff) ? entry.diff : []).map((d) => `${d.key}：${d.from === void 0 ? "（无）" : `「${d.from}」`} → ${d.to === void 0 ? "（去掉）" : `「${d.to}」`}`).join("；");
-      return `${index + 1}. 当时的错误：${entry.errSample || entry.errNorm}\n   改动：${changes}（记录 ${entry.hits} 次；提示后有用 ${entry.helpful || 0} 次、无用 ${entry.harmful || 0} 次）`;
+      return `${index + 1}. 报错：${entry.errSample || entry.errNorm} | 修正：${changes}（命中${entry.hits}/有用${entry.helpful || 0}/无用${entry.harmful || 0}）`;
     });
-    return `<system-reminder>\n【工具避坑记录】${tool} 以前遇到过类似错误，后来改了下面这些参数就成功了。先判断是否适用于这次，不要照搬：\n${lines.join("\n")}\n</system-reminder>`;
+    return `<system-reminder>\n【工具避坑记录】${tool} 曾遇同类报错并按以下参数修正成功（按当前上下文判断，勿盲目照搬）：\n${lines.join("\n")}\n</system-reminder>`;
   }
 
   return {

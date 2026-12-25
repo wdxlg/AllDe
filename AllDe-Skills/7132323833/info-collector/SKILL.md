@@ -19,8 +19,10 @@ description: 全网热点聚合、特定平台（Bilibili/抖音/快手/小红�
 
 ```bash
 INFO_PY="/e/video-publisher/.venv/Scripts/python.exe"
-# 默认使用 AllDe 内置 Skill 自带的 scripts/info_cli.py（也可使用 /e/video-publisher/info_cli.py）
-INFO_CLI="/e/allde/data/skills/info-collector/scripts/info_cli.py"
+# 优先使用 list_skills 返回的本 Skill 目录下自带的 scripts/info_cli.py，不存在时回退到 /e/video-publisher/info_cli.py
+SKILL_DIR="$(cd "$(dirname "<list_skills返回的skillFile路径>")" 2>/dev/null && pwd)"
+INFO_CLI="${SKILL_DIR:+$SKILL_DIR/scripts/info_cli.py}"
+[ -f "$INFO_CLI" ] || INFO_CLI="/e/video-publisher/info_cli.py"
 ```
 
 ---

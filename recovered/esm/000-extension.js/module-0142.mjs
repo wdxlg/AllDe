@@ -10,7 +10,7 @@ init_define_ALLDE_BUILD_INFO();
 var LIST_SKILLS_TOOL = {
   name: "list_skills",
   title: "List Installed Skills",
-  description: "Discover installed Skills and their absolute directory and skillFile paths on the connected host. Skills are folders of instructions and resources, NOT MCP tools. Read the returned SKILL.md / skill.md file, then relevant referenced files as needed; do not invoke the Skill name as a tool. Read-only: does not execute, install or modify Skills. A failed listing does not mean no Skills are installed.",
+  description: "List installed Skills with their `directory` and `skillFile` (`SKILL.md`). Skills are instruction folders, NOT callable MCP tools—read `skillFile` via `read_files` before applying.",
   inputSchema: { type: "object", properties: {}, additionalProperties: false },
   outputSchema: {
     type: "object",

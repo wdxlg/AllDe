@@ -1,4 +1,4 @@
-// allde-quota-patch-20261215 / allde-ag-real-quota-20261216: 离线回归——Gemini 网页版不显示额度 / 本轮消耗；反重力按「[反重力] 选中」的号求 5 小时 / 每周窗口差；读数没刷新时显示未知；GPT / Codex 不受影响。
+// allde-quota-patch-20261215 / allde-ag-real-quota-20261216 / gemini-prefix-quota: 离线回归——Gemini 前缀模型与反重力共用额度 / 本轮消耗；反重力按「[反重力] 选中」的号求 5 小时 / 每周窗口差；读数没刷新时显示未知；GPT / Codex 不受影响。
 // 用法：node --test scripts/test-ag-quota-cost.mjs（只用构造的数据，不读本机文件、不调接口）
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -34,22 +34,44 @@ const AG_MODEL = "反重力：gemini-3-pro";
 const pickA = (at) => ({ "antigravity": { mode: "Gemini", name: "58***@gmail.com", at }, "mode:反重力": { mode: "反重力", name: "aa***@gmail.com", at }, "mode:Gemini": { mode: "Gemini", name: "58***@gmail.com", at } });
 const probe = (ins, model) => { const v = buildCostMetrics(ins, { model }); return { accountKey: "k", providerName: v.providerName, metrics: v.metrics, ag: v.ag || null, gemini: !!v.gemini, at: Date.now() }; };
 
-test("Gemini 网页版（共用反重力密钥）不显示额度 / 窗口", () => {
-  const ins = agInsight([agMember("A", "aa***@gmail.com", 0.8, 0.9)], pickA(NOW));
-  for (const model of ["Gemini：gemini-3-pro", "Gemini: gemini-3-pro", "gemini-web/gemini-3-pro"]) {
-    assert.equal(buildQuotaChipView(ins, { model }), null, model);
+function gemWebMember(id, name, rem5h, remWk, { quotaAt } = {}) {
+  return {
+    id, name, rawName: name, rawDisplay: name, disabled: false, apiOn: true, usable: true,
+    exhausted: rem5h === 0 || remWk === 0, exUntil: 0, status: "",
+    fiveHour: rem5h === null ? null : { remain: rem5h, used: 100 - rem5h, limit: 100, resetAt: R5H },
+    weekly: remWk === null ? null : { remain: remWk, used: 100 - remWk, limit: 100, resetAt: RWK },
+    quotaAt: quotaAt ?? NOW - 30e3, updatedAt: quotaAt ?? NOW - 30e3
+  };
+}
+
+test("Gemini 前缀模型读取真实 Gemini 网页端 5 小时 / 每周额度（不混用反重力 CLI 额度）", () => {
+  const ins = agInsight([agMember("A", "aa***@gmail.com", 0.1, 0.2)], pickA(NOW));
+  ins.quota.accountSets.gemini = { kind: "gemini", label: "Gemini", members: [gemWebMember("g1", "58***@gmail.com", 84, 92)] };
+  for (const model of ["Gemini：gemini-3-pro", "Gemini: gemini-3-pro", "gemini/gemini-3-pro", "gemini-web/gemini-3-pro", "反重力Gemini：gemini-3-pro", "antigravity-gemini/gemini-3-pro"]) {
+    const v = buildQuotaChipView(ins, { model });
+    assert.ok(v, model);
+    assert.match(v.title, /^Gemini · 58\*\*\*@gmail\.com/, model + ": " + v.title);
+    assert.equal(v.rows.find((r) => r.label === "5 小时")?.value, "剩余 84%", model);
+    assert.equal(v.rows.find((r) => r.label === "每周")?.value, "剩余 92%", model);
   }
-  // 调用方预算也不显示（模型前缀优先）
+  const insAll = agInsight([agMember("A", "aa***@gmail.com", 0.1, 0.2)], pickA(NOW), { arenaKind: "all", arenaBaseKind: "all", scopedPool: null });
+  insAll.quota.accountSets.gemini = { kind: "gemini", label: "Gemini", members: [gemWebMember("g1", "58***@gmail.com", 84, 92)] };
+  const vAll = buildQuotaChipView(insAll, { model: "Gemini：gemini-3-pro" });
+  assert.ok(vAll);
+  assert.equal(vAll.rows.find((r) => r.label === "5 小时")?.value, "剩余 84%");
+  const insNoGemQuota = agInsight([agMember("A", "aa***@gmail.com", 0.8, 0.9)], pickA(NOW));
+  assert.equal(buildQuotaChipView(insNoGemQuota, { model: "Gemini：gemini-3-pro" }), null);
   const ins2 = agInsight([agMember("A", "aa***@gmail.com", 0.8, 0.9)], {}, { callerBudget: { name: "c", dailyLimit: 1000, dailyUsed: 10 } });
-  assert.equal(buildQuotaChipView(ins2, { model: "Gemini：gemini-3-pro" }), null);
+  const v2 = buildQuotaChipView(ins2, { model: "Gemini：gemini-3-pro" });
+  assert.ok(v2 && /c/.test(v2.title));
 });
-test("Gemini 网页版没有本轮消耗读数", () => {
-  const b = probe(agInsight([agMember("A", "aa***@gmail.com", 0.8, 0.9)]), "Gemini：gemini-3-pro");
-  const n = probe(agInsight([agMember("A", "aa***@gmail.com", 0.5, 0.5, { quotaAt: NOW, lastUsedAt: NOW - 5e3 })], pickA(NOW - 60e3)), "Gemini：gemini-3-pro");
-  assert.equal(b.metrics.length, 0);
-  assert.equal(n.gemini, true);
-  assert.equal(diffCostMetrics(b, n, { startedAt: START, final: true }), null);
-  assert.equal(costAwaitsQuotaRefresh(b, n, { startedAt: START }), false);
+test("Gemini 前缀模型按真实 Gemini 网页端读数参与本轮窗口对比（不读取反重力 agy 窗口）", () => {
+  const insBase = agInsight([agMember("A", "aa***@gmail.com", 0, 0)], pickA(START - 10e3));
+  insBase.quota.accountSets.gemini = { kind: "gemini", label: "Gemini", members: [gemWebMember("g1", "58***@gmail.com", 90, 99, { quotaAt: START - 5e3 })] };
+  const b = buildCostMetrics(insBase, { model: "Gemini：gemini-3-pro", requestId: "req-gem-1", startedAt: START });
+  assert.equal(b.arenaKind, "gemini");
+  assert.ok(b.metrics.some((m) => m.label === "5 小时" && m.remain === 90), JSON.stringify(b.metrics));
+  assert.ok(b.metrics.some((m) => m.label === "每周" && m.remain === 99), JSON.stringify(b.metrics));
 });
 test("反重力额度指示照常显示 5 小时 / 每周，按「[反重力] 选中」的号", () => {
   const ins = agInsight([agMember("A", "aa***@gmail.com", 0.8, 0.9), agMember("B", "bb***@gmail.com", 0.3, 0.4)], pickA(NOW - 60e3));
@@ -169,4 +191,46 @@ test("反重力：用过一点的窗口不显示成 100%（实测 0.9967 / 0.999
   assert.equal(v.label, "99.67%");
   const full = buildQuotaChipView(agInsight([agMember("A", "aa***@gmail.com", 1, 1)], pickA(NOW - 60e3)), { model: AG_MODEL });
   assert.equal(full.rows[0].value, "剩余 100%");
+});
+test("Gemini 前缀 API：读取真实 Gemini 网页端额度（独立于反重力 CLI agy usage 额度）", () => {
+  const gemMember = {
+    id: "g1", name: "gg***@gmail.com", rawName: "gg***@gmail.com", rawDisplay: "gg@gmail.com",
+    disabled: false, apiOn: true, usable: true, exhausted: false, exUntil: 0, status: "",
+    fiveHour: { remain: 96, used: 4, limit: 100, resetAt: R5H },
+    weekly: { remain: 99.57, used: 0.43, limit: 100, resetAt: RWK },
+    quotaAt: NOW - 30e3, updatedAt: NOW - 30e3
+  };
+  // 反重力 CLI（agy usage）额度为 0%，但 Gemini 网页端剩余 96% / 99.57% — 绝不能混显示反重力 0%
+  const ins = agInsight([agMember("A", "aa***@gmail.com", 0, 0)], pickA(NOW - 60e3));
+  ins.quota.accountSets.gemini = { kind: "gemini", label: "Gemini", members: [gemMember] };
+  for (const model of ["Gemini：gemini-2.5-pro", "gemini/gemini-2.5-pro", "gemini-web/gemini-2.5-flash", "反重力Gemini：gemini-2.5-pro"]) {
+    const v = buildQuotaChipView(ins, { model });
+    assert.ok(v, model);
+    assert.equal(v.label, "96%", model);
+    assert.ok(v.title.startsWith("Gemini"), v.title);
+    assert.equal(v.rows.find((r) => r.label === "5 小时")?.value, "剩余 96%", model);
+    assert.equal(v.rows.find((r) => r.label === "每周")?.value, "剩余 99.57%", model);
+  }
+  // 反重力前缀仍读反重力 CLI 额度（0% → 额度用完）
+  const agView = buildQuotaChipView(ins, { model: AG_MODEL });
+  assert.ok(agView);
+  assert.notEqual(agView.label, "96%");
+});
+test("Gemini 前缀 API：真实百分比（0.4 已用=剩余 60%，0.02 已用=剩余 98%）与可选每日窗口正常展示", () => {
+  const gemMember = {
+    id: "g2", name: "qq***@gmail.com", rawName: "qq***@gmail.com", rawDisplay: "qqqq2283454603@gmail.com",
+    disabled: false, apiOn: true, usable: true, exhausted: false, exUntil: 0, status: "",
+    fiveHour: { remain: 60, used: 40, limit: 100, resetAt: R5H },
+    daily: { remain: 75, used: 25, limit: 100, resetAt: NOW + 12 * 3600e3 },
+    weekly: { remain: 98, used: 2, limit: 100, resetAt: RWK },
+    quotaAt: NOW - 10e3, updatedAt: NOW - 10e3
+  };
+  const ins = agInsight([agMember("A", "qq***@gmail.com", 0, 0)], { "mode:Gemini": { mode: "Gemini", name: "qq***@gmail.com", at: NOW } });
+  ins.quota.accountSets.gemini = { kind: "gemini", label: "Gemini", members: [gemMember] };
+  const v = buildQuotaChipView(ins, { model: "Gemini：gemini-2.5-pro" });
+  assert.ok(v);
+  assert.equal(v.label, "60%");
+  assert.equal(v.rows.find((r) => r.label === "5 小时")?.value, "剩余 60%");
+  assert.equal(v.rows.find((r) => r.label === "每日")?.value, "剩余 75%");
+  assert.equal(v.rows.find((r) => r.label === "每周")?.value, "剩余 98%");
 });

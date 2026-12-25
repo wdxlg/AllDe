@@ -18,23 +18,16 @@ const waiters = new Set();
 
 export const WAIT_FOR_EVENT_DEFINITION = {
   name: WAIT_FOR_EVENT_TOOL_NAME,
-  description: "Pause this turn without using tokens until an external event happens, then return what was recorded so you can continue. " +
-    "Use it when the user wants to set up a monitor and act later, e.g. 'when I press the hotkey, record X and continue'. " +
-    "Triggers: hotkey = the user presses Ctrl+Alt+M inside AllDe (asks for an optional note); " +
-    "global_hotkey = a system-wide hotkey that works while another app is focused (Windows only, default ctrl+alt+m, no note prompt); " +
-    "file = a file is created or modified (any outside script can signal by writing it; its text is recorded); " +
-    "process_exit = a process id exits; timer = after `seconds`. " +
-    "capture selects what each event records besides the time: note (hotkey only), clipboard, selection (active editor selection). " +
-    "count collects that many events before returning (default 1). Tell the user what to do before calling it. The user can stop it with the chat stop button.",
+  description: "Suspend turn at zero token cost until an external event fires, then return captured records. Triggers: hotkey (Ctrl+Alt+M in AllDe, optional note), global_hotkey (Windows system-wide, default ctrl+alt+m), file (created/modified, records text), process_exit (pid exits), timer (seconds). Tell the user how to trigger before calling.",
   inputSchema: {
     type: "object",
     properties: {
       trigger: { type: "string", enum: ["hotkey", "global_hotkey", "file", "process_exit", "timer"] },
-      prompt: { type: "string", description: "Short instruction shown to the user while waiting, e.g. '在游戏里遇到 bug 时按 Ctrl+Alt+M'." },
-      hotkey: { type: "string", description: "global_hotkey only, e.g. ctrl+alt+m, ctrl+shift+f9." },
-      path: { type: "string", description: "file trigger: absolute path, or relative to the workspace." },
-      pid: { type: "integer", description: "process_exit trigger: process id." },
-      seconds: { type: "number", description: "timer trigger: seconds to wait." },
+      prompt: { type: "string", description: "Short hint shown while waiting." },
+      hotkey: { type: "string", description: "global_hotkey combo (e.g. ctrl+alt+m)." },
+      path: { type: "string", description: "file trigger path (absolute or workspace-relative)." },
+      pid: { type: "integer", description: "process_exit PID." },
+      seconds: { type: "number", description: "timer wait seconds." },
       capture: { type: "array", items: { type: "string", enum: ["note", "clipboard", "selection"] } },
       count: { type: "integer", minimum: 1, maximum: MAX_COUNT },
       timeout_seconds: { type: "integer", minimum: 5, maximum: MAX_TIMEOUT_S }

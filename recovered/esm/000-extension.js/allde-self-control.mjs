@@ -70,15 +70,9 @@ export const ALLDE_CONTROL_TOOL_DEFINITION = {
   name: ALLDE_CONTROL_TOOL_NAME,
   title: "AllDe 全域配置管理（需弹窗审批）",
   description: [
-    "读取或修改 AllDe 软件自身的任何配置与资产（规则、人设、设置、主题、悬浮球、技能、插件、本地软件环境、斜杠指令、自定义工具、Hooks、工具开关、子代理、团队成员与画布、蓝图、自动化、工作流、工作项、模型提供商、模型分组、底层存储及工作台命令）。",
-    "只读操作（action=inspect/list/get）无需确认，建议修改前先 inspect 当前配置；",
-    "任何写操作（action=upsert/create/update/delete/toggle/select/set/run 等）都会自动向用户弹出审批确认框，展示修改摘要与前后对比，用户点击「批准并应用」后立即生效。",
-    "常用示例：",
-    "1) 查看全貌：{domain:'overview', action:'inspect'}；",
-    "2) 修改规则：{domain:'rules', action:'upsert_rule', preset:'chat'|'global'|组ID, name:'规则名', text:'规则正文', enabled:true, reason:'原因'}，或 action:'toggle_rule'/'delete_rule'/'save_preset'/'select_preset'/'save_file_rule'；",
-    "3) 修改人设：{domain:'personas', action:'save', id?:人设ID, name:'人设名', text:'人设系统提示词', activate_for?:'chat'|'collab'|'mcp'|'session'}，或 action:'activate'/'delete'；",
-    "4) 修改设置/主题/悬浮球：{domain:'settings', action:'set', key:'allde.chat.aiTitle', value:true}，{domain:'theme', action:'set', value:'Dark 2026'}，{domain:'floatball', action:'update', patch:{hotkey:'Ctrl+Alt+Space', showWorkspace:true}}；",
-    "5) 管理技能/软件环境/指令/工具/子代理/团队/自动化/提供商/任意存储：传对应 domain 与 payload/patch（如 {domain:'software', action:'inspect'|'search'|'install'|'upgrade', name:'ffmpeg'}）。"
+    "读取或修改 AllDe 自身配置与资产（overview / rules / personas / settings / theme / floatball / skills / plugins / software / commands / custom_tools / hooks / tools / subagents / team / blueprint / automations / workflows / work / providers / model_groups / storage / workbench_command）。",
+    "只读操作（inspect/list/get/read/search/status）免确认且自动脱敏密钥；修改前建议先 inspect；一切写操作强制弹出用户审批窗，批准后生效。",
+    "示例：{domain:'rules', action:'upsert_rule', preset:'chat'|'global', name, text, reason}；{domain:'personas', action:'save', name, text, activate_for:'chat'}；{domain:'settings', action:'set', key, value}；{domain:'software', action:'inspect'|'install', name:'ffmpeg'}。"
   ].join(""),
   inputSchema: {
     type: "object",

@@ -45,22 +45,22 @@ export const GOAL_USAGE = "用法：`/goal 目标 [--check \"验收命令\"] [--
 
 export function goalRoundPrompt(parsed, round, max, verdict) {
   const acceptance = parsed.check
-    ? `验收方式：每轮结束后系统会在工作区运行 \`${parsed.check}\`，退出码为 0 才算完成。不需要你自己宣布完成，但请在结束本轮前自己先跑一遍验收命令确认。`
-    : "验收方式：本轮结束时，如果目标已完全达成，在回答最后单独一行写 `GOAL_DONE`；如果还没完成、需要继续，最后单独一行写 `GOAL_CONTINUE: 下一步要做什么`。";
+    ? `验收规则：本轮结束后工作区将自动运行 \`${parsed.check}\`（退出码 0 视为通过）；结束本轮前请先自行执行该命令确认通过。`
+    : "验收规则：若目标已 100% 达成并验证，在回复末行单独输出 `GOAL_DONE`；若仍未完成，末行单独输出 `GOAL_CONTINUE: <下一轮具体待办>`。";
   if (round <= 1) {
     return [
       `【目标循环 第 ${roundLabel(1, max)} 轮】`,
       `目标：${parsed.goal}`,
       acceptance,
-      "这一轮尽量多推进，不要停下来问确认；遇到真正无法自行决定的问题再说明。"
+      "请在单轮内最大化推进实现与验证，非真实外部阻塞切勿停下询问。"
     ].join("\n\n");
   }
   return [
-    `【目标循环 第 ${roundLabel(round, max)} 轮】目标还没达成，继续。`,
+    `【目标循环 第 ${roundLabel(round, max)} 轮】目标尚未达成，继续推进。`,
     `目标：${parsed.goal}`,
-    verdict?.feedback ? `上一轮的验收结果：\n${verdict.feedback}` : "",
+    verdict?.feedback ? `上一轮验收反馈：\n${verdict.feedback}` : "",
     acceptance,
-    "先根据上面的结果找出原因，再修复；不要重复已经做过且无效的尝试。"
+    "请先定位上轮未通过的根因再修改验证，禁止原样重复已失败的做法。"
   ].filter(Boolean).join("\n\n");
 }
 

@@ -372,15 +372,15 @@ const def = (name, title, description, properties, required = [], readOnly = fal
 });
 const statusEnum = { type: 'string', enum: WORK_STATUSES };
 export const WORK_TOOL_DEFINITIONS = [
-  def('work_list', '列出工作项', '「工作」看板：按项目/状态/负责人列出工作项（不含评论）。mine=true 只看指派给本对话的。', { project: str('项目 ID 或名称。'), status: { type: 'array', items: statusEnum, description: '状态过滤。' }, mine: { type: 'boolean' }, include_closed: { type: 'boolean', description: '包含 done/cancelled（默认否）。' }, limit: { type: 'integer', minimum: 1, maximum: 200 } }, [], true),
-  def('work_get', '读取工作项', '读取一个工作项的完整描述、评论、活动记录与当前 revision。', { id: str('work_list 返回的 ID。') }, ['id'], true),
-  def('work_create', '创建工作项', '新建工作项（默认 todo；backlog=停车场）。不能直接建为 done。', { title: str('标题。'), description: str('目标与验收标准。'), project: str('项目 ID 或名称；名称不存在时新建。'), status: { type: 'string', enum: ['backlog', 'todo', 'in_progress'] }, priority: { type: 'string', enum: WORK_PRIORITIES }, assign_to_me: { type: 'boolean' } }, ['title']),
-  def('work_update', '更新工作项', '按 expected_revision 修改：status（开工 in_progress；交付 in_review 必带 summary；blocked 必带 blocked_reason；done 只能由用户设）、comment、assignee（me/user/none）、标题/描述/优先级。纯问答不要改状态。', { id: str('工作项 ID。'), expected_revision: { type: 'integer', minimum: 1 }, status: statusEnum, summary: str('交付摘要：做了什么、如何验证、遗留项。'), blocked_reason: str('受阻原因。'), comment: str('评论。'), assignee: { type: 'string', enum: ['me', 'user', 'none'] }, title: str('新标题。'), description: str('新描述。'), priority: { type: 'string', enum: WORK_PRIORITIES } }, ['id', 'expected_revision']),
-  def('work_claim', '领取工作项', '把工作项指派给本对话并置 in_progress，关联当前任务卡、记录 Git 基线。开始动手前调用。', { id: str('工作项 ID。'), expected_revision: { type: 'integer', minimum: 1 } }, ['id'])
+  def('work_list', '列出工作项', '按项目/状态/负责人只读列出「工作」看板项（mine=true 仅看本对话）。', { project: str('项目 ID 或名称。'), status: { type: 'array', items: statusEnum, description: '状态过滤。' }, mine: { type: 'boolean' }, include_closed: { type: 'boolean', description: '含 done/cancelled（默认否）。' }, limit: { type: 'integer', minimum: 1, maximum: 200 } }, [], true),
+  def('work_get', '读取工作项', '只读读取工作项完整描述、评论、活动记录与当前 revision。', { id: str('work_list 返回的 ID。') }, ['id'], true),
+  def('work_create', '创建工作项', '新建工作项（默认 todo；backlog=待规划；禁止直接建为 done）。', { title: str('标题。'), description: str('目标与验收标准。'), project: str('项目 ID 或名称（不存在则新建）。'), status: { type: 'string', enum: ['backlog', 'todo', 'in_progress'] }, priority: { type: 'string', enum: WORK_PRIORITIES }, assign_to_me: { type: 'boolean' } }, ['title']),
+  def('work_update', '更新工作项', '按 expected_revision 更新：status（开工 in_progress；交付 in_review 必带 summary；blocked 必带 blocked_reason；done 仅用户可设；纯问答勿改状态）、comment、assignee(me/user/none)、标题/描述/优先级。', { id: str('工作项 ID。'), expected_revision: { type: 'integer', minimum: 1 }, status: statusEnum, summary: str('交付摘要（改动、验证、遗留）。'), blocked_reason: str('受阻原因。'), comment: str('评论。'), assignee: { type: 'string', enum: ['me', 'user', 'none'] }, title: str('新标题。'), description: str('新描述。'), priority: { type: 'string', enum: WORK_PRIORITIES } }, ['id', 'expected_revision']),
+  def('work_claim', '领取工作项', '开工前认领工作项并置 in_progress，自动绑定当前任务卡与 Git 基线。', { id: str('工作项 ID。'), expected_revision: { type: 'integer', minimum: 1 } }, ['id'])
 ];
 export const WORK_TOOL_NAMES = new Set(WORK_TOOL_DEFINITIONS.map(t => t.name));
 export const READ_ONLY_WORK_TOOL_NAMES = new Set(['work_list', 'work_get']);
-export const WORK_BRIDGE_RULE = '「工作」看板：work_list/work_get/work_create/work_update/work_claim。动手前 work_claim 或置 in_progress；交付置 in_review 并附 summary；done 只由用户设；纯问答不改状态；blocked 必写原因；修改带 expected_revision。';
+export const WORK_BRIDGE_RULE = '「工作」看板（work_list/work_get/work_create/work_update/work_claim）：开工前 work_claim 或置 in_progress；交付置 in_review 附 summary；done 仅用户可设；纯问答不改状态；blocked 必写原因；修改必带 expected_revision。';
 
 function compactItem(item, projects) {
   const p = projects.find(x => x.id === item.projectId);

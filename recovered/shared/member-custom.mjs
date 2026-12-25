@@ -210,15 +210,15 @@ export function publicMemberCustom(value = {}) { const out = {}; for (const key 
 export function memberPromptLayer(member) {
   if (!member) return '';
   const lines = [];
-  if (member.goal) lines.push('目标（交付物与验收标准）：\n' + member.goal);
-  if (member.backstory) lines.push('背景 / 专长（技术栈、风格、禁忌）：\n' + member.backstory);
+  if (member.goal) lines.push('目标与验收标准：\n' + member.goal);
+  if (member.backstory) lines.push('专长与风格约束：\n' + member.backstory);
   const limits = [];
-  if (Array.isArray(member.tools)) limits.push('可用工具类别：' + (member.tools.length ? member.tools.map(t => MEMBER_TOOL_CATEGORIES.find(c => c.id === t)?.label || (t.startsWith('mcp:') ? 'MCP ' + t.slice(4) : t)).join('、') : '仅协作/计划类工具'));
-  if (member.writeScope?.length) limits.push('只允许写入：' + member.writeScope.join('、') + '（范围外的写入会被工具直接拒绝）');
-  if (member.confirm?.length) limits.push('以下操作需要用户批准后才执行：' + member.confirm.map(k => MEMBER_CONFIRM_KINDS.find(c => c.id === k)?.label || k).join('、'));
-  if (limits.length) lines.push('本成员的权限设置：\n- ' + limits.join('\n- '));
+  if (Array.isArray(member.tools)) limits.push('可用工具：' + (member.tools.length ? member.tools.map(t => MEMBER_TOOL_CATEGORIES.find(c => c.id === t)?.label || (t.startsWith('mcp:') ? 'MCP ' + t.slice(4) : t)).join('、') : '仅协作/计划类工具'));
+  if (member.writeScope?.length) limits.push('写入白名单：' + member.writeScope.join('、') + '（越界自动拒绝）');
+  if (member.confirm?.length) limits.push('需用户审批：' + member.confirm.map(k => MEMBER_CONFIRM_KINDS.find(c => c.id === k)?.label || k).join('、'));
+  if (limits.length) lines.push('成员权限：\n- ' + limits.join('\n- '));
   if (!lines.length) return member.portLayer || '';
-  return (member.portLayer || '') + `\n\n## 成员「${member.name || ''}」的个人设定（叠加在上面的岗位职责与共享规则之上，不替代它们；冲突时以岗位职责、规则和授权为准）\n` + lines.join('\n\n');
+  return (member.portLayer || '') + `\n\n## 成员「${member.name || ''}」个人设定（冲突时以岗位职责、共享规则与授权为准）\n` + lines.join('\n\n');
 }
 
 // ---------------------------------------------------------------- tools

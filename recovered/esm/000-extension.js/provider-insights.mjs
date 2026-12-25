@@ -971,22 +971,22 @@ function readArenaAccountPools(tpDir, dataRoot) {
     }
   }
 
-  // Gemini（gemini-web2api）：按账号启用 / 停用
+  // Gemini（与反重力共用活动账号池，不再读废弃的 gemini-web2api/accounts.json）
   {
-    const j = safeReadJson(path.join(tpDir, "gemini-web2api", "accounts.json"));
-    const arr = Array.isArray(j) ? j : Array.isArray(j?.accounts) ? j.accounts : [];
-    if (arr.length) {
-      let ok = 0, off = 0;
-      for (const a of arr) {
-        if (!a || typeof a !== "object") continue;
-        if (a.disabled || a.apiOff) off += 1; else ok += 1;
+    const gemSet = readGeminiAccountSet(tpDir);
+    if (gemSet && gemSet.members.length) {
+      let ok = 0, warn = 0, off = 0, apiOff = 0;
+      for (const m of gemSet.members) {
+        if (m.disabled) { off += 1; continue; }
+        if (m.apiOn === false) { off += 1; apiOff += 1; continue; }
+        if (m.exhausted || !m.usable) warn += 1; else ok += 1;
       }
       pools.push({
         id: "gemini", kind: "gemini", type: "accounts", label: "Gemini 账号池", unit: "号", isFreePool: true,
-        remain: ok, used: 0, total: arr.length, ratio: arr.length ? ok / arr.length : null,
-        accounts: arr.length, healthyAccounts: ok,
-        segments: { ok, warn: 0, err: 0, off },
-        badge: `${ok} 个启用${off ? ` · ${off} 个停用` : ""}`
+        remain: ok, used: warn, total: gemSet.members.length, ratio: gemSet.members.length ? ok / gemSet.members.length : null,
+        accounts: gemSet.members.length, healthyAccounts: ok, apiOffAccounts: apiOff,
+        segments: { ok, warn, err: 0, off },
+        badge: [!ok && apiOff ? `API 全关（${apiOff} 号）` : `${ok}/${gemSet.members.length} 号可用`, warn ? `${warn} 号用完` : "", apiOff && ok ? `${apiOff} 号 API 关` : ""].filter(Boolean).join(" · ")
       });
     }
   }
@@ -1209,7 +1209,7 @@ const AG_FAMILY_LABEL = { claude: "Claude", argon: "Gemini Argon", image: "生�
 // StripModelPrefix + NormalizeClaudeAndSuffix
 function agCleanModel(model) {
   let m = String(model || "").trim();
-  for (let i = 0; i < 4; i++) { const s = m.replace(/^(反重力[：:]|antigravity\/|models\/)/i, "").trim(); if (s === m) break; m = s; }
+  for (let i = 0; i < 4; i++) { const s = m.replace(/^(?:反重力\s*(?:gemini)?\s*[：:]|antigravity(?:-gemini)?\/|gemini-web\/|gemini\s*[：:]|gemini\/|models\/)\s*/i, "").trim(); if (s === m) break; m = s; }
   m = m.replace(/(\s*\[1m\]|-1m)$/i, "").trim();
   if (/^claude-/i.test(m)) m = m.replace(/(\d)\.(\d)/g, "$1-$2").replace(/^(claude-[a-z0-9-]+)-\d{8}$/i, "$1");
   return m.toLowerCase();
@@ -1258,21 +1258,32 @@ function agWindowMinutes(win) {
   return h ? Number(h[1]) * 60 : /week/i.test(win) ? 10080 : /day|daily/i.test(win) ? 1440 : /month/i.test(win) ? 43200 : 0;
 }
 // allde-quota-patch-20261215: 网关追踪里最近一次「[反重力] 选中 X」（按追踪的模式名记，不会被同分类下 Gemini 网页版的「选中」盖掉）
-function agLastPickFrom(lastPicks) {
+function agLastPickFrom(lastPicks, model = "", members = null) {
   if (!lastPicks || typeof lastPicks !== "object") return null;
-  let best = null;
-  for (const [k, v] of Object.entries(lastPicks)) {
-    if (!k.startsWith("mode:") || !v || !/反重力|antigravity/i.test(String(v.mode || ""))) continue;
-    if (!best || Number(v.at) > Number(best.at)) best = v;
+  const pickBy = (re) => {
+    let best = null;
+    for (const [k, v] of Object.entries(lastPicks)) {
+      if (!k.startsWith("mode:") || !v || !re.test(String(v.mode || ""))) continue;
+      if (!best || Number(v.at) > Number(best.at)) best = v;
+    }
+    return best;
+  };
+  if (model && arenaGeminiWebModel(model)) {
+    const gp = pickBy(/gemini/i);
+    if (gp) {
+      if (!Array.isArray(members) || !members.length) return gp;
+      const low = String(gp.name || "").trim().toLowerCase();
+      if (low && members.some((m) => String(m?.name || "").trim().toLowerCase() === low || String(m?.id || "").trim().toLowerCase() === low)) return gp;
+    }
   }
-  return best;
+  return pickBy(/反重力|antigravity/i);
 }
-// allde-quota-patch-20261215: Gemini 网页版模型（Gemini：/ Gemini: / gemini/ / gemini-web/ 前缀）——没有额度数据；
-//   它和反重力共用 sk-arena-ag- 密钥，所以先按模型前缀认出来，优先于按密钥类别
+// Gemini 前缀模型（Gemini：/ Gemini: / gemini/ / gemini-web/ / 反重力Gemini：/ antigravity-gemini/）；
+// 读取真实 Gemini 网页端（gemini.google.com/usage）5 小时 / 每周额度，独立于反重力 CLI（agy usage）额度
 function arenaGeminiWebModel(model) {
   const s = String(model || "").trim();
   if (!s) return false;
-  return /^(gemini\s*[：:]|gemini-web\/)/i.test(s) || detectArenaModelPrefixKind(s) === "gemini";
+  return /^(?:gemini\s*[：:]|gemini\/|gemini-web\/|antigravity-gemini\/|反重力\s*gemini\s*[：:])/i.test(s) || detectArenaModelPrefixKind(s) === "gemini";
 }
 // 已过重置时间的窗口不展示，不能把预测的回满当成实测值。
 // allde-ag-real-quota-20261216: agy usage 剩余比例精度到万分之一；整数四舍五入会把 0.9967 显示成「100%」（像没用过），
@@ -1322,7 +1333,8 @@ function agServingView(set, ctx) {
     const r = w ? w.ratio : null;
     return { label: x.m.name, value: br.length ? br.map((b) => `${b.label} ${agPctText(b.ratio)}`).join(" · ") : "—", ratio: r, tone: x.eligible ? (r !== null ? quotaToneByRatio(r) : "") : "err", sub: [w && w.sub ? w.sub : "", status(x)].filter(Boolean).join(" · ") };
   };
-  if (!eligible.length) return arenaNoneView("反重力", list.slice(0, 6).map(shortRow));
+  const titlePrefix = String(ctx?.kindLabel || "").trim() || "反重力";
+  if (!eligible.length) return arenaNoneView(titlePrefix, list.slice(0, 6).map(shortRow));
   const lp = ctx.lastPick;
   let pick = lp && lp.name && Number(lp.at) > Date.now() - 30 * 60e3 ? eligible.find((x) => x.m.name === lp.name) : null;
   if (!pick) pick = eligible[0];
@@ -1332,7 +1344,7 @@ function agServingView(set, ctx) {
   if (rows.length && pick.m.agy === false) rows[rows.length - 1].sub = [rows[rows.length - 1].sub, "agy 未登录"].filter(Boolean).join(" · ");
   if (!rows.length) return null; // 该账号没有这个模型的额度数据
   const worst = primaryQuotaRow(rows) || rows[0];
-  return { kind: "limit", ratio: worst.ratio, tone: worst.tone, label: agPctText(worst.ratio), title: `反重力 · ${pick.m.name}`, rows, account: { name: pick.m.name, plan: pick.m.tier } };
+  return { kind: "limit", ratio: worst.ratio, tone: worst.tone, label: agPctText(worst.ratio), title: `${titlePrefix} · ${pick.m.name}`, rows, account: { name: pick.m.name, plan: pick.m.tier } };
 }
 
 // hark-quota-adapt-20261215: 全部额度用完时标签写「额度用完」（不再笼统「无可用号」）
@@ -1593,13 +1605,98 @@ function doubaoRows(m) {
   return m.limits.map((l) => quotaExhaustedRow(l.label, l.until, true)); // hark-quota-adapt-20261215
 }
 
-// Gemini（gemini-web2api）：网页版没有额度数据，只有账号启用 / API 开关；全部不可用时才有可显示的状态
+// Gemini 网页端：账号列表以反重力活动号池为准（GeminiWebRuntime 共用反重力号池，不再读废弃的 gemini-web2api/accounts.json），
+// 额度仅读取真实 Gemini 网页端缓存（gemini-web2api/quota-cache.json v2+，5 小时 / 每日 / 每周窗口），绝不混用反重力 CLI（agy usage）额度。
 function readGeminiAccountSet(tpDir) {
-  const j = safeReadJson(path.join(tpDir, "gemini-web2api", "accounts.json"));
-  const arr = Array.isArray(j) ? j : Array.isArray(j?.accounts) ? j.accounts : [];
-  if (!arr.length) return null;
-  const members = arr.filter((a) => a && typeof a === "object").map((a) => ({ id: String(a.id || ""), name: arenaTraceMask(a.email || a.id), usable: !a.disabled && !a.apiOff, status: [a.disabled ? "已停用" : "", !a.disabled && a.apiOff ? "API 关" : ""].filter(Boolean).join(" · ") }));
-  return { kind: "gemini", label: "Gemini", members };
+  const dir = path.join(tpDir, "gemini-web2api");
+  const qc = safeReadJson(path.join(dir, "quota-cache.json"));
+  // v1 缓存曾把 GraphQL 0..1 小数误按 0..100 写入（40% 已用写成 99.6% 剩余），仅采信 version >= 2
+  const qMap = qc && Number(qc.version) >= 2 && qc.accounts && typeof qc.accounts === "object" ? qc.accounts : {};
+  const now = Date.now();
+  const readWin = (w) => {
+    if (!w || typeof w !== "object") return null;
+    const rem0 = toFiniteNum(w.remainingPct);
+    const used0 = toFiniteNum(w.usedPct);
+    if (rem0 === null && used0 === null) return null;
+    const remain = Math.max(0, Math.min(100, rem0 !== null ? rem0 : 100 - used0));
+    const used = Math.max(0, Math.min(100, used0 !== null ? used0 : 100 - remain));
+    const resetAt = servingTsMs(w.resetAtUtc ?? w.resetAt);
+    if (resetAt > 0 && resetAt <= now) return null;
+    return { remain, used, limit: 100, resetAt };
+  };
+  const qById = new Map(), qByEmail = new Map(), qByMasked = new Map();
+  for (const [k, v] of Object.entries(qMap)) {
+    if (!v || typeof v !== "object") continue;
+    const email = String(v.email || k || "").trim();
+    const accId = String(v.accountId || "").trim().toLowerCase();
+    if (accId) qById.set(accId, v);
+    if (email) {
+      qByEmail.set(email.toLowerCase(), v);
+      const masked = arenaTraceMask(email).toLowerCase();
+      if (masked && !qByMasked.has(masked)) qByMasked.set(masked, v);
+    }
+  }
+  const buildMember = ({ id, rawDisplay, masked, disabled, apiOff, quota }) => {
+    const q = quota || null;
+    const fiveHour = readWin(q?.fiveHour);
+    const daily = readWin(q?.daily);
+    const weekly = readWin(q?.weekly);
+    const quotaAt = servingTsMs(q?.updatedAtUtc ?? q?.updatedAt);
+    const ex5 = fiveHour && fiveHour.remain <= 0;
+    const exD = daily && daily.remain <= 0;
+    const exW = weekly && weekly.remain <= 0;
+    const exhausted = !!(ex5 || exD || exW);
+    const exUntil = Math.max(ex5 ? (fiveHour.resetAt || 0) : 0, exD ? (daily.resetAt || 0) : 0, exW ? (weekly.resetAt || 0) : 0);
+    return {
+      id, [quotaMember]: memberDigest("gemini", id),
+      name: masked, rawName: masked, rawDisplay,
+      disabled, apiOn: !apiOff,
+      fiveHour, daily, weekly, quotaAt, updatedAt: quotaAt,
+      quotaError: String(q?.error || "").trim(),
+      usable: !disabled && !apiOff && !exhausted,
+      exhausted: !disabled && !apiOff && exhausted,
+      exUntil,
+      status: [disabled ? "已停用" : "", !disabled && apiOff ? "API 关" : ""].filter(Boolean).join(" · ")
+    };
+  };
+  const agSet = readAgAccountSet(tpDir);
+  const members = [];
+  if (agSet && Array.isArray(agSet.members) && agSet.members.length) {
+    for (const m of agSet.members) {
+      const idLow = String(m.id || "").trim().toLowerCase();
+      const nameLow = String(m.name || "").trim().toLowerCase();
+      const q = qById.get(idLow) || qByEmail.get(nameLow) || qByMasked.get(nameLow) || null;
+      const disabled = !!(m.disabled || m.blocked);
+      const apiOff = m.apiOn === false || m.agy === false;
+      members.push(buildMember({ id: m.id, rawDisplay: String(q?.email || m.name || m.id), masked: m.name, disabled, apiOff, quota: q }));
+    }
+  } else {
+    for (const [k, v] of Object.entries(qMap)) {
+      if (!v || typeof v !== "object") continue;
+      const email = String(v.email || k || "").trim();
+      if (!email) continue;
+      const id = String(v.accountId || email);
+      members.push(buildMember({ id, rawDisplay: email, masked: arenaTraceMask(email), disabled: false, apiOff: false, quota: v }));
+    }
+  }
+  return members.length ? { kind: "gemini", label: "Gemini", members } : null;
+}
+function geminiRows(m) {
+  const rows = [];
+  const now = Date.now();
+  if (m.fiveHour && (!m.fiveHour.resetAt || m.fiveHour.resetAt > now)) {
+    const r = quotaClamp01(m.fiveHour.remain / 100);
+    rows.push({ label: "5 小时", windowMin: 300, remain: m.fiveHour.remain, total: 100, unit: "%", resetAt: m.fiveHour.resetAt, value: `剩余 ${agPctText(r)}`, ratio: r, tone: quotaToneByRatio(r), sub: m.fiveHour.resetAt > now ? `${quotaFmtTime(m.fiveHour.resetAt)} 重置` : "" });
+  }
+  if (m.daily && (!m.daily.resetAt || m.daily.resetAt > now)) {
+    const r = quotaClamp01(m.daily.remain / 100);
+    rows.push({ label: "每日", windowMin: 1440, remain: m.daily.remain, total: 100, unit: "%", resetAt: m.daily.resetAt, value: `剩余 ${agPctText(r)}`, ratio: r, tone: quotaToneByRatio(r), sub: m.daily.resetAt > now ? `${quotaFmtTime(m.daily.resetAt)} 重置` : "" });
+  }
+  if (m.weekly && (!m.weekly.resetAt || m.weekly.resetAt > now)) {
+    const r = quotaClamp01(m.weekly.remain / 100);
+    rows.push({ label: "每周", windowMin: 10080, remain: m.weekly.remain, total: 100, unit: "%", resetAt: m.weekly.resetAt, value: `剩余 ${agPctText(r)}`, ratio: r, tone: quotaToneByRatio(r), sub: m.weekly.resetAt > now ? `${quotaFmtTime(m.weekly.resetAt)} 重置` : "" });
+  }
+  return rows;
 }
 
 // hark-chat-quota-20261215: Agent2Api（插件：agent2api/<提供商>/<模型>）。模型助手没有落盘的额度数字：
@@ -1896,7 +1993,10 @@ function buildArenaAccountView(kind, set, ctx) {
   if (kind === "dia") return arenaPickServing("Dia", set.members, ctx, (m) => m.balance ? [arenaAmountRow("可用额度", m.balance.remain, m.balance.limit, m.balance.unit, m.balance.resetAt)] : [], null);
   if (kind === "official") return arenaPickServing("官方", set.members, ctx, officialRows, null);
   if (kind === "plugin") return agent2apiServingView(set, ctx); // hark-chat-quota-20261215
-  if (kind === "gemini") return set.members.some((m) => m.usable) ? null : arenaNoneView("Gemini", set.members.slice(0, 6).map((m) => ({ label: m.name, value: "—", ratio: null, tone: "err", sub: m.status })));
+  if (kind === "gemini") {
+    if (set.members.some((m) => geminiRows(m).length > 0)) return arenaPickServing("Gemini", set.members, ctx, geminiRows, null);
+    return set.members.some((m) => m.usable) ? null : arenaNoneView("Gemini", set.members.slice(0, 6).map((m) => ({ label: m.name, value: "—", ratio: null, tone: "err", sub: m.status })));
+  }
   return null;
 }
 
@@ -2114,7 +2214,7 @@ function arenaPoolFiles(tpDir, dataRoot) {
     path.join(tpDir, "doubao", "accounts.json"), path.join(tpDir, "official", "verified_models.json"),
     path.join(tpDir, "official", "rate-limit.json"), path.join(tpDir, "antigravity", "data", "synced_models.json"),
     path.join(tpDir, "chatgpt2api", "data", "accounts.json"), path.join(tpDir, "infinall", "accounts.json"),
-    path.join(tpDir, "gemini-web2api", "accounts.json"), path.join(tpDir, "dia", "DiaConsole", "accounts.json"), path.join(tpDir, "dia", "list-cache.json"),
+    path.join(tpDir, "gemini-web2api", "quota-cache.json"), path.join(tpDir, "dia", "DiaConsole", "accounts.json"), path.join(tpDir, "dia", "list-cache.json"),
     path.join(tpDir, "cursor", "accounts.json"), path.join(tpDir, "devin", "accounts.json"), path.join(tpDir, "official", "config.json"),
     path.join(tpDir, "infinall", "promo.json"), path.join(tpDir, "antigravity", "data", "quota-summary.json"), path.join(tpDir, "kiro", "quota-summary.json"),
     // hark-quota-accounts-20261214: 单号额度的数据文件
@@ -3425,8 +3525,12 @@ function buildArenaPoolView(ov) {
 const ARENA_EXTRA_MODEL_PREFIXES = [["gpt：", "chatgpt2api"], ["gpt:", "chatgpt2api"], ["gx/", "chatgpt2api"], ["gx:", "chatgpt2api"], ["gx：", "chatgpt2api"]];
 function arenaPoolKindForModel(model) {
   const k = detectArenaModelPrefixKind(model);
-  if (k) return arenaScopeBaseKind(k);
+  if (k) {
+    const base = arenaScopeBaseKind(k);
+    return base === "gemini" ? "antigravity" : base;
+  }
   const low = String(model || "").trim().toLowerCase();
+  if (/^(?:gemini\s*[：:]|gemini\/|gemini-web\/|antigravity-gemini\/|反重力\s*gemini\s*[：:])/i.test(low)) return "antigravity";
   for (const [p, kind] of ARENA_EXTRA_MODEL_PREFIXES) if (low.startsWith(p)) return kind;
   return "";
 }
@@ -3749,12 +3853,12 @@ function buildArenaServingView(sp, ctx) {
 }
 
 // 首次打开对话不等待健康探测、历史统计或远端余额。只读与本机端口匹配的数据目录。
-const routedKinds = new Set(["workbuddy", "qoder", "kiro", "chatgpt2api", "antigravity", "aws", "hark", "lingxi", "infinall", "doubao", "plugin", "cursor", "devin", "dia", "official"]);
+const routedKinds = new Set(["workbuddy", "qoder", "kiro", "chatgpt2api", "antigravity", "gemini", "aws", "hark", "lingxi", "infinall", "doubao", "plugin", "cursor", "devin", "dia", "official"]);
 function localArenaInsight(runtime, force = false) {
   const found = findArenaTpDirForRuntime(runtime);
   if (!found?.tpDir) return null;
   const { tpDir: tp, dataRoot: root, rec, matched, port } = found;
-  const kind = ["all", "category", "caller"].includes(rec.arenaBaseKind) ? arenaPoolKindForModel(runtime.model) || arenaScopeBaseKind(runtime.arenaKind) : rec.arenaBaseKind;
+  const kind = arenaGeminiWebModel(runtime.model) ? "gemini" : (["all", "category", "caller"].includes(rec.arenaBaseKind) ? arenaPoolKindForModel(runtime.model) || arenaScopeBaseKind(runtime.arenaKind) : rec.arenaBaseKind);
   if (!routedKinds.has(kind) && !runtime.allowUnrouted) return null;
   if (matched) pollArenaPoolChanges();
   const fresh = force || !matched || Date.now() - matched.fetchedAt > ARENA_TTL_MS;
@@ -3803,13 +3907,14 @@ function selectSessionMember(ctx, items, receipt) {
 // 空 requestId 表示空对话。成员过滤和可比较数值同时供浮层、请求与回复消耗使用。
 function arenaScopeSnapshot(q, meta) {
   const model = String(meta.model || "");
-  const kind = arenaGeminiWebModel(model) ? "gemini" : routedKinds.has(q.arenaBaseKind) ? q.arenaBaseKind : costArenaPoolKind(q, model) || q.arenaBaseKind || "";
+  const isGeminiModel = arenaGeminiWebModel(model);
+  const kind = isGeminiModel ? "gemini" : routedKinds.has(q.arenaBaseKind) ? q.arenaBaseKind : costArenaPoolKind(q, model) || q.arenaBaseKind || "";
   const pool = q.scopedPool?.kind === kind ? q.scopedPool : q.pools?.find((p) => p.kind === kind);
   const set = q.accountSets?.[kind] || pool;
   const ch = gptModelChannel(model);
   const codex = kind === "chatgpt2api" && ["codex", "dot"].includes(ch.ch);
   const regional = kind === "workbuddy" || kind === "qoder";
-  const label = codex ? "Codex" : kind === "chatgpt2api" ? (ch.ch === "image" ? "GPT 生图" : "GPT 网页") :
+  const label = isGeminiModel ? "Gemini" : codex ? "Codex" : kind === "chatgpt2api" ? (ch.ch === "image" ? "GPT 生图" : "GPT 网页") :
     (regional && q.region && q.arenaKindLabel) || set?.label || OC_ARENA_CATEGORY_META[kind]?.label || q.arenaKindLabel || "模型助手";
   const turnKey = quotaTurnKey(meta.requestId, model);
   const tpDir = q[quotaTpDir] || "";
@@ -3941,6 +4046,17 @@ function arenaMemberReading(ctx, m) {
       add({ label: agWindowLabel(b.win), windowMin: agWindowMinutes(b.win), value: `剩余 ${agPctText(r)}`, ratio: r, tone: quotaToneByRatio(r), sub: b.resetAt ? `${quotaFmtTime(b.resetAt)} 重置` : "" }, r * 100, "%", 100, b.resetAt);
       if (!r) exhausted = true;
     }
+  } else if (kind === "gemini") {
+    if (m.fiveHour) {
+      const r = quotaClamp01(m.fiveHour.remain / 100);
+      add({ label: "5 小时", windowMin: 300, value: `剩余 ${agPctText(r)}`, ratio: r, tone: quotaToneByRatio(r), sub: m.fiveHour.resetAt > now ? `${quotaFmtTime(m.fiveHour.resetAt)} 重置` : "" }, m.fiveHour.remain, "%", 100, m.fiveHour.resetAt);
+      if (m.fiveHour.remain <= 0) exhausted = true;
+    }
+    if (m.weekly) {
+      const r = quotaClamp01(m.weekly.remain / 100);
+      add({ label: "每周", windowMin: 10080, value: `剩余 ${agPctText(r)}`, ratio: r, tone: quotaToneByRatio(r), sub: m.weekly.resetAt > now ? `${quotaFmtTime(m.weekly.resetAt)} 重置` : "" }, m.weekly.remain, "%", 100, m.weekly.resetAt);
+      if (m.weekly.remain <= 0) exhausted = true;
+    }
   } else if (kind === "aws") {
     amount("每月", m.monthly, m.unit);
     if (m.session?.limit || m.session?.remain) amount("会话", m.session, m.unit);
@@ -4018,9 +4134,6 @@ function arenaMemberReading(ctx, m) {
 }
 
 function arenaScopedChip(q, meta) {
-  if (arenaGeminiWebModel(meta.model)) {
-    return buildArenaAccountView("gemini", q.accountSets ? q.accountSets.gemini : null, { model: meta.model, lastPick: null, region: "", kindLabel: "Gemini" });
-  }
   const { label, items, turn, turnKey, regional, region, pool, kind, pick, confirmed, slot } = arenaScopeSnapshot(q, meta);
   const title = `${label} · ${turnKey ? "当前实例" : "号池"}`;
   const info = (text, sub) => ({ title, kind: turnKey ? "accounts" : "pool", label: text, ratio: null, rows: [{ label: "状态", value: text, sub }] });
@@ -4029,7 +4142,7 @@ function arenaScopedChip(q, meta) {
     if (!regional && pool && !pool.members && (pool.type === "accounts" || pool.type === "count")) return { ...poolOnlyView(pool, label), title, ratio: null, kind: "pool" };
     return null;
   }
-  if (kind === "antigravity" && items.length && items.every((x) => !x.rows.length && x.state !== "empty" && x.state !== "limited")) return null;
+  if ((kind === "antigravity" || kind === "gemini") && items.length && items.every((x) => !x.rows.length && x.state !== "empty" && x.state !== "limited")) return null;
   if (["plugin", "doubao", "official", "dia"].includes(kind) && items.length && items.every((x) => x.state === "absent")) return null;
   if (turnKey) {
     const x = slot ? pick : items.find((item) => item.key && item.key === turn?.current) || (items.length === 1 && items[0].eligible ? items[0] : null);
@@ -4070,7 +4183,7 @@ function arenaScopedChip(q, meta) {
   const knownItems = items.filter((x) => x.eligible && x.state === "known" && x.main);
   if (items.length === 1 && knownItems.length === 1) {
     const single = knownItems[0], row = single.main, ratio = row?.ratio ?? null;
-    const text = single.unlimited ? "不限额" : row?.unit === "%" ? (kind === "antigravity" ? agPctText(ratio) : quotaPct(ratio)) : `${quotaFmtAmt(row.remain)} ${row.unit}`;
+    const text = single.unlimited ? "不限额" : row?.unit === "%" ? ((kind === "antigravity" || kind === "gemini") ? agPctText(ratio) : quotaPct(ratio)) : `${quotaFmtAmt(row.remain)} ${row.unit}`;
     return { title: `${label} · ${single.name}`, kind: single.unlimited ? "free" : ratio !== null ? "limit" : "accounts", account: { name: single.name }, label: text, ratio, tone: quotaToneByRatio(ratio), summary, rows: single.rows };
   }
   const ratios = knownItems.map((x) => x.main?.ratio).filter((r) => r !== null && r !== void 0 && Number.isFinite(r));
@@ -4091,10 +4204,6 @@ function buildQuotaChipView(insight, meta = {}) {
   const done = (v) => ({ ...base, ...v });
 
   if (q?.mode === "arena" && typeof meta.requestId === "string") {
-    if (arenaGeminiWebModel(base.model)) {
-      const gv = arenaScopedChip(q, meta);
-      return gv ? done(gv) : null;
-    }
     const view = arenaScopedChip(q, meta);
     if (q.callerBudget) {
       const cb = q.callerBudget;
@@ -4119,12 +4228,6 @@ function buildQuotaChipView(insight, meta = {}) {
   // 1) Arena 模型助手：调用方预算 → 实际服务所选模型的账号 → 号池
   if (q && q.mode === "arena") {
     const pools = Array.isArray(q.pools) ? q.pools : [];
-    // allde-quota-patch-20261215: Gemini 网页版模型先按模型前缀判断（优先于密钥类别和调用方预算）：不显示任何额度 / 窗口，
-    //   只保留原有的「全部账号不可用」状态（buildArenaAccountView gemini：有可用号时返回 null）
-    if (arenaGeminiWebModel(base.model)) {
-      const gv = buildArenaAccountView("gemini", q.accountSets ? q.accountSets.gemini : null, { model: base.model, lastPick: null, region: "", kindLabel: "Gemini" });
-      return gv ? done(gv) : null;
-    }
     const codexRows = codexWindowRows(rl);
     if (q.callerBudget) {
       const cb = q.callerBudget;
@@ -4152,12 +4255,15 @@ function buildQuotaChipView(insight, meta = {}) {
     const regionLabel = region ? String(q.arenaKindLabel || "") : "";
     const keyKind0 = q.arenaBaseKind ? arenaScopeBaseKind(q.arenaBaseKind) : "";
     const keyKind = keyKind0 && ARENA_ACCOUNT_KINDS.has(keyKind0) ? keyKind0 : "";
-    const poolKind = q.scopedPool ? q.scopedPool.kind : (keyKind || arenaPoolKindForModel(base.model));
+    const isGeminiModel = arenaGeminiWebModel(base.model);
+    const poolKind = isGeminiModel
+      ? "gemini"
+      : (q.scopedPool ? q.scopedPool.kind : (keyKind || arenaPoolKindForModel(base.model)));
     const sp = q.scopedPool || (poolKind ? pools.find((x) => x.kind === poolKind) : null) || null;
     // 网关追踪的最近一次「选中」：只认同一号池、24 小时内的记录
-    const lpRaw = q.lastPicks ? ((poolKind === "antigravity" && agLastPickFrom(q.lastPicks)) || (arenaScopeBaseKind(q.arenaKind) === poolKind && q.lastPicks[q.arenaKind]) || q.lastPicks[poolKind] || null) : null; // allde-quota-patch-20261215: 反重力优先认「[反重力] 选中」
+    const lpRaw = q.lastPicks ? (((poolKind === "antigravity" || poolKind === "gemini") && agLastPickFrom(q.lastPicks, base.model, q.accountSets?.[poolKind]?.members)) || (arenaScopeBaseKind(q.arenaKind) === poolKind && q.lastPicks[q.arenaKind]) || q.lastPicks[poolKind] || null) : null;
     const lastPick = lpRaw && Number(lpRaw.at) > Date.now() - 24 * 3600e3 ? lpRaw : null;
-    const kindLabel = (poolKind === "workbuddy" || poolKind === "qoder") && regionLabel ? regionLabel : q.scopedPool ? (q.arenaKindLabel || sp?.label) : (sp?.label || q.arenaKindLabel);
+    const kindLabel = isGeminiModel ? "Gemini" : (poolKind === "workbuddy" || poolKind === "qoder") && regionLabel ? regionLabel : q.scopedPool ? (q.arenaKindLabel || sp?.label) : (sp?.label || q.arenaKindLabel);
     if ((poolKind === "workbuddy" || poolKind === "qoder") && !region) return null;
     // hark-quota-accounts-20261214: 号池模式只显示服务账号的实际额度；没有就隐藏（不退回号池数字）
     if (ARENA_ACCOUNT_KINDS.has(poolKind)) {
@@ -4281,6 +4387,7 @@ function costCodexMetrics(rl, sourceLabel) {
 // allde-quota-patch-20261215: 与 buildQuotaChipView 同口径的号池类别（Gemini 网页版在调用处先判掉）
 function costArenaPoolKind(q, model) {
   if (!q) return "";
+  if (arenaGeminiWebModel(model)) return "gemini";
   if (q.scopedPool && q.scopedPool.kind) return q.scopedPool.kind;
   const k0 = q.arenaBaseKind ? arenaScopeBaseKind(q.arenaBaseKind) : "";
   if (k0 && ARENA_ACCOUNT_KINDS.has(k0)) return k0;
@@ -4303,8 +4410,8 @@ function costAgMetrics(q, model, providerName) {
       metrics.push({ id: `ag:${m.id}:${b.win}`, kind: "agpct", acct: m.id, account: m.name, win: b.win, group: grp.name, value: used, display: used, windowMin: agWindowMinutes(b.win), label: `${agWindowLabel(b.win)}窗口`, resetAt: Number(b.resetAt) || 0, at: Number(m.quotaAt) || 0, source: AG_COST_SOURCE });
     }
   }
-  const lp = agLastPickFrom(q.lastPicks);
-  return { providerName: providerName || String(q.arenaKindLabel || "反重力"), metrics, ag: { model: clean, pick: lp ? { name: String(lp.name || ""), at: Number(lp.at) || 0 } : null, accounts } };
+  const lp = agLastPickFrom(q.lastPicks, model, set?.members);
+  return { providerName: providerName || (arenaGeminiWebModel(model) ? "Gemini" : String(q.arenaKindLabel || "反重力")), metrics, ag: { model: clean, pick: lp ? { name: String(lp.name || ""), at: Number(lp.at) || 0 } : null, accounts } };
 }
 // allde-quota-patch-20261215: 反重力本轮消耗。返回 { resolved, view }：
 //   resolved=false 时 view 是「未知」视图（原因写在悬停行里）；只在 opts.final（最后一次读取）时才把它交给界面，之前不显示。
@@ -4484,8 +4591,6 @@ function buildCostMetrics(insight, meta = {}) {
   }
   if (rec.isArena && !q) return { providerName, metrics: costCodexMetrics(rl, "响应头 x-codex-*-used-percent（经模型助手转发）") };
   if (q && q.mode === "arena") {
-    // allde-quota-patch-20261215: Gemini 网页版（模型前缀优先于密钥类别）没有额度，不给任何读数 → 不显示本轮消耗
-    if (arenaGeminiWebModel(meta.model)) return { providerName: providerName || "Gemini", metrics: [], gemini: true };
     // allde-quota-patch-20261215: 反重力——读模型助手账号库里每个号该模型族分组的 5 小时 / 每周窗口（agy usage 的 RemainingFraction），
     //   换成「已用百分比」；求差时只看网关「[反重力] 选中」的那个号（见 agDiffCost）。不混入 x-codex-* 响应头和号池数字。
     if (costArenaPoolKind(q, meta.model) === "antigravity") return costAgMetrics(q, meta.model, providerName);

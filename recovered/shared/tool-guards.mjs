@@ -47,9 +47,7 @@ export function toolTimeoutMs(toolName, category, env = process.env) {
 }
 
 export function toolTimeoutResult(toolName, ms) {
-  const message = `TOOL_TIMEOUT: ${toolName} 在 ${Math.round(ms / 1000)} 秒内没有返回，已停止等待并发出取消信号。` +
-    `只读工具可缩小范围（更少文件、更具体的路径或模式）后重试；写入类工具请先用 read_files 核对目标文件是否已被改动，再决定是否重试，不要盲目重复。` +
-    `可用环境变量 ALLDE_TOOL_TIMEOUT_MS_${String(toolName).replace(/[^A-Za-z0-9]/g, '_').toUpperCase()} 调整（0 表示不限）。`;
+  const message = `TOOL_TIMEOUT: ${toolName} 超 ${Math.round(ms / 1000)}s 未返回已取消。只读工具请缩小范围后重试；写工具先用 read_files 核对磁盘状态勿盲目重放（可通过 ALLDE_TOOL_TIMEOUT_MS_${String(toolName).replace(/[^A-Za-z0-9]/g, '_').toUpperCase()} 调整，0=不限）。`;
   return { isError: true, content: [{ type: 'text', text: message }], structuredContent: { error: { code: 'TOOL_TIMEOUT', message, tool: toolName, timeout_ms: ms } } };
 }
 
@@ -153,8 +151,7 @@ function clipped(text, file, settings) {
   const omitted = text.length - settings.head - settings.tail;
   const lines = text.split('\n').length;
   const display = file.replace(/\\/g, '/');
-  return `${text.slice(0, settings.head)}\n\n[SPILLED: 输出共 ${text.length} 字符、约 ${lines} 行，中间 ${omitted} 字符已省略。完整内容已保存到 ${display}，` +
-    `需要时用 read_files（按 start_line/end_line 分段）或 run_command 的 sed -n/grep 读取，不要为拿全文重复执行原调用。文件保留 3 天。]\n\n${text.slice(text.length - settings.tail)}`;
+  return `${text.slice(0, settings.head)}\n\n[SPILLED: 共 ${text.length} 字符/${lines} 行，中间省略 ${omitted} 字符；全文存于 ${display}（保留 3 天），用 read_files 分段或 grep 读取，勿重复原调用。]\n\n${text.slice(text.length - settings.tail)}`;
 }
 
 /**
@@ -418,8 +415,7 @@ export class RepeatCallGuard {
   annotate(owner, toolName, args, result) {
     const count = this.record(owner, toolName, args);
     if (!count || count < this.threshold || !result || typeof result !== 'object') return result;
-    const notice = `[REPEAT_TOOL_CALL] 这是本对话连续第 ${count} 次用完全相同的参数调用 ${toolName}，结果多半不会变。` +
-      `请先看上一次结果里的错误或提示，换参数、缩小范围或改用其他工具；只有在等待外部状态变化时才继续重复。`;
+    const notice = `[REPEAT_TOOL_CALL] 已连续第 ${count} 次以相同参数调用 ${toolName}。除非正在轮询等待外部状态变化，否则请先检查错误提示并调整参数/范围或换用其他工具。`;
     const content = Array.isArray(result.content) ? result.content : [];
     return { ...result, content: [...content, { type: 'text', text: notice }], repeat_call: { count } };
   }
@@ -431,17 +427,15 @@ export class RepeatCallGuard {
 export const SESSION_SEARCH_TOOL = {
   name: 'bridge_search_sessions',
   title: '检索历史会话',
-  description: '在当前工作区以前的 Bridge 对话里检索：任务卡标题、步骤、历史修订，以及各任务记忆目录中的交接单与工作日志（HANDOFF.md、*.md、*.jsonl）。' +
-    '用于找回“上次做到哪、哪种方案失败过、某个文件或命令以前怎么处理”。只读；query 按空白拆成关键词，全部命中才算匹配（不区分大小写）。' +
-    '返回 task_id、标题、状态、更新时间和命中片段；需要全文时用 read_files 读取返回的 file 路径。',
+  description: '只读检索本工作区历史 Bridge 任务卡（标题/步骤/修订）及任务记忆文件（HANDOFF.md/*.md/*.jsonl）。query 空格分词须全部命中（不区分大小写），返回片段与文件路径（全文用 read_files 读取）。',
   inputSchema: {
     type: 'object',
     required: ['query'],
     properties: {
-      query: { type: 'string', minLength: 1, maxLength: 500, description: '关键词，空格分隔，全部命中才算匹配。' },
-      limit: { type: 'integer', minimum: 1, maximum: 50, default: 10, description: '最多返回多少个任务。' },
-      include_memory: { type: 'boolean', default: true, description: '是否同时检索任务记忆目录中的文件。' },
-      state: { type: 'string', enum: ['any', 'completed', 'blocked', 'cancelled', 'running', 'interrupted'], default: 'any', description: '只看某种状态的任务。' }
+      query: { type: 'string', minLength: 1, maxLength: 500, description: '空格分隔关键词（AND 匹配）。' },
+      limit: { type: 'integer', minimum: 1, maximum: 50, default: 10, description: '最大返回任务数。' },
+      include_memory: { type: 'boolean', default: true, description: '是否同时检索任务记忆目录文件。' },
+      state: { type: 'string', enum: ['any', 'completed', 'blocked', 'cancelled', 'running', 'interrupted'], default: 'any', description: '任务状态过滤。' }
     },
     additionalProperties: false
   },

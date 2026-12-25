@@ -103,9 +103,50 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
     activity.open = AllDeChatToolProgressPart.expandedState.get(toolInvocation.toolCallId) ?? false;
     activity.classList.add(`state-${state}`, `kind-${kind}`);
     const header2 = append(activity, $("summary.allde-chat-activity-header"));
-    const icon2 = append(header2, $("span.allde-chat-activity-icon"));
-    const iconValue = state === "running" ? ThemeIcon.modify(Codicon.loading, "spin") : isError ? Codicon.error : presentationIcon(kind);
-    icon2.classList.add(...ThemeIcon.asClassNameArray(iconValue));
+    const searchWebItems = [];
+    if (kind === "search" && Array.isArray(data.items) && data.items.length) {
+      this.ensureInlineVisualStyle(activity.ownerDocument);
+      for (const it of data.items) {
+        const res = it?.resource ? (URI.isUri(it.resource) ? it.resource : isUriComponents(it.resource) ? URI.revive(it.resource) : it.resource.uri ? URI.revive(it.resource.uri) : void 0) : void 0;
+        if (res && (res.scheme === "http" || res.scheme === "https")) {
+          searchWebItems.push({ item: it, uri: res });
+        }
+      }
+    } else if (kind === "search") {
+      this.ensureInlineVisualStyle(activity.ownerDocument);
+    }
+    const searchWebHosts = [];
+    for (const entry of searchWebItems) {
+      const host = String(entry.uri.authority || "").replace(/^www\./i, "").split(":")[0];
+      if (host && !searchWebHosts.includes(host)) searchWebHosts.push(host);
+      if (searchWebHosts.length >= 4) break;
+    }
+    if (kind === "search" && !isError && state !== "running" && searchWebHosts.length > 0) {
+      const favStack = append(header2, $("span.oc-search-header-favicons"));
+      for (const host of searchWebHosts) {
+        const chip = append(favStack, $("span.oc-search-header-favicon"));
+        chip.title = host;
+        const img = activity.ownerDocument.createElement("img");
+        img.alt = "";
+        img.referrerPolicy = "no-referrer";
+        let triedBackup = false;
+        img.onerror = () => {
+          if (!triedBackup) {
+            triedBackup = true;
+            img.src = `https://icons.duckduckgo.com/ip3/${encodeURIComponent(host)}.ico`;
+            return;
+          }
+          img.remove();
+          chip.classList.add(...ThemeIcon.asClassNameArray(Codicon.globe));
+        };
+        img.src = `https://${host}/favicon.ico`;
+        chip.appendChild(img);
+      }
+    } else {
+      const icon2 = append(header2, $("span.allde-chat-activity-icon"));
+      const iconValue = state === "running" ? ThemeIcon.modify(Codicon.loading, "spin") : isError ? Codicon.error : presentationIcon(kind);
+      icon2.classList.add(...ThemeIcon.asClassNameArray(iconValue));
+    }
     const labels = append(header2, $(".allde-chat-activity-labels"));
     const title = messageText(message) || localize(12329, null);
     append(labels, $("span.allde-chat-activity-title", void 0, title));
@@ -127,6 +168,31 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
     syncExpandedState();
     if (kind === "edit") this.renderEditSummary(header2, data);
     const body = append(activity, $(".allde-chat-activity-body"));
+    if (kind === "search" && searchWebItems.length > 0) {
+      const strip = append(body, $(".oc-inline-domain-strip"));
+      const seenHosts = /* @__PURE__ */ new Set();
+      for (const entry of searchWebItems) {
+        const host = String(entry.uri.authority || "").replace(/^www\./i, "").split(":")[0];
+        if (!host || seenHosts.has(host)) continue;
+        seenHosts.add(host);
+        if (seenHosts.size > 8) break;
+        const chip = append(strip, $("a.oc-inline-domain-chip"));
+        chip.href = entry.uri.toString();
+        chip.title = `${entry.item.label}\n${entry.uri.toString()}`;
+        const img = activity.ownerDocument.createElement("img");
+        img.alt = "";
+        img.referrerPolicy = "no-referrer";
+        img.onerror = () => img.remove();
+        img.src = `https://${host}/favicon.ico`;
+        chip.appendChild(img);
+        append(chip, $("span", void 0, host));
+        this._register(addDisposableListener(chip, EventType.CLICK, (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          void this.openerService.open(entry.uri, { fromUserGesture: true });
+        }));
+      }
+    }
     if (kind !== "edit") this.renderItems(body, data, kind);
     this.renderMiniDiff(body, data);
     this.renderActions(body, data);
@@ -378,6 +444,16 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
       ".oc-inline-domain-chip { display: inline-flex; align-items: center; gap: 5px; height: 21px; padding: 0 7px; border-radius: 4px; border: 1px solid var(--vscode-chat-requestBorder, rgba(128,128,128,0.22)); background: color-mix(in srgb, var(--vscode-editor-background, #18181b) 82%, transparent); color: var(--vscode-descriptionForeground) !important; text-decoration: none !important; font-size: 11px; transition: border-color 100ms ease, color 100ms ease; }",
       ".oc-inline-domain-chip:hover { border-color: color-mix(in srgb, var(--vscode-focusBorder, #0078d4) 55%, transparent); color: var(--vscode-foreground) !important; }",
       ".oc-inline-domain-chip img { width: 12px; height: 12px; border-radius: 2px; object-fit: contain; display: block; }",
+      ".oc-search-header-favicons { display: inline-flex; align-items: center; flex: none; margin-right: 1px; }",
+      ".oc-search-header-favicon { width: 15px; height: 15px; border-radius: 50%; background: var(--vscode-editor-background, #18181b); border: 1px solid color-mix(in srgb, var(--vscode-widget-border, rgba(128,128,128,0.34)) 80%, transparent); display: inline-flex; align-items: center; justify-content: center; overflow: hidden; margin-left: -4px; flex: none; font-size: 9px; color: var(--vscode-descriptionForeground); }",
+      ".oc-search-header-favicon:first-child { margin-left: 0; }",
+      ".oc-search-header-favicon img { width: 11px; height: 11px; border-radius: 2px; object-fit: contain; display: block; }",
+      ".allde-chat-activity.kind-search > summary.allde-chat-activity-header { display: flex !important; flex-wrap: nowrap !important; align-items: center !important; }",
+      ".allde-chat-activity.kind-search > summary.allde-chat-activity-header > .allde-chat-activity-labels { flex: 1 1 0 !important; min-width: 0 !important; display: flex !important; flex-direction: row !important; flex-wrap: nowrap !important; align-items: baseline !important; gap: 6px !important; overflow: hidden !important; }",
+      ".allde-chat-activity.kind-search > summary.allde-chat-activity-header > .allde-chat-activity-labels > .allde-chat-activity-title { flex: 0 1 auto !important; min-width: 0 !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; }",
+      ".allde-chat-activity.kind-search > summary.allde-chat-activity-header > .allde-chat-activity-labels > .allde-chat-activity-subtitle { flex: 0 0 auto !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; opacity: 0.72; }",
+      ".allde-chat-activity.kind-search > summary.allde-chat-activity-header > .allde-chat-activity-meta { flex: none !important; margin-left: auto !important; white-space: nowrap !important; }",
+      ".allde-chat-activity-body > .oc-inline-domain-strip { margin-bottom: 4px; }",
       ".oc-inline-live-html { border-radius: 6px; border: 1px solid var(--vscode-chat-requestBorder, rgba(128,128,128,0.26)); background: var(--vscode-editor-background, #18181b); overflow: hidden; max-width: 640px; }",
       ".oc-inline-live-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 27px; padding: 0 8px 0 10px; border-bottom: 1px solid rgba(128,128,128,0.16); background: color-mix(in srgb, var(--vscode-sideBar-background, #1f1f23) 70%, transparent); font-size: 11.5px; color: var(--vscode-descriptionForeground); }",
       ".oc-inline-live-title { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; }",
@@ -523,32 +599,8 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
       }
     }
 
-    // 2. Inline Minimalist Web Domain Chips during Search
-    if (webItems.length && !imgItems.length) {
-      const strip = append(box, $(".oc-inline-domain-strip"));
-      const seenHosts = /* @__PURE__ */ new Set();
-      for (const entry of webItems) {
-        const host = String(entry.uri.authority || "").replace(/^www\./i, "").split(":")[0];
-        if (!host || seenHosts.has(host)) continue;
-        seenHosts.add(host);
-        if (seenHosts.size > 5) break;
-        const chip = append(strip, $("a.oc-inline-domain-chip"));
-        chip.href = entry.uri.toString();
-        chip.title = `${entry.item.label}\n${entry.uri.toString()}`;
-        const img = doc.createElement("img");
-        img.alt = "";
-        img.referrerPolicy = "no-referrer";
-        img.onerror = () => img.remove();
-        img.src = `https://${host}/favicon.ico`;
-        chip.appendChild(img);
-        append(chip, $("span", void 0, host));
-        this._register(addDisposableListener(chip, EventType.CLICK, (ev) => {
-          ev.preventDefault();
-          ev.stopPropagation();
-          void this.openerService.open(entry.uri, { fromUserGesture: true });
-        }));
-      }
-    }
+    // 2. Web domain chips are rendered inside `.allde-chat-activity-body` when expanded,
+    // keeping collapsed search steps strictly single-line with leading favicons.
 
     // 3. Mid-Turn Live HTML / SVG Sandboxed Preview Stage
     if (htmlFileItems.length && this.fileService && this.webviewService) {
@@ -640,11 +692,13 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
       ".oc-cm-body > .chat-markdown-part .rendered-markdown > :first-child { margin-top: 0; }",
       ".oc-cm-body > .chat-markdown-part .rendered-markdown > :last-child { margin-bottom: 0; }",
       ".oc-cm-body details.oc-tool-batch-group { margin: 2px 0; }",
-      ".oc-cm-body details.oc-tool-batch-group > summary.oc-tool-batch-summary { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 6px; border-radius: 5px; font-size: 12px; color: var(--vscode-descriptionForeground); cursor: pointer; list-style: none; user-select: none; transition: background 100ms ease, color 100ms ease; }",
+      ".oc-cm-body details.oc-tool-batch-group > summary.oc-tool-batch-summary { display: flex; align-items: center; gap: 6px; height: 24px; max-width: 100%; padding: 0 6px; border-radius: 5px; font-size: 12px; color: var(--vscode-descriptionForeground); cursor: pointer; list-style: none; user-select: none; overflow: hidden; transition: background 100ms ease, color 100ms ease; }",
       ".oc-cm-body details.oc-tool-batch-group > summary.oc-tool-batch-summary::-webkit-details-marker { display: none; }",
       ".oc-cm-body details.oc-tool-batch-group > summary.oc-tool-batch-summary:hover { color: var(--vscode-foreground); background: color-mix(in srgb, var(--vscode-foreground) 6%, transparent); }",
-      ".oc-cm-body details.oc-tool-batch-group > summary .oc-batch-chev { font-size: 11px; transition: transform 120ms ease; }",
+      ".oc-cm-body details.oc-tool-batch-group > summary .oc-batch-chev { flex: none; font-size: 11px; transition: transform 120ms ease; }",
       ".oc-cm-body details.oc-tool-batch-group[open] > summary .oc-batch-chev { transform: rotate(90deg); }",
+      ".oc-cm-body details.oc-tool-batch-group > summary .oc-batch-label { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }",
+      ".oc-cm-body details.oc-tool-batch-group > summary .oc-batch-count { flex: none; font-size: 11px; opacity: 0.68; white-space: nowrap; }",
       ".oc-cm-body details.oc-tool-batch-group > .oc-tool-batch-items { padding-left: 14px; margin-top: 2px; border-left: 1px solid rgba(128,128,128,0.18); display: flex; flex-direction: column; gap: 2px; }"
     ].join("\n");
     (doc.head || doc.documentElement).appendChild(st);
@@ -786,7 +840,42 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
       const count = batchNodes.length;
       const kinds = (nFiles > 0 ? 1 : 0) + (nSearch > 0 ? 1 : 0) + (nLsp > 0 ? 1 : 0) + (nDiag > 0 ? 1 : 0);
       if (kinds <= 1) {
-        if (nSearch > 0) return { icon: "codicon-search", text: `已搜索 ${count} 次` };
+        if (nSearch > 0) {
+          const favHosts = [];
+          const names = [];
+          let nameChars = 0;
+          let totalNames = 0;
+          for (const n of batchNodes) {
+            const d = getActivity(n);
+            if (!d) continue;
+            for (const fEl of d.querySelectorAll(".oc-search-header-favicon[title]")) {
+              const h = String(fEl.getAttribute("title") || "").trim();
+              if (h && !favHosts.includes(h) && favHosts.length < 4) favHosts.push(h);
+            }
+            const titleEl = d.querySelector(".allde-chat-activity-title");
+            const raw = String(titleEl?.textContent || "").trim();
+            const stripped = raw.replace(/^(?:搜索到|已抓取|正在搜索|正在抓取|搜索)\s*/, "").trim();
+            if (stripped && !/^\d+\s*条网页结果$/.test(stripped) && stripped !== "联网搜索完成" && stripped !== "抓取网页完成") {
+              const pieces = stripped.split("、").map((s) => s.replace(/…+$/, "").trim()).filter(Boolean);
+              for (let p of pieces) {
+                totalNames++;
+                if (p.length > 12) p = `${p.slice(0, 12)}…`;
+                if (names.includes(p)) continue;
+                if (names.length === 0 || (names.length < 3 && nameChars + p.length <= 30)) {
+                  names.push(p);
+                  nameChars += p.length;
+                }
+              }
+            }
+          }
+          const preview = names.length ? `${names.join("、")}${totalNames > names.length ? "…" : ""}` : "";
+          return {
+            icon: "codicon-search",
+            text: preview ? `已搜索 ${preview}` : `已搜索 ${count} 次`,
+            countBadge: preview ? `${count} 次` : "",
+            favHosts
+          };
+        }
         if (nLsp > 0) return { icon: "codicon-symbol-class", text: `已分析 ${count} 次代码符号` };
         if (nDiag > 0) return { icon: "codicon-check", text: `已检查 ${count} 次诊断` };
         return { icon: "codicon-eye", text: `已探索 ${count} 个文件` };
@@ -825,11 +914,48 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
         const chev = doc.createElement("span");
         chev.className = "oc-batch-chev codicon codicon-chevron-right";
         const meta = k === "terminal" ? { icon: "codicon-terminal", text: `已运行 ${count} 条命令` } : exploreSummary(batchNodes);
-        const ico = doc.createElement("span");
-        ico.className = "codicon " + meta.icon;
+        sum.append(chev);
+        if (meta.favHosts && meta.favHosts.length > 0) {
+          this.ensureInlineVisualStyle(doc);
+          const favStack = doc.createElement("span");
+          favStack.className = "oc-search-header-favicons";
+          for (const host of meta.favHosts) {
+            const chip = doc.createElement("span");
+            chip.className = "oc-search-header-favicon";
+            chip.title = host;
+            const img = doc.createElement("img");
+            img.alt = "";
+            img.referrerPolicy = "no-referrer";
+            let triedBackup = false;
+            img.onerror = () => {
+              if (!triedBackup) {
+                triedBackup = true;
+                img.src = `https://icons.duckduckgo.com/ip3/${encodeURIComponent(host)}.ico`;
+                return;
+              }
+              img.remove();
+              chip.classList.add("codicon", "codicon-globe");
+            };
+            img.src = `https://${host}/favicon.ico`;
+            chip.appendChild(img);
+            favStack.appendChild(chip);
+          }
+          sum.append(favStack);
+        } else {
+          const ico = doc.createElement("span");
+          ico.className = "codicon " + meta.icon;
+          sum.append(ico);
+        }
         const lbl = doc.createElement("span");
+        lbl.className = "oc-batch-label";
         lbl.textContent = meta.text;
-        sum.append(chev, ico, lbl);
+        sum.append(lbl);
+        if (meta.countBadge) {
+          const cnt = doc.createElement("span");
+          cnt.className = "oc-batch-count";
+          cnt.textContent = meta.countBadge;
+          sum.append(cnt);
+        }
         const itemsWrap = doc.createElement("div");
         itemsWrap.className = "oc-tool-batch-items";
         for (const n of batchNodes) itemsWrap.appendChild(n);

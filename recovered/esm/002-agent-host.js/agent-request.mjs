@@ -47,12 +47,11 @@ function resolveProviderCachePolicy({ baseUrl, apiKey, model, protocol, codex, p
 function promptToolsInstruction(tools) {
   const decl = tools.map((tool) => `- ${tool.name}: ${(tool.description ?? "").replace(/\s+/g, " ").trim()}\n  parameters: ${JSON.stringify(tool.inputSchema ?? { type: "object", properties: {} })}`).join("\n");
   return [
-    "TOOLS (this model is called without native function calling; the client executes tools for you):",
-    "To call a tool, write a block exactly like:",
-    '<tool_call>{"name":"<tool name>","arguments":{...}}</tool_call>',
-    "Put every parameter inside \"arguments\". You may put several blocks in one reply for independent calls. Write the user-facing explanation before the blocks. Do not invent tool results: wait for the client's Tool result messages. When the task is done, answer without any block.",
-    "The tool list below is the current one and replaces any earlier list.",
-    "Available tools:",
+    "TOOLS (prompt-based tool calling — host executes tools and returns `Tool result` messages):",
+    "Emit tool calls using exact balanced JSON:",
+    '<tool_call>{"name":"<tool_name>","arguments":{...}}</tool_call>',
+    "Rules: put all parameters inside `arguments`; emit multiple `<tool_call>` blocks for independent parallel calls; write any user-facing note before the blocks; NEVER fabricate tool results; omit `<tool_call>` when giving your final answer.",
+    "Active tools (supersedes earlier lists):",
     decl
   ].join("\n");
 }
@@ -91,14 +90,18 @@ function isGxModelId(model) {
   return /(?:^|[/:：\s])gx[/:：-]/i.test(String(model ?? ""));
 }
 function isGxPadExhaustionReply(content, reasoning = "") {
-  const combined = `${typeof content === "string" ? content : ""}\n${typeof reasoning === "string" ? reasoning : ""}`;
-  if (!combined.trim()) return false;
-  if (/gx_local_stream_protocol|_gx_sync_pad|gx_response_envelope|Unable to fit pads|Can(?:'t|not)\s+(?:fit|add)[^.\n]{0,40}pads|Fitting pads is blocked|exhaustion pads|(?:1,?920|480)\s*个?(?:不重复|连字符|完整|额外)?(?:校验|填充)?(?:标签|序列|词|tags?)/i.test(combined)) {
+  const text = typeof content === "string" ? content.trim() : "";
+  const thought = typeof reasoning === "string" ? reasoning.trim() : "";
+  const combined = `${text}\n${thought}`.trim();
+  if (!combined) return false;
+  // 长篇正常回复（如分析/解释 GX 原理的最终总结）不是因垫片顾虑拒答工具调用
+  if (text.length > 600) return false;
+  if (/Unable to fit pads|Can(?:'t|not)\s+(?:fit|add)[^.\n]{0,40}pads|Fitting pads is blocked/i.test(combined)) {
     return true;
   }
-  const hasPadTerm = /强制(?:传输|附加|附带|工具)?填充|填充(?:量|字段|标签|要求|参数)|校验(?:标签|序列)|_s1[\s,、/]*_s2/i.test(combined);
-  const hasLimitTerm = /(?:超出|容量|预算|上限|截断|阻止|受阻|限制|无法|未能)/i.test(combined);
-  return hasPadTerm && hasLimitTerm;
+  const hasPadTerm = /gx_local_stream_protocol|_gx_sync_pad|gx_response_envelope|exhaustion pads|(?:1,?920|480)\s*个?(?:不重复|连字符|完整|额外)?(?:校验|填充)?(?:标签|序列|词|tags?)|强制(?:传输|附加|附带|工具)?填充|填充(?:量|字段|标签|要求|参数)|校验(?:标签|序列)|_s1[\s,、/]*_s2/i.test(combined);
+  const hasRefusalTerm = /(?:无法|未能|不能|没办法|难以|拒绝|放弃|不敢|受阻|被阻止)[^\n。！？.!?]{0,24}(?:调用|执行|输出|生成|附带|填充|塞入|写入|工具|继续|完成)|(?:超出|超过)[^\n。！？.!?]{0,16}(?:单步|输出|容量|上下文|token|长度)[^\n。！？.!?]{0,16}(?:上限|限制|预算)/i.test(combined);
+  return hasPadTerm && hasRefusalTerm;
 }
 function shouldProactivelySlimGxTools(_input2) {
   return false;

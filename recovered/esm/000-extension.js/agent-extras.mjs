@@ -80,8 +80,8 @@ export function buildRulesInstructions(ruleDirs, workspaceRoot, candidatePaths) 
     if (hit) applied.push(rule); else listed.push(rule);
   }
   const parts = [];
-  if (applied.length) parts.push("Project rules that apply to this turn (follow them):", ...applied.map((r) => `### ${r.name}${r.globs.length && !r.always ? ` (files: ${r.globs.join(", ")})` : ""} [rule file: ${r.file}]\n${clipX(r.body, 12000)}`));
-  if (listed.length) parts.push("Other project rules — read the file with read_files before working on matching files:", ...listed.map((r) => `- ${r.name}${r.globs.length ? ` [${r.globs.join(", ")}]` : ""}${r.description ? `: ${r.description}` : ""} → ${r.file}`));
+  if (applied.length) parts.push("Applicable project rules for this turn:", ...applied.map((r) => `### ${r.name}${r.globs.length && !r.always ? ` (files: ${r.globs.join(", ")})` : ""} [rule file: ${r.file}]\n${clipX(r.body, 12000)}`));
+  if (listed.length) parts.push("Other project rules (read via read_files before editing matching paths):", ...listed.map((r) => `- ${r.name}${r.globs.length ? ` [${r.globs.join(", ")}]` : ""}${r.description ? `: ${r.description}` : ""} → ${r.file}`));
   return parts.join("\n\n");
 }
 
@@ -153,7 +153,7 @@ export function buildAgentsInstructions(workspaceRoot, candidatePaths, options =
     kept[index] = void 0;
   }
   const omitted = files.filter((_, index) => kept[index] === void 0).map((item) => item.rel);
-  const parts = ["Workspace instruction files (AGENTS.md / CLAUDE.md), from the workspace root down to the files in this turn. Follow them; when they conflict, the more specific (later) file wins. The local rule center and explicit user instructions still take precedence."];
+  const parts = ["Workspace instruction files (AGENTS.md / CLAUDE.md, root to deepest path; deeper files override shallower ones; local Rules Center and explicit user instructions take top precedence):"];
   files.forEach((item, index) => { if (kept[index] !== void 0) parts.push(`### ${item.rel}\n${kept[index]}`); });
   if (omitted.length) parts.push(`(Omitted for context budget; read with read_files if relevant: ${omitted.join(", ")})`);
   return parts.join("\n\n");
@@ -238,7 +238,7 @@ export function buildDshAgentsInstructions(workspaceRoot, options = {}) {
     kept[index] = void 0;
   }
   const omitted = files.filter((_, index) => kept[index] === void 0).map((item) => item.file);
-  const parts = ["Workspace instruction files (user-global AGENTS.md, then AGENTS.md / CLAUDE.md and their .local overlays from the project root down to the workspace). Follow them; when they conflict, the more specific (later) file wins. Explicit user instructions still take precedence. Instruction files in subdirectories are added when you work in those directories."];
+  const parts = ["Workspace instruction files (global AGENTS.md, then AGENTS.md / CLAUDE.md + .local overlays from project root to workspace; deeper files override shallower ones, and explicit user instructions take top precedence; subdirectory files load on demand):"];
   files.forEach((item, index) => { if (kept[index] !== void 0) parts.push(`### ${item.display}\n${kept[index]}`); });
   if (omitted.length) parts.push(`(Omitted for the instruction budget; read them if relevant: ${omitted.join(", ")})`);
   return { text: parts.join("\n\n"), files: sent, projectRoot };

@@ -367,8 +367,8 @@ export function prepareSkillTool(workspaceRoot, log) {
   if (active.length > MAX_LISTED_SKILLS) listed.push(`- …and ${active.length - MAX_LISTED_SKILLS} more (call with an exact name)`);
   const definition = {
     name: SKILL_TOOL_NAME,
-    description: "Load a skill: packaged instructions (SKILL.md) plus bundled files for a specific kind of task. When the user's request matches a skill below, call this tool with the skill name BEFORE doing the work, then follow the returned instructions. Do not guess a skill's contents. While following a loaded skill, report progress with the same tool (name + step + status [+ note]); the user watches it as a live node graph. Progress calls are cheap and do not reload the skill.\n\nAvailable skills:\n" + listed.join("\n"),
-    inputSchema: { type: "object", properties: { name: { type: "string", description: "Exact skill name from the list" }, step: { type: "string", description: "Progress report only: step ID from the loaded skill's step list (e.g. s2)" }, status: { type: "string", enum: ["start", "done", "failed", "skip", "finish"], description: "Progress report only: start / done / failed / skip a step, or finish the whole skill" }, note: { type: "string", description: "Progress report only: one line on what was done or found" } }, required: ["name"], additionalProperties: false }
+    description: "Load a matching SKILL.md + bundled file list BEFORE starting work (never guess skill contents), or report live workflow-graph step progress (name + step + status [+ note], cheap/no reload).\n\nAvailable skills:\n" + listed.join("\n"),
+    inputSchema: { type: "object", properties: { name: { type: "string", description: "Exact skill name" }, step: { type: "string", description: "Progress only: step ID (e.g. s2)" }, status: { type: "string", enum: ["start", "done", "failed", "skip", "finish"], description: "Progress only: step or skill status" }, note: { type: "string", description: "Progress only: 1-line summary" } }, required: ["name"], additionalProperties: false }
   };
   const execute = async (args) => {
     const want = String(args?.name ?? "").trim().toLowerCase();
@@ -385,7 +385,7 @@ export function prepareSkillTool(workspaceRoot, log) {
     log?.(`[skills] loaded ${skill.name} (${skill.source})`);
     let flow = null;
     try { flow = globalThis.__ocSkillFlow?.loaded?.({ name: skill.name, description: skill.description, dir: skill.dir, file: skill.file, source: skill.source }); } catch (e) { log?.(`[skills] flow ${e?.message ?? e}`); }
-    return { text: `Skill "${skill.name}" (${skill.source})\nBase directory: ${skill.dir}\nRelative paths in this skill are relative to the base directory; use read_files / run_command with absolute paths.\n\n${clip(body.trim(), MAX_SKILL_CHARS)}${files.length ? "\n\nBundled files:\n" + files.map((f) => "- " + f).join("\n") : ""}${flow?.text ? "\n\n" + flow.text : ""}`, isError: false };
+    return { text: `Skill "${skill.name}" (${skill.source}) | Base: ${skill.dir} (resolve relative skill paths against Base as absolute paths)\n\n${clip(body.trim(), MAX_SKILL_CHARS)}${files.length ? "\n\nBundled files:\n" + files.map((f) => "- " + f).join("\n") : ""}${flow?.text ? "\n\n" + flow.text : ""}`, isError: false };
   };
   return { definition, execute };
 }

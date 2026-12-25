@@ -58,9 +58,9 @@ function createContextCompactor(env, deps) {
       if (existing > 0) env.messages.splice(existing, 1);
       return;
     }
-    const recallHint = availableToolNames.has("bridge_memory_recall") ? "\n\n(Exact earlier details may also be recoverable with bridge_memory_recall / bridge_memory_search.)" : "";
-    const pinned = cs.turnUserMessage && !env.messages.includes(cs.turnUserMessage) && !input2.compactOnly ? `\n\nCurrent user request (verbatim, it was folded into the checkpoint):\n${contextClip(contextTextOf(cs.turnUserMessage.content), 64e3)}` : "";
-    const transcriptHint = cs.transcript?.path ? `\n\nThe summary above is lossy. The full transcript of the conversation up to this checkpoint (user messages, answers, tool calls and tool results) is stored at: ${cs.transcript.path}. If you need an exact detail the summary lacks, ${cs.transcript.inWorkspace && availableToolNames.has("read_files") ? availableToolNames.has("run_command") ? "search it with run_command (grep -n) and read the relevant lines with read_files" : "read the relevant lines with read_files" : availableToolNames.has("run_command") ? "search it with run_command (grep -n / sed -n)" : "re-check the source instead of guessing"} rather than guessing.` : "";
+    const recallHint = availableToolNames.has("bridge_memory_recall") ? "\n\n(Use bridge_memory_recall / bridge_memory_search if exact earlier project notes are needed.)" : "";
+    const pinned = cs.turnUserMessage && !env.messages.includes(cs.turnUserMessage) && !input2.compactOnly ? `\n\nCurrent user request (verbatim, folded into checkpoint):\n${contextClip(contextTextOf(cs.turnUserMessage.content), 64e3)}` : "";
+    const transcriptHint = cs.transcript?.path ? `\n\nFull pre-checkpoint transcript: ${cs.transcript.path}. When exact wording or tool output is missing above, ${cs.transcript.inWorkspace && availableToolNames.has("read_files") ? availableToolNames.has("run_command") ? "grep it via run_command and read target lines with read_files" : "read target lines with read_files" : availableToolNames.has("run_command") ? "inspect it via run_command (grep -n / sed -n)" : "re-check workspace sources"} instead of guessing.` : "";
     // runtime-context item A: 被压缩掉的那份运行时上下文随摘要一起保留（未变化时本轮用户消息里不会再带）
     const runtimeHint = cs.runtimeContext ? `\n\n${cs.runtimeContext}` : "";
     const activeGoalText = typeof deps.goalNote === "function" ? String(deps.goalNote() || "").trim() : "";

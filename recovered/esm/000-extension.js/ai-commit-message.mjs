@@ -35,10 +35,10 @@ export function buildCommitPrompt({ diff, stat, untracked = [], recent = [], sco
   return [
     "Write a git commit message for the changes below.",
     recent.length
-      ? "Match the language, tone and format of this repository's recent commit subjects (listed below), e.g. a conventional prefix like feat(scope): if they use one."
-      : "Use a concise Conventional Commits style subject in English (feat:, fix:, refactor:, docs:, chore: ...).",
-    "Output ONLY the commit message, no code fences, no quotes, no explanation: one subject line that says what changed and why (about 72 characters or less); for a non-trivial change add a blank line and a short body of '- ' bullet points.",
-    scope === "staged" ? "These are the STAGED changes (what will be committed)." : "Nothing is staged; these are all uncommitted changes in the working tree.",
+      ? "Match the language, tone, and prefix convention of this repository's recent commit subjects below (e.g. feat(scope): / fix(scope):)."
+      : "Use a concise Conventional Commits style subject in English (feat:, fix:, refactor:, perf:, docs:, test:, chore:).",
+    "Output ONLY the raw commit message (no code fences, no quotes, no commentary): a subject line <= 72 chars stating WHAT changed and WHY (no trailing period); omit the body for trivial single-purpose edits, or add a blank line and 2-5 concise '- ' bullets summarizing key behavioral changes rather than mechanically listing filenames.",
+    scope === "staged" ? "Scope: STAGED changes ready for commit." : "Scope: all uncommitted working-tree changes (nothing is staged).",
     recent.length ? "<RECENT_COMMIT_SUBJECTS>\n" + recent.join("\n") + "\n</RECENT_COMMIT_SUBJECTS>" : "",
     stat.trim() ? "<DIFFSTAT>\n" + stat.trim() + "\n</DIFFSTAT>" : "",
     untracked.length ? "<NEW_UNTRACKED_FILES>\n" + untracked.join("\n") + "\n</NEW_UNTRACKED_FILES>" : "",

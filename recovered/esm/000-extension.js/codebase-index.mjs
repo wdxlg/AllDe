@@ -10,18 +10,15 @@ import { execFile } from "node:child_process";
 export const CODEBASE_SEARCH_TOOL = {
   name: "codebase_search",
   title: "代码库检索",
-  description: "在当前工作区的代码库索引里按描述找代码（类似 Cursor 的 codebase search）：query 用自然语言或标识符都行，例如“任务卡在哪里渲染”“handleToolCall”“shadow checkpoint restore”。"
-    + "返回最相关的代码块：文件路径、行号范围、得分和片段；需要完整内容时再用 read_files 读取。"
-    + "索引遵守 .gitignore，自动跳过 node_modules / 构建产物 / 二进制和超大文件，并随文件修改自动增量更新。"
-    + "比逐个 grep 更适合“不知道在哪个文件”的问题；已知确切字符串时 grep 更精确。",
+  description: "BM25 + identifier/CJK chunk search across git-tracked workspace code (auto-incremental, respects .gitignore). Best when target file is unknown; use search_files for exact regex/literals and read_files for full context.",
   inputSchema: {
     type: "object",
     required: ["query"],
     properties: {
-      query: { type: "string", minLength: 1, maxLength: 500, description: "要找的东西：自然语言描述、标识符或关键词。" },
-      limit: { type: "integer", minimum: 1, maximum: 30, default: 10, description: "最多返回多少个代码块。" },
-      path: { type: "string", maxLength: 300, description: "只在这个相对目录或文件路径前缀下检索，例如 src/ 或 extensions/allde。" },
-      ext: { type: "array", items: { type: "string", maxLength: 12 }, maxItems: 20, description: "只看这些扩展名，例如 [\"ts\", \"mjs\"]。" }
+      query: { type: "string", minLength: 1, maxLength: 500, description: "Natural-language description, identifier, or keywords." },
+      limit: { type: "integer", minimum: 1, maximum: 30, default: 10, description: "Max chunks returned." },
+      path: { type: "string", maxLength: 300, description: "Optional workspace-relative path prefix." },
+      ext: { type: "array", items: { type: "string", maxLength: 12 }, maxItems: 20, description: "Optional extensions filter (e.g. [\"ts\",\"mjs\"])." }
     },
     additionalProperties: false
   },

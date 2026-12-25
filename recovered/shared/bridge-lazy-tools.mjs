@@ -50,12 +50,12 @@ export const LAZY_BRIDGE_META_DEFINITIONS = [
   {
     name: "tool_search",
     title: "搜索按需工具",
-    description: "按中英文用途关键词或旧别名搜索全部可用 Bridge / 自定义 / 外部 MCP 工具（query 留空列出全部）。返回工具名、是否已在直列清单以及一句话说明。",
+    description: "按中英文关键词或别名搜索全部 Bridge/自定义/外部 MCP 工具（省略 query 列全部）。",
     inputSchema: {
       type: "object",
       additionalProperties: false,
       properties: {
-        query: { type: "string", maxLength: 200, description: "搜索关键词（如『检查点』『回滚』『浏览器』『诊断』『记忆』『工作流』）；省略则列出全部。" },
+        query: { type: "string", maxLength: 200, description: "关键词（如检查点/浏览器/诊断/记忆/工作流）；省略列全部。" },
         limit: { type: "integer", minimum: 1, maximum: 60, description: "最多返回条数（默认 15）。" }
       }
     },
@@ -64,7 +64,7 @@ export const LAZY_BRIDGE_META_DEFINITIONS = [
   {
     name: "tool_describe",
     title: "查看工具完整参数定义",
-    description: "按名字获取一个或多个按需工具的完整说明与 JSON Schema 参数定义（调用未直列工具前先查一次参数）。",
+    description: "获取未直列按需工具的完整说明与 JSON Schema（调用前先查一次参数）。",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -75,7 +75,7 @@ export const LAZY_BRIDGE_META_DEFINITIONS = [
           minItems: 1,
           maxItems: 15,
           items: { type: "string", minLength: 1, maxLength: 120 },
-          description: "要查看完整参数定义的工具名列表。"
+          description: "工具名列表。"
         }
       }
     },
@@ -84,14 +84,14 @@ export const LAZY_BRIDGE_META_DEFINITIONS = [
   {
     name: "tool_call",
     title: "调用按需工具",
-    description: "按名字与 arguments 调用任意已注册工具（含未直列在 tools/list 中的按需工具），权限、规则门禁、检查点与直接调用完全一致。",
+    description: "按 name 与 arguments 调用任意已注册按需工具（权限、门禁、检查点与直调一致）。",
     inputSchema: {
       type: "object",
       additionalProperties: false,
       required: ["name"],
       properties: {
         name: { type: "string", minLength: 1, maxLength: 120, description: "目标工具名。" },
-        arguments: { type: "object", description: "传给目标工具的参数对象。" }
+        arguments: { type: "object", description: "目标工具参数对象。" }
       }
     },
     annotations: { title: "调用按需工具", readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }
@@ -122,7 +122,7 @@ export function buildLazyBridgeInstructions(allTools) {
   );
   const lines = [
     "## 工具按需加载（Lazy Mode）",
-    "为节省握手上下文，tools/list 仅直列核心工具。下方未直列的工具同样可用：先用 `tool_search` 搜索或 `tool_describe(names=[...])` 查完整参数，再用 `tool_call(name, arguments)`（或直接按原名调用）。"
+    "tools/list 仅直列核心工具；其余工具先用 `tool_search` / `tool_describe(names=[...])` 查参数，再用 `tool_call(name, arguments)`（或按原名直调）。"
   ];
   if (unlisted.length) {
     lines.push("按需工具目录：" + unlisted.slice(0, 60).map((t) => `${t.name}（${oneSentenceToolSummary(t).slice(0, 36)}）`).join("；") + (unlisted.length > 60 ? ` 等共 ${unlisted.length} 个（用 tool_search 查看全部）` : ""));

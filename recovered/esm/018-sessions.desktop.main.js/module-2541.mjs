@@ -255,37 +255,6 @@ function registerNewChatActions() {
       chatService.getSession(editingSession.chatSessionResource)?.setCheckpoint(void 0);
     }
   });
-  registerAction2(class RedoChatCheckpoints extends EditingSessionAction {
-    constructor() {
-      super({
-        id: "workbench.action.chat.redoEdit2",
-        title: localize2(8715, "Redo"),
-        tooltip: localize2(8716, "Reapply discarded workspace changes and chat"),
-        category: CHAT_CATEGORY,
-        precondition: ContextKeyExpr.and(ChatContextKeys.chatEditingCanRedo, ChatContextKeys.enabled),
-        f1: true,
-        menu: [{
-          id: MenuId.ChatMessageRestoreCheckpoint,
-          when: ContextKeyExpr.or(ChatContextKeys.lockedToCodingAgent.negate(), ChatContextKeyExprs.isAgentHostSession),
-          group: "navigation",
-          order: -1
-        }]
-      });
-    }
-    async runEditingSessionAction(accessor, editingSession) {
-      const widget = accessor.get(IChatWidgetService);
-      while (editingSession.canRedo.get()) {
-        await editingSession.redoInteraction();
-      }
-      const currentWidget = widget.getWidgetBySessionResource(editingSession.chatSessionResource);
-      const requestText = currentWidget?.viewModel?.model.checkpoint?.message.text;
-      if (currentWidget?.inputEditor.getValue() === requestText) {
-        currentWidget?.input.setValue("", false);
-      }
-      currentWidget?.viewModel?.model.setCheckpoint(void 0);
-      currentWidget?.focusInput();
-    }
-  });
 }
 
 async function runNewChatAction(accessor, context2, executeCommandContext, sessionType) {

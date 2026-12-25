@@ -32,6 +32,19 @@ export function parseFindings(text) {
   })).slice(0, 100);
 }
 
+function annotateDiffWithNewLineNumbers(diffText) {
+  let inHunk = false, newLine = 0;
+  return String(diffText).split("\n").map((l) => {
+    if (l.startsWith("diff --git ") || l.startsWith("--- ") || l.startsWith("+++ ")) { inHunk = false; return l; }
+    const h = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(l);
+    if (h) { inHunk = true; newLine = Number(h[1]); return l; }
+    if (!inHunk) return l;
+    if (l.startsWith("+")) return `[L${newLine++}] ${l}`;
+    if (l.startsWith("-")) return `[DEL] ${l}`;
+    if (l.startsWith(" ")) return `[L${newLine++}] ${l}`;
+    return l;
+  }).join("\n");
+}
 /** Lines that were added in the diff, per file (new-file line numbers), so findings can be kept to changed code. */
 export function changedLines(diff) {
   const map = new Map();
@@ -94,12 +107,14 @@ class AiCodeReview {
     const model = await this.model();
     if (!model) { void vscodeR.window.showWarningMessage("还没有可用的模型：先在 AllDe 里配置模型。"); return; }
     const truncated = diff.length > MAX_DIFF;
+    const numberedDiff = annotateDiffWithNewLineNumbers(truncated ? diff.slice(0, MAX_DIFF) : diff);
     const prompt = [
-      "You are a senior code reviewer. Review the git diff below and report only real problems in the CHANGED lines: bugs, crashes, wrong logic, security issues, data loss, race conditions, broken error handling, obvious performance traps. Skip style nits and praise.",
-      "Reply with ONLY a JSON array (no prose). Each item: {\"file\": path as in the diff (no a/ or b/ prefix), \"line\": line number in the NEW file, \"severity\": \"error\"|\"warning\"|\"info\", \"message\": short explanation in Simplified Chinese, \"suggestion\": optional fix}. Reply [] when you find nothing.",
+      "You are a senior staff code reviewer. Review the git diff below and report ONLY high-confidence defects introduced in the CHANGED (`+`) lines: logic bugs, crashes/null derefs, security/injection flaws, data loss, race conditions, resource leaks, broken error handling, or severe performance traps. Ignore style preferences, formatting, and unchanged context.",
+      "Each hunk line is prefixed with `[L<num>]` showing its exact 1-based line number in the NEW file (or `[DEL]` for removed lines). Use that exact `<num>` for `line`.",
+      "Reply with ONLY a JSON array (no prose, no markdown commentary). Each item: {\"file\": path without a/ or b/ prefix, \"line\": exact integer from [L<num>], \"severity\": \"error\"|\"warning\"|\"info\", \"message\": concise explanation in Simplified Chinese, \"suggestion\": optional concrete fix in Simplified Chinese}. Reply [] if there are no real defects.",
       truncated ? `The diff was truncated to the first ${MAX_DIFF} characters.` : "",
       "<DIFF>",
-      truncated ? diff.slice(0, MAX_DIFF) : diff,
+      numberedDiff,
       "</DIFF>"
     ].join("\n");
     let reply = "";

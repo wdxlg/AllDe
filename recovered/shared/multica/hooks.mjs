@@ -31,15 +31,11 @@ export function multicaOpsTool() {
   return {
     name: MULTICA_OPS_TOOL_NAME,
     title: "AllDe Ops",
-    description: [
-      "AllDe 运行管理（借鉴 Multica 设计，自行实现）：任务卡同步/恢复、运行记录查询与回放、插话、评审闸门、小队路由、重试策略、Inbox、用量、定时任务、Skills 锁、权限范围、渠道。",
-      "action 决定操作，其余参数按 action 传入；action=ops_status 查看已启用功能与配置。新功能默认关闭或只做被动记录，配置文件 multica.config.json 位于 ALLDE_MULTICA_HOME。",
-      `可用 action：${actions.join(", ")}。`
-    ].join(" "),
+    description: `AllDe 运行管理（任务同步/运行回放/插话/评审闸门/小队路由/重试/Inbox/用量/Skills 锁/权限/渠道；action=ops_status 查状态与 multica.config.json 配置）。可用 action：${actions.join(", ")}。`,
     inputSchema: {
       type: "object",
       required: ["action"],
-      properties: { action: { type: "string", enum: actions, description: "要执行的操作。" } },
+      properties: { action: { type: "string", enum: actions, description: "操作名。" } },
       additionalProperties: true
     },
     annotations: { title: "AllDe Ops", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }

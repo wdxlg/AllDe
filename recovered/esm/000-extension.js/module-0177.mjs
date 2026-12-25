@@ -2866,23 +2866,17 @@ async function manageParallelBranchesCommand(output2) {
 const ALLDE_TURN_USAGE_METADATA_KEY = "alldeTurnUsage";
 // AllDe: AI 命名对话。开关 allde.chat.aiTitle（输入框工具栏按钮切换，开启时按钮高亮）；开启后首条消息由当前模型生成标题，失败时沿用第一句话
 let ocLastChatModel;
-async function ocProvideAiTitle(ctx, token) {
-  if (vscode19.workspace.getConfiguration("allde.chat").get("aiTitle", false) !== true) return void 0;
-  const turn = Array.isArray(ctx?.history) ? ctx.history.find((item) => typeof item?.prompt === "string") : void 0;
-  const rawPrompt = String(turn?.prompt ?? "").trim();
-  const prompt = rawPrompt
-    .replace(/<(?:allde_attached_context|ai_peer_message|skydive_live_screen|workspace_tasks|runtime_context|project_rules|memory_delta|background_jobs|tools_changed)\b[^>]*>[\s\S]*?<\/(?:allde_attached_context|ai_peer_message|skydive_live_screen|workspace_tasks|runtime_context|project_rules|memory_delta|background_jobs|tools_changed)>/gi, " ")
-    .replace(/\s+/g, " ")
-    .trim() || rawPrompt;
-  if (!prompt) return void 0;
-  for (let i = 0; i < 20 && !ocLastChatModel; i++) await new Promise((resolve) => setTimeout(resolve, 100));
-  let model = ocLastChatModel;
-  if (!model) {
-    try {
-      model = (await vscode19.lm.selectChatModels({ vendor: "allde" }))[0];
-    } catch {
-    }
-  }
+let ocLastChatModelSeq = 0;
+let ocLastChatModelPrompt = "";
+let ocLastChatModelAt = 0;
+function ocRecordChatModelForTitle(request, bpTurn, isTempTurn) {
+  if (!request?.model || bpTurn || isTempTurn) return;
+  ocLastChatModel = request.model;
+  ocLastChatModelSeq += 1;
+  ocLastChatModelPrompt = String(request?.prompt ?? "").trim();
+  ocLastChatModelAt = Date.now();
+}
+async function ocRequestAiTitleWithModel(model, prompt, token) {
   if (!model || token?.isCancellationRequested) return void 0;
   const cts = new vscode19.CancellationTokenSource();
   const sub = token?.onCancellationRequested?.(() => cts.cancel());
@@ -2899,13 +2893,71 @@ ${prompt.slice(0, 2e3)}`)], { justification: "生成对话标题" }, cts.token);
     text2 = text2.replace(/<think>[\s\S]*?<\/think>/gi, "").split(/\r?\n/).map((line) => line.trim()).filter(Boolean)[0] ?? "";
     text2 = text2.replace(/^标题\s*[:：]\s*/, "").replace(/^["'“”‘’《「【*#\s]+|["'“”‘’》」】。．.!！*\s]+$/g, "").trim();
     return text2 ? text2.slice(0, 30) : void 0;
-  } catch {
+  } catch (err) {
+    try {
+      console.warn(`[ai-title] model=${model?.id ?? "unknown"} failed: ${err instanceof Error ? err.message : String(err)}`);
+    } catch {
+    }
     return void 0;
   } finally {
     clearTimeout(timer);
     sub?.dispose?.();
     cts.dispose();
   }
+}
+async function ocProvideAiTitle(ctx, token) {
+  if (vscode19.workspace.getConfiguration("allde.chat").get("aiTitle", false) !== true) return void 0;
+  const turn = Array.isArray(ctx?.history) ? ctx.history.find((item) => typeof item?.prompt === "string") : void 0;
+  const rawPrompt = String(turn?.prompt ?? "").trim();
+  const prompt = rawPrompt
+    .replace(/<(?:allde_attached_context|ai_peer_message|skydive_live_screen|workspace_tasks|runtime_context|project_rules|memory_delta|background_jobs|tools_changed)\b[^>]*>[\s\S]*?<\/(?:allde_attached_context|ai_peer_message|skydive_live_screen|workspace_tasks|runtime_context|project_rules|memory_delta|background_jobs|tools_changed)>/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim() || rawPrompt;
+  if (!prompt) return void 0;
+  // ai-title-stale-model-fix: generateInitialChatTitleIfNeeded 往往早于 handler 触发，
+  // 不能直接拿上一轮残留的 ocLastChatModel；先短等本轮 handler 写入当前模型（或已刚刚写入同 prompt 的模型）
+  const prevSeq = ocLastChatModelSeq;
+  const isFreshForThisPrompt = () => Boolean(
+    ocLastChatModel && (
+      ocLastChatModelSeq !== prevSeq ||
+      (ocLastChatModelPrompt === rawPrompt && Date.now() - ocLastChatModelAt < 2e3)
+    )
+  );
+  for (let i = 0; i < 25 && !isFreshForThisPrompt() && !token?.isCancellationRequested; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 80));
+  }
+  if (token?.isCancellationRequested) return void 0;
+  let model = ocLastChatModel;
+  if (!model) {
+    try {
+      model = (await vscode19.lm.selectChatModels({ vendor: "allde" }))[0];
+    } catch {
+    }
+  }
+  const triedIds = new Set();
+  const tryCandidate = async (candidate) => {
+    if (!candidate || token?.isCancellationRequested) return void 0;
+    const key = `${candidate.vendor ?? ""}/${candidate.id ?? ""}`;
+    if (triedIds.has(key)) return void 0;
+    triedIds.add(key);
+    return ocRequestAiTitleWithModel(candidate, prompt, token);
+  };
+  const primary = await tryCandidate(model);
+  if (primary) return primary;
+  // 首选失败（例如旧模型失效或当前模型 502/超时）时，先尝试最新更新的 ocLastChatModel，再回退到首个在线 allde 模型
+  if (ocLastChatModel && ocLastChatModel !== model) {
+    const updated = await tryCandidate(ocLastChatModel);
+    if (updated) return updated;
+  }
+  try {
+    const allModels = await vscode19.lm.selectChatModels({ vendor: "allde" });
+    for (const fallbackModel of allModels.slice(0, 2)) {
+      const fallbackTitle = await tryCandidate(fallbackModel);
+      if (fallbackTitle) return fallbackTitle;
+    }
+  } catch {
+  }
+  return void 0;
 }
 // AllDe: 运行中的实时用量（workbench 的「运行中，用时」行每 2 秒通过 allde.liveTurnUsage 取一次，悬停清单与回复结束时相同）
 const ocLiveTurnUsage = /* @__PURE__ */ new Map();
@@ -3345,7 +3397,7 @@ async function ocBuildSubagentProfiles(modelProviders, context, output2, options
       try {
         runtime = await ocResolveSubagentRuntime(p.model, modelProviders, context, cfg);
       } catch (error2) {
-        output2.appendLine(`[native-chat] profile ${p.name}: model ${p.model.vendor}/${p.model.id} unavailable; ${p.kind === "tool" ? "tool" : "subagent"} blocked (no auto-switch)`);
+        output2.appendLine(`[native-chat] profile ${p.name}: model ${p.model.vendor}/${p.model.id} unavailable; ${p.kind === "tool" && p.toolKind === "search" ? "falling back to built-in web_search" : `${p.kind === "tool" ? "tool" : "subagent"} blocked (no auto-switch)`}`);
       }
     }
     out.push({ name: p.name, displayName: p.displayName, description: String(p.description || ""), kind: p.kind === "tool" ? "tool" : "agent",
@@ -3428,7 +3480,6 @@ function ocSubagentTrace(runs, stream, item, useAllDeStyle, cancelled) {
     return;
   }
   if (item.type === "subagent_wait") {
-    if (!cancelled() && Number(data.running) > 0) stream.progress(`\u6b63\u5728\u534f\u8c03\u5b50\u4ee3\u7406\uff08${Number(data.running)} \u4e2a\u8fd0\u884c\u4e2d\uff09\u2026`);
     return;
   }
   const run = runs.get(name);
@@ -4705,7 +4756,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         try { stream.push(new vscode19.ChatResponseThinkingProgressPart(reasoningText, ocThinkingId, meta)); } catch {}
       };
       const ocLmToolNames = new Set((Array.isArray(requestTools?.tools) ? requestTools.tools : []).map((tool) => String(tool?.name ?? "")));
-      if (effectiveRuntimeModel.groupId) stream.progress(`分组「${effectiveRuntimeModel.groupDisplayName}」${effectiveRuntimeModel.groupEffortLabel ? `（${effectiveRuntimeModel.groupEffortLabel}）` : ""}使用第 ${effectiveRuntimeModel.groupMemberRank} 名：${effectiveRuntimeModel.model}${effectiveRuntimeModel.groupName && effectiveRuntimeModel.groupName !== effectiveRuntimeModel.groupDisplayName ? `（${effectiveRuntimeModel.groupName}）` : ""}`);
+      if (effectiveRuntimeModel.groupId) output2.appendLine(`[native-chat] group "${effectiveRuntimeModel.groupDisplayName}"${effectiveRuntimeModel.groupEffortLabel ? ` (${effectiveRuntimeModel.groupEffortLabel})` : ""} #${effectiveRuntimeModel.groupMemberRank}: ${effectiveRuntimeModel.model}`);
       // agent-extras-step01: 按文件匹配的项目规则（.allde/rules/*.md）与 hooks（.allde/hooks.json）。
       // 规则和 hook 附加内容放进本轮用户消息，不改系统提示，前缀缓存不受影响。
       let ocExtraPromptContext = "";
@@ -4770,7 +4821,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       // chat-mentions-step01: @codebase / @git / @problems / @文件名 —— 发送前把引用的上下文附到本轮消息。
       if (!textMerge && !branchPlan && workspaceRoot3) {
         try {
-          const ocMentionText = await expandChatMentions(prompt, workspaceRoot3, { log: (line) => output2.appendLine(line), progress: (message) => stream.progress(message) });
+          const ocMentionText = await expandChatMentions(prompt, workspaceRoot3, { log: (line) => output2.appendLine(line) });
           if (ocMentionText) ocExtraPromptContext += `\n\n${ocMentionText}`;
         } catch (error2) {
           output2.appendLine(`[mentions] failed: ${error2 instanceof Error ? error2.message : String(error2)}`);
@@ -5361,21 +5412,15 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           ocLearnedContextUpdate(context, effectiveRuntimeModel.baseUrl, learnedModel, learned);
           if (Number.isInteger(learned.window)) {
             output2.appendLine(`[native-chat] learned context window ${learned.window} for ${learnedModel} (was ${String(learned.previousWindow ?? "")}, source=${String(learned.source ?? "")})`);
-            if (!token.isCancellationRequested) stream.progress(`\u5DF2\u4ECE\u63D0\u4F9B\u5546\u62A5\u9519\u5B66\u5230 ${learnedModel} \u7684\u771F\u5B9E\u4E0A\u4E0B\u6587\u7A97\u53E3\uFF1A${learned.window} tokens\uFF0C\u540E\u7EED\u6309\u6B64\u8BA1\u7B97`);
           }
           return;
         }
         if (item.type === "context_compaction") {
           const ctx = dataRecord(item);
           output2.appendLine(`[native-chat] context ${String(ctx.phase)} reason=${String(ctx.reason)} before=${String(ctx.before)} after=${String(ctx.after ?? "")} window=${String(ctx.window)}${ctx.failed ? " failed" : ""}`);
-          if (token.isCancellationRequested) return;
+          if (token.isCancellationRequested || !ocCompactOnly) return;
           if (ctx.phase === "start") stream.progress(`\u6B63\u5728\u538B\u7F29\u4E0A\u4E0B\u6587\uFF08\u7EA6 ${ctx.before} tokens\uFF0C\u7A97\u53E3 ${ctx.window}\uFF09\u2026`);
           else if (ctx.phase === "end") stream.progress(ctx.failed ? `\u6458\u8981\u6A21\u578B\u8C03\u7528\u5931\u8D25\uFF0C\u5DF2\u6539\u7528\u7B80\u8981\u6458\u8981\uFF1A\u7EA6 ${ctx.before} \u2192 ${ctx.after} tokens` : `\u5DF2\u538B\u7F29\u4E0A\u4E0B\u6587\uFF1A\u7EA6 ${ctx.before} \u2192 ${ctx.after} tokens`);
-          else if (ctx.phase === "cleared") stream.progress(`\u5DF2\u6E05\u7406 ${ctx.cleared} \u6761\u8F83\u65E9\u7684\u5DE5\u5177\u7ED3\u679C\uFF1A\u7EA6 ${ctx.before} \u2192 ${ctx.after} tokens`);
-          // AllDe context-compaction-dsh PART B: dsh 压力压缩的裁剪、仍超触发点、配置错误（每个模型只提示一次）
-          else if (ctx.phase === "pruned") stream.progress(`已裁剪 ${ctx.pruned} 条过长的工具结果：约 ${ctx.before} → ${ctx.after} tokens${Number.isFinite(ctx.threshold) ? `（触发点 ${ctx.threshold}）` : ""}`);
-          else if (ctx.phase === "over") stream.progress(`压缩后上下文仍高于触发点（约 ${ctx.after} / ${ctx.threshold} tokens），继续本步`);
-          else if (ctx.phase === "config_error") stream.progress(`自动压缩已跳过（窗口与输出预留配置不满足 dsh 公式）：${String(ctx.error ?? "")}`);
           return;
         }
         // hark-auto-retry-20261206: 对话出错后自动重试，和其它步骤一样显示一行进度「自动重试 x/n：原因」
@@ -5424,14 +5469,6 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           if (token.isCancellationRequested) return;
           try { const ocRest = ocTextToolFilter.flush(); if (ocRest) stream.markdown(ocRest); } catch {} // leak-guard: 断开前缓存的半段文本先放出，不混进重试后的回复
           closeOpenThinking();
-          const why = retry.timeoutKind ? `\u7B49\u5F85${timeoutKindLabel(retry.timeoutKind)}\u65F6\u8D85\u65F6` : String(retry.reason ?? "").slice(0, 80);
-          const label = {
-            network: "请求重试", transport: "请求补发", text_tool: "工具格式纠错", tool_loop: "工具改道",
-            overflow: "上下文恢复", repeat_loop: "重复输出纠错", incomplete_turn: "任务续跑", stop_hook: "收尾检查", delivery: "交付检查"
-          }[retry.kind] ?? "自动重试";
-          const count = retry.kind === "incomplete_turn" && retry.steps > 0
-            ? `（已完成 ${retry.completed}/${retry.steps} 步）` : retry.max > 0 ? ` ${retry.attempt}/${retry.max}` : "";
-          stream.progress(`${label}${count}${why ? `：${why}` : ""}`);
           return;
         }
         // dsh-subagents: 子代理运行卡片（运行中实时输出、用时、token、完成/停止/失败）
@@ -5449,10 +5486,9 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
             closeOpenThinking();
             if (!bpTurn && ocLmToolNames.has(deltaToolName) && deltaCallId && !announcedLmStreamTools.has(deltaCallId)) {
               announcedLmStreamTools.add(deltaCallId);
-              stream.progress(`\u6B63\u5728\u51C6\u5907\u8C03\u7528 ${deltaToolName}\u2026`);
             }
           }
-          if (!bpTurn && (customPresentationToolNames.has(deltaToolName) || OC_SUBAGENT_TOOL_CARD_NAMES.has(deltaToolName))) {
+          if (!bpTurn && (customPresentationToolNames.has(deltaToolName) || OC_SUBAGENT_TOOL_CARD_NAMES.has(deltaToolName) || presentationKind(deltaToolName) === "search")) {
             pushNativeToolCard(stream, item, toolInputs, useAllDeStyle, ocEffectiveWorkspaceUri());
           }
           return;
@@ -5465,10 +5501,6 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           ocDutyLiveEntry?.flushStream?.();
           { const ocRest = ocTextToolFilter.flush(); if (ocRest) stream.markdown(ocRest); } // leak-guard
           ocAdoptRootFromArgs(itemData.arguments);
-          const ocToolName = String(itemData.name ?? "");
-          if (!bpTurn && ocThinkingOpen && !customPresentationToolNames.has(ocToolName) && !ocLmToolNames.has(ocToolName)) {
-            stream.progress(ocToolName === "tool_search" ? "\u6B63\u5728\u52A0\u8F7D\u9700\u8981\u7684\u5DE5\u5177\u2026" : `\u6B63\u5728\u8C03\u7528 ${ocToolName || "\u5DE5\u5177"}\u2026`);
-          }
           closeOpenThinking();
         }
         if (item.type === "tool_result") {
@@ -6773,6 +6805,9 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     let bpThrownError = "";
     let bpFinalResult;
     try {
+      const ocEarlySr = ocSessionResourceString(request?.sessionResource);
+      const ocEarlyTempTurn = Boolean(ocEarlySr && globalThis.__ocFloatBallTemporaryResources?.has?.(ocEarlySr));
+      ocRecordChatModelForTitle(request, bpTurn, ocEarlyTempTurn);
       // AllDe: 自定义指令 /名字 参数、/run、/commands、/tools
       try {
         const ocRoot = bpTurn?.effectiveRoot ?? bpTurn?.root ?? await resolveConversationWorkspace(request?.sessionResource) ?? (globalThis.__ocActiveFolder?.() ?? vscode19.workspace.workspaceFolders?.[0])?.uri.fsPath;
@@ -6787,7 +6822,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       }
       const ocTurnSr = ocSessionResourceString(request?.sessionResource);
       const ocIsTempTurn = Boolean(ocTurnSr && globalThis.__ocFloatBallTemporaryResources?.has?.(ocTurnSr));
-      if (request?.model && !bpTurn && !ocIsTempTurn) ocLastChatModel = request.model;
+      ocRecordChatModelForTitle(request, bpTurn, ocIsTempTurn);
       // antigravity-acp-20261213: 选了反重力模型时，整轮交给官方 agy（它自己调用工具），不进 AllDe 的智能体循环
       if (request?.model?.vendor === ANTIGRAVITY_VENDOR) {
         const agyCwd = bpTurn?.effectiveRoot ?? bpTurn?.root ?? await resolveConversationWorkspace(request?.sessionResource) ?? (globalThis.__ocActiveFolder?.() ?? vscode19.workspace.workspaceFolders?.[0])?.uri.fsPath ?? require("node:os").homedir();

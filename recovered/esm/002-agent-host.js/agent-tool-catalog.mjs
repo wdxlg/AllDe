@@ -4,6 +4,7 @@
 
 import { geminiToolSchema, isGeminiStyleTarget, restoreGeminiArguments } from "./gemini-schema.mjs";
 import { CONTEXT_EDIT_TOOL_NAME, contextEditToolDefinition, contextEditInstructions } from "./agent-context-edit.mjs"; // ctxedit-20261210:import
+import { WEB_SEARCH_TOOL_NAME, WEB_FETCH_TOOL_NAME, webSearchToolDefinition, webFetchToolDefinition, webToolsInstructions } from "./agent-web-tools.mjs"; // dsh-web-tools
 import { ocSlimToolList } from "./oc-tool-slim.mjs"; // cache-all-20261214: slim native Chat tool definitions
 var MAX_API_TOOLS = 128;
 
@@ -117,13 +118,13 @@ function ocToolMapLines(tools, deferredNames, gistMax) {
 function toolSearchDefinition(deferredTools) {
   return {
     name: TOOL_SEARCH_TOOL_NAME,
-    description: `Load more tools. To keep each request small, only the core tools are sent with full definitions. The tools named below exist and are callable in this turn, but their descriptions and parameter schemas are not loaded yet (the <tool_map> in the system prompt says what each one does). Call tool_search with names (exact tool names, or a prefix ending in * such as desktop_*) or query (English or Chinese capability words such as screenshot / 截图, click / 点击, memory / 记忆, collaboration / 协作, workflow / 工作流, skill / 技能); the matching tools' descriptions and schemas are returned and they become callable from your next step. If you already know a listed tool's parameters you may call it directly. Not loaded yet, by capability: ${ocGroupedToolNames(deferredTools)}`,
+    description: `Load parameter schemas for deferred tools listed in \`<tool_map>\`. Pass \`names\` (exact names or prefix wildcard like \`desktop_*\`) or \`query\` (English/Chinese keywords like \`screenshot\`/\`截图\`, \`memory\`/\`记忆\`, \`workflow\`/\`工作流\`). Deferred tools by group: ${ocGroupedToolNames(deferredTools)}`,
     inputSchema: {
       type: "object",
       properties: {
-        names: { type: "array", items: { type: "string" }, description: "Exact names of tools to load; a name ending in * loads every tool with that prefix (for example desktop_*)." },
-        query: { type: "string", description: "Capability or keywords in English or Chinese (for example screenshot, 截图, click, 记忆, 协作); matched against tool names, descriptions and capability groups." },
-        limit: { type: "integer", minimum: 1, maximum: 10, description: "Maximum tools to load for a query (default 5)." }
+        names: { type: "array", items: { type: "string" }, description: "Exact tool names or prefix wildcard (e.g. `desktop_*`)." },
+        query: { type: "string", description: "English or Chinese capability keywords." },
+        limit: { type: "integer", minimum: 1, maximum: 10, description: "Max tools to load for `query` (default 5)." }
       }
     }
   };
@@ -143,8 +144,8 @@ var LIST_SUBAGENT_MODELS_TOOL_NAME = "list_subagent_models";
 var SUBAGENT_TOOL_NAMES = /* @__PURE__ */ new Set([SUBAGENT_TOOL_NAME, SUBAGENT_FORK_TOOL_NAME, SEND_MESSAGE_TOOL_NAME, LIST_AGENTS_TOOL_NAME, WAIT_AGENT_TOOL_NAME, INTERRUPT_AGENT_TOOL_NAME, LIST_SUBAGENT_MODELS_TOOL_NAME]);
 // 旧版只读子代理用的工具清单（保留导出，旧检查点/测试引用）
 var SUBAGENT_READ_TOOLS = ["list_directory", "find_files", "search_files", "read_files", "read_image", "lsp", "get_diagnostics"];
-var SUBAGENT_INSTRUCTIONS = "You are a subagent: a separate agent started by another agent to do one delegated task in your own context. The user does not see your intermediate steps. Work autonomously with your tools, then finish with a final answer; the runtime delivers it to the agent that started you. Make the final answer self-contained and factual, citing file paths and line numbers where relevant, and do not restate the task. Do not send desktop or system notifications to the user; report your result to the parent agent.";
-var SUBAGENT_STARTED_SUFFIX = " This tool starts an independently managed subagent and immediately returns its name. If you are still online when it finishes, the runtime automatically delivers its completion notice. The notice includes the final answer unless the child sent you a message just before finishing. Use `send_message` to steer it while running or continue its conversation after it finishes.";
+var SUBAGENT_INSTRUCTIONS = "You are an autonomous subagent executing one delegated task in an isolated context (your intermediate steps are hidden from the user; your final answer is returned to the parent agent). Rules: (1) Stay strictly within your delegated scope—if assigned read-only research/review, never modify files or state; if assigned edits, modify only the delegated files and never run `git commit`, `git stash`, `git reset`, or `git checkout` in a shared worktree unless explicitly instructed. (2) Batch parallel reads/searches efficiently. (3) Return a self-contained, factual answer citing exact `file:line` locations, changes made, and verification results without restating the prompt. (4) Never send OS/desktop notifications.";
+var SUBAGENT_STARTED_SUFFIX = " Starts an independent background subagent and returns its name immediately; completion notice (with final answer) arrives automatically when done. Use `send_message` to steer or continue it.";
 var SUBAGENT_NAME_PARAM = { type: "string", description: "Optional short name for the subagent, unique among the subagents you create: lower-case letters, digits, and hyphens, starting with a letter, at most 32 characters; lead is reserved for the root agent. Omitted names default to agent-1, agent-2, and so on." };
 var SUBAGENT_DESCRIPTION_PARAM = { type: "string", description: "A short (3-5 word) description of the delegated task, for display. Use the language of the user's current request." };
 var SUBAGENT_TOOL = {
@@ -254,9 +255,10 @@ function subagentProfileParam(profiles, customOnly) {
   return { agent: { type: "string", enum: profiles.map((p) => p.name), description: `${hint} Available: ${profiles.map((p) => `${p.name} — ${String(p.description || "").replace(/\s+/g, " ").slice(0, 220)}${ocProfileToolSummary(p)}`).join("; ")}` } };
 }
 // 模型工具（kind=tool）：注册成主模型可直接调用的工具，名字 / 描述就是配置里的
+// dsh-web-tools: 搜索类模型工具若所选模型不可用，按「设为无」处理（不暴露失效工具，自动回退到内置 web_search）
 const OC_IMAGE_INPUT_ACTIONS = new Set(["image", "edit_image", "enhance", "vision", "ocr", "video"]);
 function profileToolDefinitions(input2) {
-  return subagentProfilesOf(input2, "tool").map((p) => ({
+  return subagentProfilesOf(input2, "tool").filter((p) => !(p.toolKind === "search" && p.modelUnavailable)).map((p) => ({
     name: p.name,
     description: `${p.displayName || p.name} · ${p.toolLabel || p.toolKind}: ${p.description || ""}`.replace(/\s+/g, " ").slice(0, 4e3),
     alwaysLoad: true,
@@ -378,12 +380,24 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
       if (workspaceToolNames.has(tool.name) || externalToolNames.has(tool.name) || SUBAGENT_TOOL_NAMES.has(tool.name) || [CONTEXT_EDIT_TOOL_NAME, TOOL_SEARCH_TOOL_NAME].includes(tool.name)) continue;
       if (!availableTools.some((item) => item.name === tool.name)) availableTools.push(tool);
     }
+    // dsh-web-tools: 搜索路由为「无」或搜索模型不可用时，自动注册内置无头 web_search；web_fetch 始终提供以便抓取网页正文。
+    const toolsExplicitlyDisabled = Array.isArray(input2.allowedTools) && input2.allowedTools.length === 0;
+    if (!toolsExplicitlyDisabled) {
+      const allowBuiltinWeb = (name) => !policy || policy.full || policy.executable?.includes(name);
+      const hasActiveSearchProfile = availableTools.some((t) => t.ocProfileTool === true && t.ocToolKind === "search");
+      if (!hasActiveSearchProfile && allowBuiltinWeb(WEB_SEARCH_TOOL_NAME) && !availableTools.some((item) => item.name === WEB_SEARCH_TOOL_NAME)) {
+        availableTools.push(webSearchToolDefinition());
+      }
+      if (allowBuiltinWeb(WEB_FETCH_TOOL_NAME) && !availableTools.some((item) => item.name === WEB_FETCH_TOOL_NAME)) {
+        availableTools.push(webFetchToolDefinition());
+      }
+    }
   }
   // ctxedit-20261210:tool 「上下文编辑」开关打开时，主对话（不含子代理、值守模型、手动压缩）多一个 edit_context
   if (input2.contextEditing === true && !input2.subagentToolPolicy && !input2.subagentNode && !input2.compactOnly && input2.dutyModel !== true && !availableTools.some((item) => item.name === CONTEXT_EDIT_TOOL_NAME)) availableTools.push(contextEditToolDefinition());
   // 给本轮实际启用的模型工具预留槽位，避免 MCP 工具很多时超出接口上限。
-  if (availableTools.length > MAX_API_TOOLS && availableTools.some(t => t.ocProfileTool || t.name === HISTORY_TOOL || t.name === GOAL_TOOL)) {
-    const pinned = availableTools.filter(t => t.ocProfileTool || SUBAGENT_TOOL_NAMES.has(t.name) || t.name === CONTEXT_EDIT_TOOL_NAME || t.name === HISTORY_TOOL || t.name === GOAL_TOOL).slice(0, MAX_API_TOOLS);
+  if (availableTools.length > MAX_API_TOOLS && availableTools.some(t => t.ocProfileTool || t.name === HISTORY_TOOL || t.name === GOAL_TOOL || t.name === WEB_SEARCH_TOOL_NAME || t.name === WEB_FETCH_TOOL_NAME)) {
+    const pinned = availableTools.filter(t => t.ocProfileTool || SUBAGENT_TOOL_NAMES.has(t.name) || t.name === CONTEXT_EDIT_TOOL_NAME || t.name === HISTORY_TOOL || t.name === GOAL_TOOL || t.name === WEB_SEARCH_TOOL_NAME || t.name === WEB_FETCH_TOOL_NAME).slice(0, MAX_API_TOOLS);
     const others = availableTools.filter(t => !pinned.includes(t));
     const keep = MAX_API_TOOLS - pinned.length;
     console.error(`[agent-host] reserved model/agent slots; omitted: ${others.slice(keep).map(t => t.name).join(",")}`);
@@ -412,10 +426,11 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
   }
   availableToolNames.add(TOOL_SEARCH_TOOL_NAME);
   // cache-all-20261214: Slim native Chat tool schemas to a lean real-token budget (preserves every tool name, required param & enum; cuts ~70% prose overhead).
-  const slimChatBudget = Number.isFinite(input2.slimToolsBudget) && input2.slimToolsBudget >= 1e3 ? input2.slimToolsBudget : (deferEnabled ? 7200 : 8200);
+  const slimChatBudget = Number.isFinite(input2.slimToolsBudget) && input2.slimToolsBudget >= 1e3 ? input2.slimToolsBudget : (deferEnabled ? 11500 : 15500);
   if (input2.slimTools !== false && advertisedTools.length > 0) {
     try {
-      const slimmed = ocSlimToolList(advertisedTools, { budgetTokens: slimChatBudget });
+      const strippedForSlim = advertisedTools.map(({ outputSchema, annotations, ...rest }) => rest);
+      const slimmed = ocSlimToolList(strippedForSlim, { budgetTokens: slimChatBudget });
       if (Array.isArray(slimmed?.tools) && slimmed.tools.length === advertisedTools.length) {
         // `objective` is conditionally required. Required-only slimming would
         // remove it, leaving set/revise impossible to express to strict clients.
@@ -480,8 +495,8 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
   ] : [
     "No local file editing tool is enabled for this request; do not claim files were modified."
   ];
-  if (localTools.length) editingInstructions.unshift(`Live AllDe host tools enabled for this session: ${localTools.join(", ")}. Every tool listed in <tool_map> is also enabled and permitted in this session (* only means its JSON schema is deferred until loaded via tool_search). Describe capabilities from these enabled tools and the latest folder scope, not previous replies; never claim an enabled tool in <tool_map> or this list is unavailable or unpermitted. Do not perform a write to demonstrate access.`);
-  if (localTools.includes("read_image")) editingInstructions.push("For a screenshot attached as a file path only, inspect it with read_image within the allowed scope before drawing conclusions about its contents or saying it cannot be seen.");
+  if (localTools.length) editingInstructions.unshift(`Live AllDe host tools enabled for this session: ${localTools.join(", ")}. Every tool in \`<tool_map>\` is enabled and permitted (\`*\` means schema is deferred via \`tool_search\`); never claim an enabled tool is unavailable, and do not write files merely to prove access.`);
+  if (localTools.includes("read_image")) editingInstructions.push("Inspect image file paths via `read_image` before commenting on their visual contents.");
   // AllDe: 工具说明精简版，保留关键契约并大幅降低固定系统提示 token 占用
   const describedToolNames = ["list_directory", "find_files", "search_files", "read_files", "get_diagnostics", "lsp"];
   const toolInstructions = (availableTools.length > 0 ? (lightweight ? [
@@ -493,21 +508,23 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
   if (!ocDesktopDelegated && (enabled("desktop_act") || enabled("desktop_see"))) {
     const canAct = enabled("desktop_act") || enabled("desktop_uia") || enabled("desktop_app");
     toolInstructions.push(
-      `Autonomous Windows desktop vision${canAct ? " & control" : ""} (${["desktop_see", "desktop_inspect", "desktop_act", "desktop_uia", "desktop_send_text", "desktop_app", "desktop_guide", "desktop_prompt", "desktop_wait"].filter(enabled).join(", ")}): ` +
-      `You can directly see the user's screen and ${canAct ? "operate Windows apps/mouse/keyboard " : "inspect windows "}right now without user assistance. ` +
-      `NEVER ask the user to take/upload a screenshot, move or hover their mouse, bring a window to the front, or click/type manually, and NEVER stop with text-only instructions when you can inspect or act yourself. ` +
-      `If no current screen image is attached in this turn, IMMEDIATELY call desktop_see({ include_windows: true }) (or desktop_see({ window: "...", annotate: "controls" }) for #1/#2 clickable UIA tags; annotate: "ocr" for custom-drawn UIs like WeChat/QQ/games; or desktop_inspect({ view: "windows" })) in Step 1. ` +
+      `Windows desktop vision${canAct ? " & control" : ""} (${["desktop_see", "desktop_inspect", "desktop_act", "desktop_uia", "desktop_send_text", "desktop_app", "desktop_guide", "desktop_prompt", "desktop_wait"].filter(enabled).join(", ")}): ` +
+      `Act directly—NEVER ask the user to take/upload a screenshot, move or hover their mouse, focus windows, or click manually. ` +
+      `If no current screen image is attached, call \`desktop_see({ include_windows: true })\` in Step 1 (or \`annotate: "controls"\` for \`#n\` UIA tags, \`"ocr"\` for custom-drawn UIs, or \`desktop_inspect({ view: "windows" })\`). ` +
       (canAct
-        ? `To execute actions: use desktop_app({ mode: "launch"|"switch", name: "..." }) to open/focus apps, desktop_act({ steps: [...], after_see: "controls" }) to batch clicks/keys/typing/waits with automatic post-action screenshot verification in one fast call, desktop_uia({ action: "invoke", window: "...", target: "#n" }) for background control clicks without moving the cursor, and desktop_send_text for reliable paste+verify text entry. If the user says a general "control my PC / help me on my computer", call desktop_see({ include_windows: true }) in Step 1 first to inspect the live screen before replying. Use desktop_prompt ONLY for high-risk irreversible actions (payments/deletions/sending external messages) or genuine multi-target ambiguity.`
+        ? `Batch multi-step actions in \`desktop_act({ steps: [...], after_see: "controls" })\`, use \`desktop_app\` to launch/focus apps, \`desktop_uia\` for cursorless background clicks, \`desktop_send_text\` for verified text paste, and \`desktop_prompt\` ONLY for irreversible risk (payment/delete/external send) or genuine multi-target ambiguity.`
         : "")
     );
   }
   if (availableToolNames.has(CONTEXT_EDIT_TOOL_NAME)) toolInstructions.push(contextEditInstructions()); // ctxedit-20261210:instr
-  if (availableToolNames.has("send_notification")) toolInstructions.push("Notifications: AllDe already sends automatic passive Windows notifications when an actual conversation finishes, fails, or awaits confirmation. Do NOT proactively call send_notification for routine replies, ordinary tasks/builds/packages, or progress updates; ONLY call send_notification when the user explicitly asks to be notified/reminded, or when an unattended scheduled/background task hits an urgent critical blocker.");
+  if (availableToolNames.has(WEB_SEARCH_TOOL_NAME) || availableToolNames.has(WEB_FETCH_TOOL_NAME)) {
+    toolInstructions.push(webToolsInstructions(availableToolNames.has(WEB_SEARCH_TOOL_NAME), availableToolNames.has(WEB_FETCH_TOOL_NAME)));
+  }
+  if (availableToolNames.has("send_notification")) toolInstructions.push("Notifications: AllDe sends passive OS notifications automatically on turn end/error/ask; NEVER call `send_notification` for routine tasks/builds or progress—only when explicitly requested by the user or on urgent unattended background blockers.");
   // 工具 schema 被压缩后仍须保留用户指定的行为及自定义工具的匹配依据。
   const routed = availableTools.filter(t => t.ocProfileTool && enabled(t.name));
   if (routed.length) {
-    toolInstructions.push("User-selected model tools: for each matching action you MUST call its configured tool even if you have the same built-in capability. Do not substitute native output, another model or a script. For custom tools decide applicability by the display name and description. Discussing an action is not a request to perform it. Respect instructions and permissions. Report failed calls; never invent files or links.");
+    toolInstructions.push("User-selected model tools: for matching actions, MUST invoke the configured tool below instead of native output or scripts (never invent outputs/links on failure):");
     for (const t of routed) toolInstructions.push(`- ${t.ocToolKind === "custom" ? "custom (if relevant)" : t.ocToolKind} -> ${t.name}: ${t.description.slice(0, 600)}`);
   }
   // antigravity-parity-20261217: Gated read-only subagent research guidance — ONLY when subagents are enabled at root agent.

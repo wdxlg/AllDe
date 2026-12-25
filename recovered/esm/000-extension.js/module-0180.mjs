@@ -35,6 +35,10 @@ function presentationKind(toolName) {
       return "files";
     case "search_files":
     case "grep":
+    case "web_search":
+    case "web_fetch":
+    case "webfetch":
+    case "fetch_page":
       return "search";
     case "apply_patch":
     case "write_files":
@@ -1276,26 +1280,69 @@ function extractWebSearchEntries(text2, args) {
 }
 
 function webSearchPresentation(toolName, text2, args, durationMs, isComplete) {
+  const rawName = String(toolName || "").replace(/^host:/, "").toLowerCase();
+  const isFetch = /^(?:web_?fetch|fetch_?page)$/.test(rawName);
   const q = String(args?.query ?? args?.q ?? args?.search_query ?? args?.keyword ?? args?.url ?? "").trim();
   const entries = extractWebSearchEntries(text2, args);
+  if (isFetch) {
+    const titleLine = typeof text2 === "string" ? /^Title:\s*(.+)$/m.exec(text2)?.[1]?.trim() : "";
+    const targetUrl = entries[0]?.url || cleanWebUrl(String(args?.url ?? args?.uri ?? ""));
+    const targetDomain = targetUrl ? domainOfUrl(targetUrl) : q.slice(0, 40);
+    const pageTitle = titleLine || (entries[0]?.title && entries[0].title !== targetDomain ? entries[0].title : "");
+    const fetchItems = targetUrl ? [{
+      label: pageTitle || targetDomain || targetUrl,
+      description: targetDomain || targetUrl,
+      resource: vscode18.Uri.parse(targetUrl)
+    }] : void 0;
+    const fetchTitle = isComplete
+      ? (pageTitle ? `已抓取 ${pageTitle.slice(0, 36)}${pageTitle.length > 36 ? "…" : ""}` : (targetDomain ? `已抓取 ${targetDomain}` : "抓取网页完成"))
+      : (targetDomain ? `正在抓取 ${targetDomain}…` : "正在抓取网页…");
+    return {
+      title: fetchTitle,
+      summary: isComplete && pageTitle && targetDomain ? targetDomain : void 0,
+      items: fetchItems,
+      output: isComplete && typeof text2 === "string" && text2.trim() ? boundedTechnicalText(text2) : void 0,
+      metrics: durationMetric(durationMs)
+    };
+  }
   const items = entries.slice(0, 30).map((e) => ({
     label: e.title || e.domain,
     description: e.snippet ? `${e.domain} — ${e.snippet}` : e.domain,
     resource: vscode18.Uri.parse(e.url)
   }));
   const count = entries.length;
-  const baseTitle = isComplete
-    ? (count > 0 ? `搜索到 ${count} 条网页结果` : (q ? `搜索 “${q.slice(0, 36)}”` : "联网搜索完成"))
-    : (q ? `正在联网搜索 “${q.slice(0, 36)}”…` : "正在联网搜索…");
-  const summary = q
-    ? (count > 0 ? `查询 “${q}” · 共 ${count} 个来源` : `查询 “${q}”`)
-    : (count > 0 ? `共 ${count} 个网页来源` : void 0);
+  let baseTitle;
+  let summary;
+  if (isComplete) {
+    if (count > 0) {
+      const previewLabels = [];
+      let previewChars = 0;
+      for (const e of entries) {
+        let rawLabel = String(e.title || e.domain || "").replace(/\s+/g, " ").trim();
+        if (!rawLabel) continue;
+        if (rawLabel.length > 14) rawLabel = `${rawLabel.slice(0, 14)}…`;
+        if (previewLabels.length > 0 && (previewLabels.length >= 3 || previewChars + rawLabel.length > 34)) break;
+        previewLabels.push(rawLabel);
+        previewChars += rawLabel.length;
+      }
+      const hasMore = entries.length > previewLabels.length;
+      const previewText = previewLabels.join("、") + (hasMore ? "…" : "");
+      baseTitle = previewText ? `搜索到 ${previewText}` : `搜索到 ${count} 条网页结果`;
+      summary = `${count} 条`;
+    } else {
+      baseTitle = q ? `搜索 “${q.slice(0, 30)}${q.length > 30 ? "…" : ""}”` : "联网搜索完成";
+      summary = "无结果";
+    }
+  } else {
+    baseTitle = q ? `正在搜索 “${q.slice(0, 30)}${q.length > 30 ? "…" : ""}”…` : "正在联网搜索…";
+    summary = void 0;
+  }
   return {
     title: baseTitle,
     summary,
     items: items.length ? items : void 0,
     output: items.length === 0 && isComplete && typeof text2 === "string" && text2.trim() ? boundedTechnicalText(text2) : void 0,
-    metrics: count > 0 ? [{ label: "来源", value: String(count) }, ...durationMetric(durationMs)] : durationMetric(durationMs)
+    metrics: count > 0 ? [{ label: "查询", value: q || "-" }, { label: "来源", value: String(count) }, ...durationMetric(durationMs)] : durationMetric(durationMs)
   };
 }
 

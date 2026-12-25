@@ -12,18 +12,54 @@ import { ocCollectEditDiagnostics } from "./oc-edit-diagnostics.mjs"; // edit-di
 // AllDe: allowed roots of a native-chat run when no folder is open: the dialogue's own roots
 // (the selected directory, e.g. user home) plus the global Skill directory that list_skills points to.
 function ocSameRoot(a, b) {
-  return import_node_path32.default.resolve(a).toLowerCase() === import_node_path32.default.resolve(b).toLowerCase();
+  const ra = import_node_path32.default.resolve(a);
+  const rb = import_node_path32.default.resolve(b);
+  return process.platform === "win32" ? ra.toLowerCase() === rb.toLowerCase() : ra === rb;
 }
-function ocWithSkillsRoot(roots) {
-  const list = (roots ?? []).filter((root) => typeof root === "string" && root);
+function ocWithSkillsRoot(roots, workspaceRoot) {
+  const MAX_ROOTS = 40;
+  const list = [];
+  const pushUnique = (candidate) => {
+    if (typeof candidate !== "string" || !candidate.trim() || !import_node_path32.default.isAbsolute(candidate)) return;
+    if (!list.some((root) => ocSameRoot(root, candidate))) list.push(candidate);
+  };
+  if (typeof workspaceRoot === "string" && workspaceRoot.trim() && import_node_path32.default.isAbsolute(workspaceRoot)) {
+    pushUnique(workspaceRoot);
+  }
+  for (const root of roots ?? []) pushUnique(root);
   let skills;
   try {
     skills = globalSkillsDirectory();
   } catch {
     skills = void 0;
   }
-  if (skills && !list.some((root) => ocSameRoot(root, skills))) list.push(skills);
+  if (skills && import_node_path32.default.isAbsolute(skills) && !list.some((root) => ocSameRoot(root, skills))) {
+    if (list.length >= MAX_ROOTS) list.splice(MAX_ROOTS - 1, list.length - (MAX_ROOTS - 1));
+    list.push(skills);
+  }
+  return list.slice(0, MAX_ROOTS);
+}
+function ocNormalizeWriteRoots(roots) {
+  if (!Array.isArray(roots)) return roots;
+  const list = [];
+  for (const root of roots) {
+    if (typeof root !== "string" || !root.trim() || !import_node_path32.default.isAbsolute(root)) continue;
+    if (!list.some((existing) => ocSameRoot(existing, root))) list.push(root);
+    if (list.length >= 40) break;
+  }
   return list;
+}
+function ocNormalizeCheckpointRoots(checkpoint) {
+  if (!checkpoint || typeof checkpoint !== "object" || Array.isArray(checkpoint)) return checkpoint;
+  if (!Array.isArray(checkpoint.workspaceRoots) || typeof checkpoint.workspaceRoot !== "string" || !checkpoint.workspaceRoot) return checkpoint;
+  const list = [];
+  const pushUnique = (candidate) => {
+    if (typeof candidate !== "string" || !candidate.trim() || !import_node_path32.default.isAbsolute(candidate)) return;
+    if (!list.some((existing) => ocSameRoot(existing, candidate))) list.push(candidate);
+  };
+  pushUnique(checkpoint.workspaceRoot);
+  for (const root of checkpoint.workspaceRoots) pushUnique(root);
+  return list.length ? { ...checkpoint, workspaceRoots: list.slice(0, 40) } : checkpoint;
 }
 function ocNoOpenFolder() {
   try {
@@ -99,9 +135,21 @@ var RuntimeClient = class {
     await this.start();
     if (globalThis.__ocUpdatingShutdown) throw new Error('AllDe 正在切换版本，未开始新的运行。');
     // Skill instructions live outside the dialogue's folder; the agent host's read_files only sees
-    // params.workspaceRoots, so add the global Skill directory (same boundary as Bridge fileToolRoots).
+    // params.workspaceRoots, so add the global Skill directory (same boundary as Bridge fileToolRoots)
+    // and guarantee workspaceRoots starts with params.workspaceRoot with 1-40 absolute roots.
     if (Array.isArray(params?.workspaceRoots) && params.workspaceRoots.length) {
-      params = { ...params, workspaceRoots: ocWithSkillsRoot(params.workspaceRoots) };
+      params = {
+        ...params,
+        workspaceRoots: ocWithSkillsRoot(params.workspaceRoots, params.workspaceRoot),
+        ...(Array.isArray(params.writeRoots) ? { writeRoots: ocNormalizeWriteRoots(params.writeRoots) } : {}),
+        ...(params.checkpoint ? { checkpoint: ocNormalizeCheckpointRoots(params.checkpoint) } : {})
+      };
+    } else if (Array.isArray(params?.writeRoots) || params?.checkpoint) {
+      params = {
+        ...params,
+        ...(Array.isArray(params.writeRoots) ? { writeRoots: ocNormalizeWriteRoots(params.writeRoots) } : {}),
+        ...(params.checkpoint ? { checkpoint: ocNormalizeCheckpointRoots(params.checkpoint) } : {})
+      };
     }
     const runId = `run-${Date.now()}-${this.nextRunId++}`;
     this.traceListeners.set(runId, item => {

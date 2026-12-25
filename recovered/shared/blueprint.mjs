@@ -34,8 +34,8 @@ export const PASS_NOTE_TOOL_NAME = 'pass_note';
 export const PROPOSE_NODES_DEFINITION = {
   name: PROPOSE_NODES_TOOL_NAME,
   description:
-    '在蓝图画布上摆出待用户确认的节点方案（新增下游分支、修改未运行节点或提议删除节点），由用户在画布上确认后生效。' +
-    '需要拆分工作时直接调用此工具，不要在回复正文里输出裸 JSON。',
+    '在蓝图画布上摆出待用户确认的节点方案（新增下游节点、修改未运行节点或提议删除节点），用户确认后生效。' +
+    '需要拆分工作时直接调用此工具（禁止在正文输出裸 JSON）；单节点保持单一清晰职责（整图通常 2–6 个节点），并行兄弟节点的改动文件范围须互不重叠以避免写冲突。',
   inputSchema: {
     type: 'object',
     properties: {
@@ -68,7 +68,7 @@ export const PROPOSE_NODES_DEFINITION = {
             },
             task: {
               type: 'string',
-              description: '该节点要完成的具体事项、涉及路径与验收标准。'
+              description: '该节点的具体事项、独占负责的文件/目录范围与明确验收标准。'
             },
             after: {
               type: 'string',
@@ -120,17 +120,17 @@ const must = (condition, reason) => { if (!condition) throw new Error(reason); }
 const START_MODES = {
   think: {
     name: '想明白',
-    task: '围绕目标厘清核心问题、边界约束与设计取舍，输出清晰结论。',
+    task: '围绕目标只读核实关键现状，厘清核心问题、边界约束与方案取舍，输出结构化结论。',
     readOnly: true
   },
   plan: {
     name: '帮我分工',
-    task: '理解目标与项目现状，如有关键歧义先向用户确认，明确后调用 propose_nodes 摆出精炼的分工节点。',
+    task: '先只读梳理项目现状与目标边界（仅关键歧义向用户确认），明确后调用 propose_nodes 摆出职责正交、并行无写冲突的精炼节点方案（通常 2–6 个节点）。',
     readOnly: true
   },
   direct: {
     name: '直接做',
-    task: '围绕目标直接推进分析、实现与验证，需要分叉时可随时扩展下游节点。',
+    task: '围绕目标直接推进只读核查、实现与验证；需要并行或分阶段推进时可调用 propose_nodes 扩展下游节点。',
     readOnly: false
   }
 };
@@ -501,12 +501,12 @@ function buildNodeInstructions(p, n, { readOnly, collabMember, structChanged }) 
     lines.push(`前置结论：\n${upLines.join('\n')}`);
   }
   if (others) {
-    lines.push(`${structChanged ? '【结构变了】' : ''}同图节点：${others}（详情可按需读 .blueprint/分工表.md 或 .blueprint/节点/N#.md；节点间沟通调 pass_note，拆分下游节点调 propose_nodes）`);
+    lines.push(`${structChanged ? '【结构变了】' : ''}同图节点：${others}（按需读 .blueprint/分工表.md 或 .blueprint/节点/N#.md；跨节点协同调 pass_note，扩展下游节点调 propose_nodes；严格聚焦本卡任务范围，勿越界修改其他进行中节点负责的文件）`);
   } else {
-    lines.push('需要拆分下游节点时直接调用 propose_nodes。');
+    lines.push('需要拆分下游节点时直接调用 propose_nodes（保持职责正交、文件范围不重叠）。');
   }
   if (readOnly) {
-    lines.push('只读约束：当前节点不直接修改业务文件或执行写命令。');
+    lines.push('只读约束：当前节点禁止修改业务文件或执行写操作命令。');
   }
   lines.push('</blueprint_context>');
   return lines.join('\n');

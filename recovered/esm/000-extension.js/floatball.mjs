@@ -438,7 +438,7 @@ function ocRegisterFloatBall(context, output2) {
     const needScreen = wantImage && (!voiceTurn || ocVoiceNeedsScreenImage(text, resource));
     if (!needScreen) {
       const prompt = voiceTurn
-        ? "【实时语音对话】请直接用简明自然的口语回答（开门见山先说核心结论，控制在 1～3 句内，适合直接朗读，避免 Markdown 标题、表格、代码块或列表符号）；若后续需要看屏或操控电脑，可直接调用 desktop_see / desktop_act。"
+        ? "【实时语音对话】用自然口语开门见山回答（1～3 句，适合直接朗读，勿用 Markdown 标题/表格/代码块/列表符号）；需看屏或操控电脑时直接调用 desktop_see / desktop_act。"
         : "";
       if (resource) {
         if (prompt) fbHotContexts.set(resource, prompt);
@@ -460,14 +460,14 @@ function ocRegisterFloatBall(context, output2) {
       const iw = Array.isArray(hf.image_size) && hf.image_size[0] > 0 ? Number(hf.image_size[0]) : rw;
       const ih = Array.isArray(hf.image_size) && hf.image_size[1] > 0 ? Number(hf.image_size[1]) : rh;
       const coordHint = rw > 0 && iw > 0
-        ? `附图尺寸=${iw}x${ih}，对应物理屏幕原点=(${ox},${oy})、真实物理像素=${rw}x${rh}（换算公式：物理X = ${ox} + round(图X * ${(rw / iw).toFixed(4)})，物理Y = ${oy} + round(图Y * ${(rh / ih).toFixed(4)})）`
+        ? `附图=${iw}x${ih}，物理原点=(${ox},${oy})、物理像素=${rw}x${rh}（物理X = ${ox} + round(图X * ${(rw / iw).toFixed(4)})，物理Y = ${oy} + round(图Y * ${(rh / ih).toFixed(4)})）`
         : "";
       if (wantImage) {
         image = { name: `实时画面${cur ? ` (${cur})` : ""}.jpg`, mime: hf.mime_type || "image/jpeg", data: hf.image_base64 };
       }
-      prompt = `【Skydive 实时画面直达定位】已附带当前桌面截图${coordHint ? `（${coordHint}）` : ""}${cur ? `；当前光标物理坐标=(${cur})` : ""}${hov ? `，指向控件=${hov}` : ""}${fgTitle ? `；前台窗口=${fgId ? fgId + " " : ""}"${fgTitle.slice(0, 80)}"` : ""}。若用户要求点击/输入/操作且目标在附图中清晰可见，请直接按上述比例换算真实物理屏幕坐标，在第 1 步立即调用 desktop_act 执行（无需重复调 desktop_see 截图，除非目标看不清或被遮挡）；若涉及付款/删除/外发不可逆消息等高风险操作或多目标歧义，调用 desktop_prompt 弹出确认浮窗。${voiceTurn ? "当前为实时语音对话，回复请简明自然（1～2 句口语）、适合直接朗读。" : ""}`;
+      prompt = `【Skydive 实时画面直达定位】已附桌面截图${coordHint ? `（${coordHint}）` : ""}${cur ? `；光标=(${cur})` : ""}${hov ? `，指向=${hov}` : ""}${fgTitle ? `；前台=${fgId ? fgId + " " : ""}"${fgTitle.slice(0, 80)}"` : ""}。目标清晰可见时直接换算物理坐标调 desktop_act 执行（免重复 desktop_see，除非被遮挡/看不清）；涉付款/删除/外发不可逆消息或多目标歧义时调 desktop_prompt 确认。${voiceTurn ? "实时语音模式：请用 1～2 句自然口语回复，适合直接朗读。" : ""}`;
     } else if (voiceTurn) {
-      prompt = "【实时语音对话】回复请简明自然（1～2 句口语）、适合直接朗读；需要看屏或操控电脑时直接调用 desktop_see / desktop_act。";
+      prompt = "【实时语音对话】请用 1～2 句自然口语直接回答，适合朗读；需看屏或操控电脑时直接调用 desktop_see / desktop_act。";
     }
     if (resource) {
       if (prompt) fbHotContexts.set(resource, prompt);

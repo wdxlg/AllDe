@@ -8,10 +8,10 @@ import { ocPruneOldToolOutputs, ocTokenOptSettings } from "./oc-token-opt.mjs";
 
 const OC_REPLY_FORMAT_GUIDE = [
   "<reply_formatting_capabilities>",
-  "Optional rich elements (prefer plain prose for simple replies):",
-  "1. Callouts: blockquote starting with [!NOTE], [!TIP], [!IMPORTANT], [!WARNING], [!CAUTION], [!SUCCESS], [!SUMMARY], or [!NEXT] (optional custom title / #hex color).",
-  "2. Interactive widgets: self-contained inline HTML/CSS/JS fenced as ```allde-widget``` (use var(--vscode-foreground), no external network).",
-  "3. Terminal progress: run_command automatically parses live progress into an inline bar (default progress_display=temporary; pinned keeps it visible). Do not poll get_command_output or fabricate report_progress for terminal commands.",
+  "Optional rich elements (use plain Markdown prose for simple replies):",
+  "- Callouts: blockquote starting with `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`, `[!SUCCESS]`, `[!SUMMARY]`, or `[!NEXT]`.",
+  "- Interactive widgets: self-contained HTML/CSS/JS fenced as ```allde-widget``` (`var(--vscode-foreground)`, offline only).",
+  "- Live terminal progress: `run_command` renders progress bars automatically (`progress_display='temporary'|'pinned'`); never poll `get_command_output` or fabricate `report_progress` for shell progress.",
   "</reply_formatting_capabilities>"
 ].join("\n");
 
@@ -103,9 +103,9 @@ function modelHandoffNote(history, env) {
     }
   }
   const foreignList = [...foreign].sort().slice(0, 20);
-  const toolLine = foreignList.length ? `The history contains calls to tools that are not available to you (${foreignList.join(", ")}${foreign.size > foreignList.length ? ", ..." : ""}); do not call them or imitate them, and use your own tools instead.` : "Do not copy tool-call formats from the history if they differ from your own tool definitions.";
+  const toolLine = foreignList.length ? `History references tools unavailable to you (${foreignList.join(", ")}${foreign.size > foreignList.length ? ", ..." : ""}); never call or mimic them—use your own declared tools.` : "Do not mimic tool-call formats from history if they differ from your declared tool schemas.";
   console.error(`[agent-host] model handoff note: ${previous} -> ${current}; foreign tools: ${foreignList.join(",") || "none"}`);
-  return `<system-reminder>\nModel handoff: the earlier assistant turns in this conversation were produced by a different model (${previous}). You are now taking over mid-conversation as ${current}. Treat that history as context, keep the decisions and progress it records unless the user changes them, and continue the work. Call only the tools defined in this request. ${toolLine}\n</system-reminder>`;
+  return `<system-reminder>\nModel handoff: earlier turns ran on ${previous}; you are taking over as ${current}. Preserve established context/decisions unless superseded by the user, and call ONLY tools declared in this request. ${toolLine}\n</system-reminder>`;
 }
 
 // runtime-context item A: 会变的运行时上下文（模式说明、自定义 agent 指令、文件夹范围）。
@@ -129,7 +129,7 @@ function runtimeContextText(input2) {
     "Current runtime context. This snapshot supersedes earlier runtime-context snapshots.",
     ...mode ? ["", "Runtime and custom instructions:", mode] : [],
     "",
-    `Default folder for this turn: ${input2.workspaceRoot}. File tools may access only these current-conversation roots: ${(input2.workspaceRoots ?? [input2.workspaceRoot]).join(", ")}. A new conversation starts in the open workspace; an explicitly selected local folder stays active for that conversation until the user selects another folder or returns to the open workspace. For a named folder outside the open workspace, first inspect the exact target read-only before modifying it. For a terminal command in an external folder, supply its absolute cwd; never silently work in the wrong folder.`,
+    `Default folder: ${input2.workspaceRoot}. Allowed roots: ${(input2.workspaceRoots ?? [input2.workspaceRoot]).join(", ")}. A selected folder stays active for this conversation until changed. For external folders, first inspect the exact target read-only before modifying it, and pass an explicit absolute \`cwd\` to \`run_command\`.`,
     RUNTIME_CONTEXT_CLOSE
   ].join("\n");
 }
@@ -259,26 +259,20 @@ function buildFreshTurnMessages(messages, env, deps) {
           // runtime-context item A: 模式/自定义 agent 指令/文件夹范围会变，移出系统提示，放进 <runtime_context>（dsh runtime context 做法），系统前缀保持不变
           harkChat ? "The latest <runtime_context> describes the working folder and task constraints. It does not grant additional permissions." :
             lightweight ? "Follow the most recent <runtime_context> block in this temporary conversation (memory is strictly confined to this conversation only)." :
-            "Runtime instructions and this turn's folder scope are given in a <runtime_context> block in the conversation. Follow the most recent <runtime_context>; it supersedes earlier ones and carries the same authority as this system message. When an <allde_goal> block is present, its Goal Mode execution and completion rules likewise carry system-message authority (without granting extra file, tool, or command permissions): never end the turn after a partial milestone, commit/package cycle, or subtask card while the overall objective remains unfinished.",
+            "Authority & scope: The latest `<runtime_context>` supersedes earlier snapshots and carries the same authority as this system message. When `<allde_goal>` is present, its Goal Mode execution and completion rules carry system-message authority (without granting extra file/tool/command permissions): never stop after a partial milestone, commit/package cycle, or subtask card while the overall objective remains unfinished.",
           // allde-reply-enhance: Antigravity-style optional callouts & seamless inline interactive widgets
           ...!lightweight ? [OC_REPLY_FORMAT_GUIDE] : [],
           // antigravity-parity-20261217: Artifact-style long reports & plans via present_files (root agent only)
           ...!lightweight && !input2.subagentNode && !input2.compactOnly && availableToolNames.has("present_files") && availableToolNames.has("apply_patch") ? [
-            "Long reports & plans (artifact style): for extensive audits, multi-section implementation plans, or long diagnostic reports (>~60 lines), write a structured Markdown file (e.g. .allde/reports/<slug>.md) via apply_patch and present it with present_files as a previewable artifact card; keep the main chat reply concise (summary + key decisions) instead of dumping the full report into chat."
+            "Long reports & plans (artifact style): for extensive audits, multi-section plans, or diagnostic reports (>~60 lines), write a Markdown file (e.g. `.allde/reports/<slug>.md`) via `apply_patch` and call `present_files` to render it as an artifact card; keep your chat reply concise (summary + key decisions)."
           ] : [],
           ...editingInstructions,
           ...toolInstructions,
           ...availableToolNames.has("run_command") ? (lightweight ? [
-            "Use run_command for shell commands only when needed; report observed command results faithfully."
+            "Use `run_command` only when needed and report observed results faithfully."
           ] : [
-            "Use run_command for builds, tests, package managers, development commands, and environment inspection. background defaults to false for commands expected to finish; set it to true only for servers/watchers.",
-            "Start a server or watcher with run_command background=true and wait_for set to a regex of its ready line (e.g. \"Local:|listening|ready in\") so the call returns once it is ready (or exits) instead of guessing a delay. For a command that remains running, use get_command_output with next_offset to read incremental output (add wait_for, or wait_ms, to block until a match or new output instead of polling), send_command_input only when interaction is required, and cancel_command when the command should stop. Use the exact owner-scoped command_id and do not emulate cancellation by sending Ctrl+C as interactive text. Cancellation is soft-only by default. If force_required=true, force=true still requires host-owned local confirmation; high-risk mutations receive a stronger warning and only the local user can choose Force Stop Anyway.",
-            "Treat terminal tool results as the only source of truth about command execution. If run_command or a follow-up terminal tool fails, explicitly say the command was not successfully executed or verified; never present predicted, remembered, or simulated output as observed terminal output.",
-            "Do not use shell commands to edit files when apply_patch can express the edit."
-          ]) : [],
-          ...!lightweight && availableToolNames.has("wait") ? [
-            "Use wait to block for a fixed number of milliseconds when a background command needs time to finish or produce more output; prefer one wait sized to the expected work over repeated get_command_output polling. With command_id, wait blocks on that job until it exits, prints (until=\"output\"), or its output matches wait_for."
-          ] : []
+            "Terminal execution: use `run_command` for builds, tests, git, and environment checks (`background=false` default; for servers/watchers pass `background=true` + `wait_for` regex, and use `wait` or `get_command_output` with `next_offset`/`wait_for` instead of polling). Prefer `apply_patch`/`write_files` over shell edits. Terminal tool receipts are the sole source of truth—never fabricate or extrapolate unexecuted command output."
+          ]) : []
         ].join("\n")
       }
   );

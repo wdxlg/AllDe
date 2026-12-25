@@ -133,10 +133,9 @@ export const SEND_NOTIFICATION_TOOL = {
   name: SEND_NOTIFICATION_TOOL_NAME,
   title: "发送 Windows 系统提示",
   description: [
-    "向用户电脑主动发送一条原生 Windows 系统通知（右下角 Toast 弹窗并进入 Windows 通知中心，支持点击唤起 AllDe 窗口）。",
-    "重要约束：AllDe 已自带被动系统提示（主对话回复完成、失败、停止或等待确认时会自动弹出通知），因此常规对话回复、普通开发/编译/打包完成、中间步骤进展严禁调用本工具，以免重复或无故打扰用户；子代理严禁调用本工具。",
-    "仅限以下场景允许主动调用：1) 用户明确要求发通知/提醒（如「完成后通知我」「发个系统提示」）；2) 无人值守的定时/后台值守任务遇到必须立刻人工处理的严重错误或关键结论。",
-    "默认 wait_seconds=0 立即返回（不阻塞对话）；若提供 actions 快捷按钮并希望获取用户点击结果，可显式设置 wait_seconds（1～120）。"
+    "发送原生 Windows 系统提示（右下角 Toast 通知并进入通知中心，支持点击唤起 AllDe 窗口与可选快捷按钮）。",
+    "AllDe 已自带对话完成/失败/待确认被动通知：常规回复、普通编译打包、步骤进展及子代理严禁调用本工具；仅当用户明确要求通知提醒，或无人值守后台任务遇严重阻塞时调用。",
+    "默认 wait_seconds=0 立即返回；配合 actions 获取点击结果时设 wait_seconds=15～120。"
   ].join(" "),
   inputSchema: {
     type: "object",

@@ -612,19 +612,6 @@ function ocCollectTurnArtifacts(element) {
       out.push({ uri: uri5, presented, ...(customTitle ? { title: customTitle } : {}) });
     }
   }
-  // present-files fallback: 模型没调用 present_files 时，本轮新建的交付类文件也显示为产物
-  if (!out.length) {
-    for (const e of ocCollectTurnEdits(element)) {
-      if (!e.isNew || e.deleted) continue;
-      const p = String(e.uri?.path ?? "");
-      if (/(?:^|\/)(?:tasks|node_modules|\.git)\//i.test(p)) continue;
-      if (!OC_DELIVERABLE_EXT_RE.test(p)) continue;
-      const key3 = ocUriKey(e.uri);
-      if (seen.has(key3)) continue;
-      seen.add(key3);
-      out.push({ uri: e.uri });
-    }
-  }
   return out;
 }
 /** 收集本轮相关文件（读取/检查/搜索命中的文件、引用文件，以及正文中提及的候选文件路径）。 */
@@ -928,27 +915,27 @@ function installOcRichArtifactStyle(doc) {
     ".oc-vsc-act-btn:hover, .oc-vsc-act-btn:focus-visible { background: var(--vscode-toolbar-hoverBackground, rgba(128,128,128,0.22)); color: var(--vscode-foreground); }",
     ".oc-vsc-audio-progress { position: absolute; left: 0; bottom: 0; height: 2px; width: 0%; background: var(--vscode-focusBorder, #0078d4); pointer-events: none; transition: width 120ms linear; }",
     /* ---- 3. Horizontal Row-by-Row Web Sources (Minimalist VS Code Border & Rows) ---- */
-    ".oc-chat-web-sources { margin: 2px 0; border-radius: 6px; border: 1px solid var(--vscode-chat-requestBorder, var(--vscode-widget-border, rgba(128,128,128,0.24))); background: color-mix(in srgb, var(--vscode-editor-background, #18181b) 84%, transparent); overflow: hidden; }",
-    ".oc-web-sources-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; height: 30px; padding: 0 10px; cursor: pointer; user-select: none; transition: background 110ms ease; }",
+    ".oc-chat-web-sources { margin: 2px 0; border-radius: 8px; border: 1px solid var(--vscode-chat-requestBorder, var(--vscode-widget-border, rgba(128,128,128,0.22))); background: color-mix(in srgb, var(--vscode-foreground) 2.2%, transparent); overflow: hidden; }",
+    ".oc-web-sources-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 32px; padding: 0 10px; cursor: pointer; user-select: none; transition: background 120ms ease; }",
     ".oc-web-sources-bar:hover { background: color-mix(in srgb, var(--vscode-foreground) 5%, transparent); }",
-    ".oc-web-sources-bar-left { display: flex; align-items: center; gap: 7px; min-width: 0; }",
-    ".oc-web-favicon-stack { display: inline-flex; align-items: center; padding-left: 2px; }",
-    ".oc-web-favicon-chip { width: 16px; height: 16px; border-radius: 50%; background: var(--vscode-editor-background, #18181b); border: 1px solid var(--vscode-widget-border, rgba(128,128,128,0.3)); display: inline-flex; align-items: center; justify-content: center; overflow: hidden; margin-left: -4px; flex: none; font-size: 9px; font-weight: 600; color: var(--vscode-descriptionForeground); }",
+    ".oc-web-sources-bar-left { display: flex; align-items: center; gap: 8px; min-width: 0; }",
+    ".oc-web-favicon-stack { display: inline-flex; align-items: center; flex: none; }",
+    ".oc-web-favicon-chip { width: 17px; height: 17px; border-radius: 50%; background: var(--vscode-editor-background, #18181b); border: 1px solid color-mix(in srgb, var(--vscode-widget-border, rgba(128,128,128,0.34)) 80%, transparent); display: inline-flex; align-items: center; justify-content: center; overflow: hidden; margin-left: -5px; flex: none; font-size: 9px; font-weight: 600; color: var(--vscode-descriptionForeground); }",
     ".oc-web-favicon-chip:first-child { margin-left: 0; }",
-    ".oc-web-favicon-chip img { width: 11.5px; height: 11.5px; border-radius: 2px; object-fit: contain; display: block; }",
-    ".oc-web-sources-label { font-size: 12px; font-weight: 500; color: var(--vscode-descriptionForeground); }",
-    ".oc-web-sources-count { font-size: 11px; padding: 0 6px; border-radius: 999px; background: color-mix(in srgb, var(--vscode-badge-background, rgba(128,128,128,0.2)) 45%, transparent); color: var(--vscode-descriptionForeground); font-variant-numeric: tabular-nums; }",
-    ".oc-web-sources-chevron { font-size: 12px; color: var(--vscode-descriptionForeground); opacity: 0.75; }",
-    ".oc-web-sources-list { display: flex; flex-direction: column; gap: 2px; padding: 4px 8px 7px; border-top: 1px solid rgba(128,128,128,0.1); }",
-    ".oc-web-source-row { display: flex; align-items: center; gap: 8px; padding: 4.5px 7px; border-radius: 5px; text-decoration: none !important; color: inherit !important; background: transparent; transition: background 100ms ease; cursor: pointer; min-width: 0; }",
+    ".oc-web-favicon-chip img { width: 11px; height: 11px; border-radius: 2px; object-fit: contain; display: block; }",
+    ".oc-web-sources-label { font-size: 12px; font-weight: 500; color: var(--vscode-foreground); opacity: 0.9; white-space: nowrap; }",
+    ".oc-web-sources-count { font-size: 11px; line-height: 18px; padding: 0 7px; border-radius: 999px; background: color-mix(in srgb, var(--vscode-foreground) 7%, transparent); color: var(--vscode-descriptionForeground); font-variant-numeric: tabular-nums; white-space: nowrap; }",
+    ".oc-web-sources-chevron { font-size: 12px !important; color: var(--vscode-descriptionForeground); opacity: 0.72; flex: none; }",
+    ".oc-web-sources-list { display: flex; flex-direction: column; gap: 2px; padding: 5px 6px 6px; border-top: 1px solid color-mix(in srgb, var(--vscode-widget-border, rgba(128,128,128,0.22)) 65%, transparent); }",
+    ".oc-web-source-row { display: flex; align-items: flex-start; gap: 9px; padding: 6px 8px; border-radius: 6px; text-decoration: none !important; color: inherit !important; background: transparent; transition: background 110ms ease; cursor: pointer; min-width: 0; }",
     ".oc-web-source-row:hover { background: color-mix(in srgb, var(--vscode-foreground) 6%, transparent); }",
-    ".oc-web-source-icon { width: 15px; height: 15px; border-radius: 3px; display: inline-flex; align-items: center; justify-content: center; overflow: hidden; flex: none; font-size: 9px; font-weight: 600; color: var(--vscode-descriptionForeground); }",
-    ".oc-web-source-icon img { width: 13.5px; height: 13.5px; border-radius: 2px; object-fit: contain; display: block; }",
-    ".oc-web-source-texts { flex: 1 1 0; min-width: 0; display: flex; align-items: baseline; gap: 8px; overflow: hidden; }",
-    ".oc-web-source-title { font-size: 12px; font-weight: 500; color: var(--vscode-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; max-width: 56%; }",
-    ".oc-web-source-sub { font-size: 11px; color: var(--vscode-descriptionForeground); opacity: 0.82; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 auto; min-width: 0; }",
-    ".oc-web-source-idx { flex: none; font-size: 10.5px; color: var(--vscode-descriptionForeground); opacity: 0.55; font-variant-numeric: tabular-nums; }",
-    ".oc-web-sources-more { display: flex; align-items: center; justify-content: center; gap: 4px; width: calc(100% - 16px); margin: 0 8px 6px; padding: 3px 8px; border-radius: 5px; border: 1px dashed rgba(128,128,128,0.25); background: transparent; color: var(--vscode-descriptionForeground); font-size: 11.5px; cursor: pointer; }",
+    ".oc-web-source-icon { width: 18px; height: 18px; margin-top: 1px; border-radius: 4px; background: color-mix(in srgb, var(--vscode-foreground) 5%, transparent); border: 1px solid color-mix(in srgb, var(--vscode-widget-border, rgba(128,128,128,0.24)) 70%, transparent); display: inline-flex; align-items: center; justify-content: center; overflow: hidden; flex: none; font-size: 9.5px; font-weight: 600; color: var(--vscode-descriptionForeground); }",
+    ".oc-web-source-icon img { width: 13px; height: 13px; border-radius: 2px; object-fit: contain; display: block; }",
+    ".oc-web-source-texts { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow: hidden; }",
+    ".oc-web-source-title { font-size: 12.5px; font-weight: 500; line-height: 1.35; color: var(--vscode-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
+    ".oc-web-source-sub { font-size: 11px; line-height: 1.35; color: var(--vscode-descriptionForeground); opacity: 0.78; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
+    ".oc-web-source-idx { flex: none; margin-top: 2px; font-size: 10.5px; line-height: 1.3; color: var(--vscode-descriptionForeground); opacity: 0.52; font-variant-numeric: tabular-nums; }",
+    ".oc-web-sources-more { display: flex; align-items: center; justify-content: center; gap: 4px; width: calc(100% - 12px); margin: 2px 6px 6px; padding: 4px 8px; border-radius: 6px; border: 1px dashed color-mix(in srgb, var(--vscode-widget-border, rgba(128,128,128,0.3)) 85%, transparent); background: transparent; color: var(--vscode-descriptionForeground); font-size: 11.5px; cursor: pointer; transition: background 110ms ease, color 110ms ease; }",
     ".oc-web-sources-more:hover { color: var(--vscode-foreground); background: color-mix(in srgb, var(--vscode-foreground) 5%, transparent); }",
     /* ---- 4. Related Files Bar & Pills ---- */
     ".oc-chat-related { border-radius: 6px; border: 1px solid var(--vscode-chat-requestBorder, var(--vscode-widget-border, rgba(128,128,128,0.24))); background: color-mix(in srgb, var(--vscode-editor-background, #18181b) 75%, transparent); overflow: hidden; }",
@@ -992,9 +979,9 @@ var ChatOcArtifactsContentPart = class extends Disposable {
     this._htmlCollapsedKeys = /* @__PURE__ */ new Set();
     this._artifactsExpanded = false;
     this._changesExpanded = false;
-    this._webSourcesCollapsed = false;
+    this._webSourcesCollapsed = true;
     this._webSourcesShowAll = false;
-    this._relatedCollapsed = false;
+    this._relatedCollapsed = true;
     this._relatedExpanded = false;
     this._artifacts = [];
     this._relatedFiles = [];
@@ -1243,55 +1230,9 @@ var ChatOcArtifactsContentPart = class extends Disposable {
       seenArt.add(ocUriKey(st.resource));
       found.push({ uri: st.resource, size: st.size, mtime: Number(st.mtime ?? 0) || 0, name: ocArtifactBaseName(st.resource.fsPath), title: a.title || "", presented: a.presented === true });
     });
-    if (!found.length && this._turnStartMs > 0 && this._candidates.length) {
-      const cands = this._candidates.filter((c) => OC_DELIVERABLE_EXT_RE.test(c.path)).map((c) => this._candidateToUris(c));
-      await Promise.all(cands.flat().map((u) => stat(u)));
-      if (this._store.isDisposed) return null;
-      for (const uris of cands) {
-        for (const u of uris) {
-          if (seenArt.has(ocUriKey(u))) break;
-          const st = await stat(u);
-          if (!st) continue;
-          const mtime = Number(st.mtime ?? st.ctime ?? 0);
-          if (!st.isDirectory && mtime >= this._turnStartMs - OC_ARTIFACT_TIME_SLACK) {
-            seenArt.add(ocUriKey(st.resource));
-            found.push({ uri: st.resource, size: st.size, mtime: Number(st.mtime ?? 0) || 0, name: ocArtifactBaseName(st.resource.fsPath), title: "" });
-            break;
-          }
-        }
-      }
-    }
-    const artifacts = found.length ? found : this._ocBaseArtifacts;
-    const excluded = /* @__PURE__ */ new Set([
-      ...this._edits.map((e) => ocUriKey(e.uri)),
-      ...artifacts.map((a) => ocUriKey(a.uri))
-    ]);
-    const relatedLists = [
-      ...this._relatedUris.map((u) => [u]),
-      ...this._candidates.map((c) => this._candidateToUris(c))
-    ].map((uris) => uris.filter((u) => u && u.scheme === "file"));
-    const relatedCount = this._relatedUris.length;
-    await Promise.all(relatedLists.flat().filter((u) => !excluded.has(ocUriKey(u))).map((u) => stat(u)));
-    if (this._store.isDisposed) return null;
-    const related = [];
-    for (let i = 0; i < relatedLists.length && related.length < 20; i++) {
-      for (const u of relatedLists[i]) {
-        if (related.length >= 20) break;
-        const k = ocUriKey(u);
-        if (excluded.has(k)) { if (i < relatedCount) break; continue; }
-        const st = await stat(u);
-        if (!st || st.isDirectory) continue;
-        const rk = ocUriKey(st.resource);
-        if (excluded.has(rk)) continue;
-        excluded.add(rk);
-        const fsP = String(st.resource.fsPath || "");
-        const segs = fsP.replace(/\\/g, "/").split("/").filter(Boolean);
-        const parentDir = segs.length >= 2 ? segs[segs.length - 2] : "";
-        related.push({ uri: st.resource, name: ocArtifactBaseName(fsP), parentDir });
-        break;
-      }
-    }
-    return { artifacts, related };
+    const ocIsAvatarMd = (u) => /[\\/]collab-team[\\/]avatars-md[\\/]/i.test(String(u?.fsPath || u?.path || ""));
+    const artifacts = (found.length ? found : this._ocBaseArtifacts).filter((a) => !ocIsAvatarMd(a.uri));
+    return { artifacts, related: [] };
   }
   async _resolveAllFiles(background) {
     const res = await this._ocComputeFiles();

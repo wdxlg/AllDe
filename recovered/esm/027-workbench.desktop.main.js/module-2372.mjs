@@ -3356,10 +3356,9 @@ var ChatListItemRenderer = class extends Disposable {
       this.renderDetail(element, templateData);
     }
     templateData.checkpointToolbar.context = element;
-    const supportsForkOrRestoration = this.rendererOptions.supportsFork || (this.rendererOptions.restorable ?? true);
-    const checkpointEnabled = this.configService.getValue("chat.checkpoints.enabled" /* CheckpointsEnabled */) && supportsForkOrRestoration;
+    const checkpointEnabled = false;
     const isPendingRequest = isRequestVM(element) && !!element.pendingKind;
-    templateData.checkpointContainer.classList.toggle("hidden", isStickyScrollRow || isResponseVM(element) || isPendingRequest || isSystemInitiatedRequest || !checkpointEnabled);
+    templateData.checkpointContainer.classList.add("hidden");
     templateData.footerToolbar.refresh();
     templateData.checkpointToolbar.refresh();
     templateData.checkpointRestoreToolbar.refresh();
@@ -3376,7 +3375,6 @@ var ChatListItemRenderer = class extends Disposable {
         const reqData = this.templateDataByRequestId.get(requestId);
         const resData = this.responseTemplateDataByRequestId.get(requestId);
         reqData?.rowContainer.classList.toggle("group-hovered", hovered);
-        reqData?.checkpointContainer.classList.toggle("group-hovered", hovered);
         resData?.rowContainer.classList.toggle("group-hovered", hovered);
       };
       const hoverTargets = isResponseVM(element) ? [templateData.value, templateData.footerToolbarContainer] : [templateData.rowContainer];
@@ -3391,8 +3389,7 @@ var ChatListItemRenderer = class extends Disposable {
       }
       templateData.elementDisposables.add(toDisposable(() => setGroupHover(false)));
     }
-    const shouldShowRestore = !isStickyScrollRow && this.viewModel?.model.checkpoint && !this.viewModel?.editing && index2 === this.delegate.getListLength() - 1 && !isPendingRequest;
-    templateData.checkpointRestoreContainer.classList.toggle("hidden", !(shouldShowRestore && checkpointEnabled));
+    templateData.checkpointRestoreContainer.classList.add("hidden");
     const editing = !isStickyScrollRow && element.id === this.viewModel?.editing?.id;
     const isInput = this.configService.getValue("chat.editRequests") === "input";
     templateData.elementDisposables.add(autorun((r2) => {
@@ -3833,13 +3830,11 @@ var ChatListItemRenderer = class extends Disposable {
     }
     const edits = ocCollectTurnEdits(element);
     const artifacts = ocCollectTurnArtifacts(element);
-    const webSources = ocCollectTurnWebSources(element);
-    const related = ocCollectTurnRelatedFiles(element);
     const editReceipt = recordedTurnStats(element.model ?? element);
-    if (!editReceipt && !edits.length && !artifacts.length && !webSources.length && !related.uris.length && !related.candidates.length) {
+    if (!editReceipt && !edits.length && !artifacts.length) {
       return void 0;
     }
-    return { kind: "ocArtifacts", requestId: element.requestId, sessionResource: element.sessionResource, text: "", edits, editReceipt, artifacts, webSources, relatedUris: related.uris, candidates: related.candidates, turnStartMs: related.turnStartMs };
+    return { kind: "ocArtifacts", requestId: element.requestId, sessionResource: element.sessionResource, text: "", edits, editReceipt, artifacts, webSources: [], relatedUris: [], candidates: [], turnStartMs: 0 };
   }
   getChatTurnPillsPart(element) {
     if (this.isBlueprintSession(element?.sessionResource)) {
@@ -6815,11 +6810,17 @@ function ocEnsureToolBatchStyle(doc) {
   st.id = "oc-tool-batch-group-style";
   st.textContent = [
     "details.oc-tool-batch-group { margin: 2px 0; }",
-    "details.oc-tool-batch-group > summary.oc-tool-batch-summary { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 6px; border-radius: 5px; font-size: 12px; color: var(--vscode-descriptionForeground); cursor: pointer; list-style: none; user-select: none; transition: background 100ms ease, color 100ms ease; }",
+    "details.oc-tool-batch-group > summary.oc-tool-batch-summary { display: flex; align-items: center; gap: 6px; height: 24px; max-width: 100%; padding: 0 6px; border-radius: 5px; font-size: 12px; color: var(--vscode-descriptionForeground); cursor: pointer; list-style: none; user-select: none; overflow: hidden; transition: background 100ms ease, color 100ms ease; }",
     "details.oc-tool-batch-group > summary.oc-tool-batch-summary::-webkit-details-marker { display: none; }",
     "details.oc-tool-batch-group > summary.oc-tool-batch-summary:hover { color: var(--vscode-foreground); background: color-mix(in srgb, var(--vscode-foreground) 6%, transparent); }",
-    "details.oc-tool-batch-group > summary .oc-batch-chev { font-size: 11px; transition: transform 120ms ease; }",
+    "details.oc-tool-batch-group > summary .oc-batch-chev { flex: none; font-size: 11px; transition: transform 120ms ease; }",
     "details.oc-tool-batch-group[open] > summary .oc-batch-chev { transform: rotate(90deg); }",
+    "details.oc-tool-batch-group > summary .oc-batch-label { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }",
+    "details.oc-tool-batch-group > summary .oc-batch-count { flex: none; font-size: 11px; opacity: 0.68; white-space: nowrap; }",
+    "details.oc-tool-batch-group > summary .oc-search-header-favicons { display: inline-flex; align-items: center; flex: none; }",
+    "details.oc-tool-batch-group > summary .oc-search-header-favicon { width: 15px; height: 15px; border-radius: 50%; background: var(--vscode-editor-background, #18181b); border: 1px solid color-mix(in srgb, var(--vscode-widget-border, rgba(128,128,128,0.34)) 80%, transparent); display: inline-flex; align-items: center; justify-content: center; overflow: hidden; margin-left: -4px; flex: none; font-size: 9px; color: var(--vscode-descriptionForeground); }",
+    "details.oc-tool-batch-group > summary .oc-search-header-favicon:first-child { margin-left: 0; }",
+    "details.oc-tool-batch-group > summary .oc-search-header-favicon img { width: 11px; height: 11px; border-radius: 2px; object-fit: contain; display: block; }",
     "details.oc-tool-batch-group > summary .oc-batch-err { font-size: 10.5px; padding: 0 5px; border-radius: 4px; background: rgba(248,81,73,0.16); color: #f85149; font-weight: 500; }",
     "details.oc-tool-batch-group > .oc-tool-batch-items { padding-left: 14px; margin-top: 2px; border-left: 1px solid rgba(128,128,128,0.18); display: flex; flex-direction: column; gap: 2px; }"
   ].join("\n");
@@ -6863,7 +6864,42 @@ function ocGroupConsecutiveToolNodes(existingDisclosure, stateKey) {
     const count = batchNodes.length;
     const kinds = (nFiles > 0 ? 1 : 0) + (nSearch > 0 ? 1 : 0) + (nLsp > 0 ? 1 : 0) + (nDiag > 0 ? 1 : 0);
     if (kinds <= 1) {
-      if (nSearch > 0) return { icon: "codicon-search", text: `\u5DF2\u641C\u7D22 ${count} \u6B21` };
+      if (nSearch > 0) {
+        const favHosts = [];
+        const names = [];
+        let nameChars = 0;
+        let totalNames = 0;
+        for (const n of batchNodes) {
+          const d = ocBatchActivity(n);
+          if (!d) continue;
+          for (const fEl of d.querySelectorAll(".oc-search-header-favicon[title]")) {
+            const h = String(fEl.getAttribute("title") || "").trim();
+            if (h && !favHosts.includes(h) && favHosts.length < 4) favHosts.push(h);
+          }
+          const titleEl = d.querySelector(".allde-chat-activity-title");
+          const raw = String(titleEl?.textContent || "").trim();
+          const stripped = raw.replace(/^(?:搜索到|已抓取|正在搜索|正在抓取|搜索)\s*/, "").trim();
+          if (stripped && !/^\d+\s*条网页结果$/.test(stripped) && stripped !== "联网搜索完成" && stripped !== "抓取网页完成") {
+            const pieces = stripped.split("、").map((s) => s.replace(/…+$/, "").trim()).filter(Boolean);
+            for (let p of pieces) {
+              totalNames++;
+              if (p.length > 12) p = `${p.slice(0, 12)}…`;
+              if (names.includes(p)) continue;
+              if (names.length === 0 || (names.length < 3 && nameChars + p.length <= 30)) {
+                names.push(p);
+                nameChars += p.length;
+              }
+            }
+          }
+        }
+        const preview = names.length ? `${names.join("、")}${totalNames > names.length ? "…" : ""}` : "";
+        return {
+          icon: "codicon-search",
+          text: preview ? `\u5DF2\u641C\u7D22 ${preview}` : `\u5DF2\u641C\u7D22 ${count} \u6B21`,
+          countBadge: preview ? `${count} \u6B21` : "",
+          favHosts
+        };
+      }
       if (nLsp > 0) return { icon: "codicon-symbol-class", text: `\u5DF2\u5206\u6790 ${count} \u6B21\u4EE3\u7801\u7B26\u53F7` };
       if (nDiag > 0) return { icon: "codicon-check", text: `\u5DF2\u68C0\u67E5 ${count} \u6B21\u8BCA\u65AD` };
       return { icon: "codicon-eye", text: `\u5DF2\u63A2\u7D22 ${count} \u4E2A\u6587\u4EF6` };
@@ -6900,11 +6936,47 @@ function ocGroupConsecutiveToolNodes(existingDisclosure, stateKey) {
       const chev = doc.createElement("span");
       chev.className = "oc-batch-chev codicon codicon-chevron-right";
       const meta = k === "terminal" ? { icon: "codicon-terminal", text: `\u5DF2\u8FD0\u884C ${count} \u6761\u547D\u4EE4` } : exploreSummary(batchNodes);
-      const ico = doc.createElement("span");
-      ico.className = "codicon " + meta.icon;
+      sum.append(chev);
+      if (meta.favHosts && meta.favHosts.length > 0) {
+        const favStack = doc.createElement("span");
+        favStack.className = "oc-search-header-favicons";
+        for (const host of meta.favHosts) {
+          const chip = doc.createElement("span");
+          chip.className = "oc-search-header-favicon";
+          chip.title = host;
+          const img = doc.createElement("img");
+          img.alt = "";
+          img.referrerPolicy = "no-referrer";
+          let triedBackup = false;
+          img.onerror = () => {
+            if (!triedBackup) {
+              triedBackup = true;
+              img.src = `https://icons.duckduckgo.com/ip3/${encodeURIComponent(host)}.ico`;
+              return;
+            }
+            img.remove();
+            chip.classList.add("codicon", "codicon-globe");
+          };
+          img.src = `https://${host}/favicon.ico`;
+          chip.appendChild(img);
+          favStack.appendChild(chip);
+        }
+        sum.append(favStack);
+      } else {
+        const ico = doc.createElement("span");
+        ico.className = "codicon " + meta.icon;
+        sum.append(ico);
+      }
       const lbl = doc.createElement("span");
+      lbl.className = "oc-batch-label";
       lbl.textContent = meta.text;
-      sum.append(chev, ico, lbl);
+      sum.append(lbl);
+      if (meta.countBadge) {
+        const cnt = doc.createElement("span");
+        cnt.className = "oc-batch-count";
+        cnt.textContent = meta.countBadge;
+        sum.append(cnt);
+      }
       const itemsWrap = doc.createElement("div");
       itemsWrap.className = "oc-tool-batch-items";
       existingDisclosure.insertBefore(det, batchNodes[0]);

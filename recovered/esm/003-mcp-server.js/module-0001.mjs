@@ -72,14 +72,7 @@ function ocWriteScopeNote(result, scope) {
 var BATCH_TOOLS_TOOL = {
   name: "batch_file_tools",
   title: "Batch File Tools",
-  description: [
-    "Execute multiple AllDe file tools in parallel with concurrency control.",
-    "Each entry is {name, arguments}. Supports read_files, find_files, search_files, apply_patch, etc.",
-    "Results preserve input order and include per-tool success/error.",
-    "Use this to read many files or run searches concurrently, reducing round-trips.",
-    "Concurrency is limited to 16 by default (maximum 16).",
-    "Account login and chat history are preserved across workspace switches via machine-wide workspace-hub (macOS) / globalStorage (Linux/Windows)."
-  ].join(" "),
+  description: "Execute up to 20 AllDe file tools ({name, arguments}) in parallel (default/max concurrency 16), returning ordered per-call results.",
   inputSchema: {
     type: "object",
     properties: {
@@ -157,7 +150,7 @@ function createFileToolsServer(dependencies = {}) {
       const memDir = getMemoryDir(scope, scratchConfig);
       bootMemoryInstructions = `===== AllDe 轻量档案袋记忆 (.allde-project) =====\n${brief(memDir, 60)}`;
     }
-    if (bootMemoryInstructions) bootMemoryInstructions = `【交接】新会话先调用 handoff(action="start") 读取结构化交接卡；完成、受阻或上下文快满前调用 handoff(action="save")（verified 与 not_verified 分开写）。\n${bootMemoryInstructions}`;
+    if (bootMemoryInstructions) bootMemoryInstructions = `【交接】新会话按需调 handoff(action="start") 读交接卡；完成/受阻/上下文将满前调 handoff(action="save")（verified 与 not_verified 分列）。\n${bootMemoryInstructions}`;
   } catch {}
   const server = new McpServer(
     {

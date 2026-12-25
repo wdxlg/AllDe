@@ -3979,11 +3979,11 @@ const wsProp = {
   task_id: strProp('可选任务 ID：定向读取指定任务的私有记忆目录与检查点快照。')
 };
 const casProp = {
-  expected_revision: { type: 'integer', minimum: 1, description: '可选乐观并发版本号（STATE.revision）：若其他模型已先行修改导致版本不匹配，将拒绝覆盖并返回 conflict_delta。' },
-  slot: strProp('可选多模型协作槽位标识（如 "frontend"、"backend"、"reviewer"）：用于标记条目来源并维护并行不覆盖的交接槽位。')
+  expected_revision: { type: 'integer', minimum: 1, description: '乐观并发版本号（STATE.revision）；冲突时拒绝覆盖并返回 conflict_delta。' },
+  slot: strProp('可选协作槽位标识（如 "frontend"、"backend"），用于并行防覆盖。')
 };
 const scopeProp = {
-  scope: { type: 'string', enum: ['task', 'workspace', 'all'], description: '检索/简报范围：task=只读本槽位；workspace=再只读合并本工作区项目记忆、其他执行者最新检查点/交接与工作区交接索引（能解析到工作区根时默认）；all=再加全部非空临时桶。结果逐条标注 source。' }
+  scope: { type: 'string', enum: ['task', 'workspace', 'all'], description: '范围：task=本槽位；workspace=合并本工作区记忆与交接（默认）；all=再含全部非空临时桶。' }
 };
 const objSchema = (properties, required) => ({
   type: 'object',
@@ -4019,126 +4019,126 @@ export const MEMORY_TOOL_DEFINITIONS = [
   makeMemTool(
     'bridge_memory_brief',
     '读取开工记忆',
-    '读取当前项目（.allde-project）或指定临时记忆桶的开工必读简报（严格封顶 <=230 行，分节预算：PINNED → 交接下一步/未完成 → 工作区汇总视图 → 活跃需求 → 待确认 → 随手记 → 检查点 → 日志；支持损坏回退、断层补充及临时桶按需定向读取）。',
-    objSchema({ ...wsProp, ...scopeProp, max_lines: { type: 'integer', minimum: 20, maximum: 1000, description: '返回最大行数（默认 230）。' }, workspace_root: { type: 'string', description: '可选：当前工作区路径。用于找回其他会话在同一工作区留下的交接，并生成工作区汇总视图（默认取宿主当前工作区）。' } }),
+    '读取当前项目（.allde-project）或临时记忆桶的开工精简简报（<=230 行，含 PINNED、交接下一步、活跃需求、待确认与近期随手记）。',
+    objSchema({ ...wsProp, ...scopeProp, max_lines: { type: 'integer', minimum: 20, maximum: 1000, description: '最大行数（默认 230）。' }, workspace_root: { type: 'string', description: '可选工作区路径（默认宿主当前工作区）。' } }),
     true
   ),
   makeMemTool(
     'bridge_memory_recall',
     '轻量召回记忆',
-    '按问题或关键词精准召回最相关的记忆片段（默认 <=5 条、<=800 字）。默认 scope=workspace 只读合并同工作区记忆；配置向量服务后自动混合检索（结果 mode=hybrid，否则 lexical）。支持 cross_scratch=true 在全部临时会话/主题桶中跨桶按需取用。',
+    '按问题或关键词精准召回相关记忆片段（默认 <=5 条、<=800 字，支持词法+向量混合检索与 cross_scratch=true 跨临时桶召回）。',
     objSchema({
       ...wsProp,
       ...scopeProp,
-      workspace_root: strProp('可选：当前工作区路径（用于 scope=workspace 解析；默认取宿主当前工作区）。'),
-      include_inactive: { type: 'boolean', description: '设为 true 时包含已被取代/已过期的条目（默认跳过）。' },
+      workspace_root: strProp('可选工作区路径。'),
+      include_inactive: { type: 'boolean', description: '包含已取代/已过期条目（默认 false）。' },
       text: strProp('检索问题或关键词。'),
-      cross_scratch: { type: 'boolean', description: '设为 true 时跨全部历史与并行临时记忆桶检索并标注来源桶 ID。' },
-      limit: { type: 'integer', minimum: 1, maximum: 20, description: '返回条数上限（默认 5）。' },
-      budget: { type: 'integer', minimum: 100, maximum: 8000, description: '字符预算上限（默认 800）。' }
+      cross_scratch: { type: 'boolean', description: '跨全部临时记忆桶检索。' },
+      limit: { type: 'integer', minimum: 1, maximum: 20, description: '条数上限（默认 5）。' },
+      budget: { type: 'integer', minimum: 100, maximum: 8000, description: '字符上限（默认 800）。' }
     }, ['text']),
     true
   ),
   makeMemTool(
     'bridge_memory_search',
     '全文检索记忆索引',
-    '使用缓存倒排索引（中文二元+三元切词、BM25 行长归一）与中英同义词表搜索记忆文档及归档历史；配置向量服务后与语义向量做倒数排名融合（mode=hybrid）。默认 scope=workspace；支持 cross_scratch=true 跨全部临时记忆桶检索。',
+    '用倒排索引与中英同义词表（可选混合向量）全文搜索记忆文档与归档历史；支持 cross_scratch=true 跨临时桶搜索。',
     objSchema({
       ...wsProp,
       ...scopeProp,
-      workspace_root: strProp('可选：当前工作区路径（用于 scope=workspace 解析；默认取宿主当前工作区）。'),
-      include_inactive: { type: 'boolean', description: '设为 true 时包含已被取代/已过期的条目（默认跳过）。' },
+      workspace_root: strProp('可选工作区路径。'),
+      include_inactive: { type: 'boolean', description: '包含已取代/已过期条目（默认 false）。' },
       query: strProp('搜索词或短语。'),
-      cross_scratch: { type: 'boolean', description: '设为 true 时跨全部历史与并行临时记忆桶搜索。' },
-      limit: { type: 'integer', minimum: 1, maximum: 50, description: '返回条数上限（默认 15）。' }
+      cross_scratch: { type: 'boolean', description: '跨全部临时记忆桶搜索。' },
+      limit: { type: 'integer', minimum: 1, maximum: 50, description: '条数上限（默认 15）。' }
     }, ['query']),
     true
   ),
   makeMemTool(
     'bridge_memory_append',
     '追加或流转记忆',
-    '多模型互斥加锁追加记录（note/req/req_status/decide/log/pin/unpin/confirm），自动附带模型/会话来源标签并支持 expected_revision 乐观并发防覆盖检查；可选 valid_from/valid_until 有效期与 subject 主题（供 consolidate 判定取代）。',
+    '加锁追加或更新记忆条目（note/req/req_status/decide/log/pin/unpin/confirm），支持 expected_revision 防覆盖、有效期与主题标记。',
     objSchema({
       ...wsProp,
       ...casProp,
-      kind: { type: 'string', enum: ['note', 'req', 'req_status', 'decide', 'log', 'pin', 'unpin', 'confirm'], description: '记录类别。pin=钉入固定在场集（每次开工必带，上限 25 条，只放身份/硬约束/当前承诺）；unpin=按关键词作废固定条目；confirm=按关键词确认 [自动·待确认] 条目（text="*" 确认全部；决策写入 DECISIONS、需求状态同步到 REQUIREMENTS）。' },
-      valid_from: strProp('可选生效时间 YYYY-MM-DD 或 YYYY-MM-DD HH:mm（note/req/decide/pin）；未到时间前 brief 与检索默认跳过。'),
-      valid_until: strProp('可选失效时间 YYYY-MM-DD 或 YYYY-MM-DD HH:mm（只写日期按当天结束）；过期后 brief 与检索默认跳过。'),
-      subject: strProp('可选主题键（note/decide）：同主题的新条目在 bridge_memory_consolidate 时会把旧条目标记为已被取代。'),
-      text: strProp('正文内容（当 kind=req_status 时为要匹配的需求关键词）。'),
-      title: strProp('决策标题（kind=decide 时使用）。'),
-      conclusion: strProp('决策结论（kind=decide 且未传 text 时兼容使用）。'),
-      reason: strProp('决策理由（kind=decide 时可选补充）。'),
+      kind: { type: 'string', enum: ['note', 'req', 'req_status', 'decide', 'log', 'pin', 'unpin', 'confirm'], description: '类别：pin=常驻项（<=25 条）；unpin=取消常驻；confirm=确认 [自动·待确认] 条目（text="*" 确认全部）。' },
+      valid_from: strProp('可选生效时间 YYYY-MM-DD[ HH:mm]。'),
+      valid_until: strProp('可选失效时间 YYYY-MM-DD[ HH:mm]。'),
+      subject: strProp('可选主题键（consolidate 时新条目取代同主题旧项）。'),
+      text: strProp('正文内容（kind=req_status 时为要匹配的需求关键词）。'),
+      title: strProp('决策标题（kind=decide）。'),
+      conclusion: strProp('决策结论（kind=decide 且未传 text 时使用）。'),
+      reason: strProp('决策理由（kind=decide 可选）。'),
       status: strProp('需求状态（待办/进行中/已完成/已取消）。')
     }, ['kind'])
   ),
   makeMemTool(
     'bridge_memory_forget',
     '作废过时随手记',
-    '互斥加锁将 NOTES.md 中包含指定关键词的随手记标记为 [已作废]（自动留存 .bak 备份，后续检索自动跳过）。',
+    '将 NOTES.md 中匹配关键词的随手记标为 [已作废]（留 .bak 备份，检索自动跳过）。',
     objSchema({ ...wsProp, ...casProp, keyword: strProp('要作废的随手记关键词或短语。') }, ['keyword'])
   ),
   makeMemTool(
     'bridge_memory_draft',
     '生成交接单草稿',
-    '根据近期 WORKLOG 与活跃 REQUIREMENTS 自动生成 HANDOFF.draft.md 交接草稿。',
+    '根据近期 WORKLOG 与活跃 REQUIREMENTS 生成 HANDOFF.draft.md 草稿。',
     objSchema({ ...wsProp, ...casProp })
   ),
   makeMemTool(
     'bridge_memory_handoff',
     '更新多模型交接单并归档',
-    '互斥加锁更新交接单：默认 handoff_mode="slot_merge" 按模型槽位独立落盘并自动合成并行模型进度，防止多模型互相覆盖；传 handoff_mode="consolidate" 可由主控/合并模型统合归并所有并行槽位。请同时填写 workspace_root/git_branch/git_commit/artifacts/uncommitted/verified/constraints 定位字段，next 写出具体文件或命令；任务卡自动归档不会覆盖手写交接。交接时会自动把决策/约束/需求完成迹象提取为 [自动·待确认] 条目（extract_facts=false 可关闭）。',
+    '加锁更新交接单（默认 slot_merge 按槽位合并防覆盖；consolidate 归并全槽位）。请填齐工作区/分支/提交与具体 next 行动项。',
     objSchema({
       ...wsProp,
       ...casProp,
-      handoff_mode: { type: 'string', enum: ['slot_merge', 'consolidate'], description: 'slot_merge（默认，保留其他活跃模型的并行交接槽位防覆盖）| consolidate（统合归并全部并行槽位）。' },
+      handoff_mode: { type: 'string', enum: ['slot_merge', 'consolidate'], description: 'slot_merge（默认防覆盖）| consolidate（统合归并全槽位）。' },
       summary: strProp('交接摘要。'),
       stage: strProp('当前阶段说明。'),
       done: { type: ['string', 'array'], items: { type: 'string' }, description: '已完成事项。' },
       todo: { type: ['string', 'array'], items: { type: 'string' }, description: '未完成事项。' },
-      next: { type: ['string', 'array'], items: { type: 'string' }, description: '下一步（接班必看）具体行动项。' },
+      next: { type: ['string', 'array'], items: { type: 'string' }, description: '下一步具体行动项。' },
       risk: { type: ['string', 'array'], items: { type: 'string' }, description: '风险与卡点。' },
       files: { type: ['string', 'array'], items: { type: 'string' }, description: '最近改动文件列表。' },
-      workspace_root: strProp('工作区根目录绝对路径（接班定位必填项之一）。'),
-      git_branch: strProp('当前工作所在 Git 分支。'),
-      git_commit: strProp('最近一次相关提交（短哈希即可）。'),
-      artifacts: { type: ['string', 'array'], items: { type: 'string' }, description: '构建产物/输出文件路径。' },
-      uncommitted: { type: ['string', 'array'], items: { type: 'string' }, description: '未提交、未同步或未替换到运行目录的状态。' },
-      verified: { type: ['string', 'array'], items: { type: 'string' }, description: '验证状态：已编译/已运行/未验证等，如实填写。' },
+      workspace_root: strProp('工作区根目录绝对路径。'),
+      git_branch: strProp('当前 Git 分支。'),
+      git_commit: strProp('最近相关提交短哈希。'),
+      artifacts: { type: ['string', 'array'], items: { type: 'string' }, description: '构建产物路径。' },
+      uncommitted: { type: ['string', 'array'], items: { type: 'string' }, description: '未提交状态说明。' },
+      verified: { type: ['string', 'array'], items: { type: 'string' }, description: '验证状态（如实填写）。' },
       constraints: { type: ['string', 'array'], items: { type: 'string' }, description: '用户约束与授权边界。' },
-      force: { type: 'boolean', description: '当 handoff_gate=block 时是否强制放行。' },
-      extract_facts: { type: 'boolean', description: '是否从本次交接字段自动提取决策/约束/需求状态变化为 [自动·待确认] 条目（默认 true；去重并过滤套话）。' }
+      force: { type: 'boolean', description: 'handoff_gate=block 时强制放行。' },
+      extract_facts: { type: 'boolean', description: '自动提取候选事实为 [自动·待确认]（默认 true）。' }
     })
   ),
   makeMemTool(
     'handoff',
     '交接与接班（takeover / start / save / note）',
-    '任务卡接班与记忆交接。takeover：按接班提示词一步接管任务卡、工作区规则、记忆与进度（传 id、revision；已完成的任务卡同样可接班续做）；start：读取交接卡与精简记忆摘要；save：提交结构化交接（goal 与 next_steps 必填，verified 与 not_verified 如实分开填写）；note：随手记录长期规则 / 关键决定 / 踩坑。',
+    '任务卡接班与结构化交接（首选）：takeover 传入 id 与 revision 一步接管任务卡与记忆；start 读取交接卡与精简摘要；save 提交交接（goal / next_steps 必填，verified 与 not_verified 严格分开如实填写）；note 随手记规则/决定/坑。',
     objSchema({
       ...wsProp,
       ...casProp,
-      action: { type: 'string', enum: ['takeover', 'start', 'save', 'note'], description: 'takeover=按接班提示词一步接班（接管任务卡+读取交接卡）；start=开工读取交接；save=提交结构化交接；note=随手记录规则/决定/坑。' },
-      id: strProp('takeover：接班提示词里的任务编号（同 task_id）。'),
-      revision: { type: 'integer', minimum: 1, description: 'takeover：接班提示词里的修订号（同 task_revision，冲突时自动按当前修订号重试一次）。' },
-      task_revision: { type: 'integer', minimum: 1, description: 'takeover：旧写法，同 revision（任务卡修订号，冲突时自动按当前修订号重试一次）。' },
-      goal: strProp('save：本任务总目标（一句话）。'),
+      action: { type: 'string', enum: ['takeover', 'start', 'save', 'note'], description: 'takeover=接管任务卡+读交接；start=读交接；save=保存结构化交接；note=随手记规则/决定/坑。' },
+      id: strProp('takeover：任务编号（同 task_id）。'),
+      revision: { type: 'integer', minimum: 1, description: 'takeover：修订号（冲突时自动按最新修订重试一次）。' },
+      task_revision: { type: 'integer', minimum: 1, description: 'takeover：revision 的兼容别名。' },
+      goal: strProp('save：任务总目标。'),
       done: { type: ['string', 'array'], items: { type: 'string' }, description: 'save：已完成事项。' },
-      in_progress: { type: ['string', 'array'], items: { type: 'string' }, description: 'save：进行中、做了一半的事项。' },
-      next_steps: { type: ['string', 'array'], items: { type: 'string' }, description: 'save：下一步（接班第一件事放第一条），至少 1 条。' },
-      rules: { type: ['string', 'array'], items: { type: 'string' }, description: 'save：用户定下的规则、约束与授权边界。' },
-      open_questions: { type: ['string', 'array'], items: { type: 'string' }, description: 'save：未决问题、风险与需要用户确认的事项。' },
-      files: { type: ['string', 'array'], items: { type: 'string' }, description: 'save：关键文件路径（长内容只给路径）。' },
-      verified: { type: ['string', 'array'], items: { type: 'string' }, description: 'save：真正运行/测试/构建并看到结果的事项（写明怎么验证的）。没有就传空数组。' },
-      not_verified: { type: ['string', 'array'], items: { type: 'string' }, description: 'save：写了但没运行或没测试、或只是推断的事项。没有就传空数组。' },
-      workspace_root: strProp('save：工作区根目录绝对路径；start：用于找回同工作区其他交接。'),
+      in_progress: { type: ['string', 'array'], items: { type: 'string' }, description: 'save：进行中事项。' },
+      next_steps: { type: ['string', 'array'], items: { type: 'string' }, description: 'save：下一步行动（至少 1 条，首条为接班第一件事）。' },
+      rules: { type: ['string', 'array'], items: { type: 'string' }, description: 'save：用户约束与授权边界。' },
+      open_questions: { type: ['string', 'array'], items: { type: 'string' }, description: 'save：未决问题与风险。' },
+      files: { type: ['string', 'array'], items: { type: 'string' }, description: 'save：关键文件路径。' },
+      verified: { type: ['string', 'array'], items: { type: 'string' }, description: 'save：实际运行/测试/构建验证通过的事项（无则传 []）。' },
+      not_verified: { type: ['string', 'array'], items: { type: 'string' }, description: 'save：仅改代码尚未运行验证或属推断的事项（无则传 []）。' },
+      workspace_root: strProp('工作区根目录绝对路径。'),
       git_branch: strProp('save：当前 Git 分支。'),
-      git_commit: strProp('save：最近相关提交。'),
-      force: { type: 'boolean', description: 'save：当 handoff_gate=block 时是否强制放行（不跳过字段校验）。' },
+      git_commit: strProp('save：最近提交哈希。'),
+      force: { type: 'boolean', description: 'save：handoff_gate=block 时强制放行。' },
       kind: { type: 'string', enum: ['rule', 'decision', 'pitfall', 'note'], description: 'note：记录类别。' },
       text: strProp('note：记录正文。'),
-      title: strProp('note：kind=decision 时的标题。'),
-      max_lines: { type: 'integer', minimum: 20, maximum: 1000, description: 'start：精简摘要最大行数（默认 230）。' },
-      expected_handoff_revision: { type: 'integer', minimum: 0, description: 'save：handoff(action="start") 返回的 handoff_revision（还没有交接卡时为 0）。交接卡已被别人更新时拒绝覆盖并提示重新读取。' }
+      title: strProp('note：kind=decision 标题。'),
+      max_lines: { type: 'integer', minimum: 20, maximum: 1000, description: 'start：摘要最大行数（默认 230）。' },
+      expected_handoff_revision: { type: 'integer', minimum: 0, description: 'save：乐观并发 handoff_revision。' }
     })
   ),
   makeMemTool(
@@ -4181,27 +4181,27 @@ export const MEMORY_TOOL_DEFINITIONS = [
   makeMemTool(
     'bridge_memory_scratch',
     '管理临时模式隔离桶与按需绑定',
-    '管理临时模式下的多模型会话隔离桶与共享主题桶：list 列出可取用临时桶，bind 将当前会话切换到指定 topic（多模型共享）或已有 scratch_id（接力前文），unbind 恢复当前会话私有隔离桶，merge_from 从指定临时桶按需导入记忆条目，prune_empty 把闲置超过 24 小时的空会话桶移入 archive/（默认 dry_run 只报告，不删除）。',
+    '管理临时模式会话隔离桶与共享主题桶：list 列桶，bind 切换到指定 topic/scratch_id，unbind 恢复私有桶，merge_from 导入条目，prune_empty/delete 默认 dry_run=true 预览。',
     objSchema({
-      action: { type: 'string', enum: ['list', 'bind', 'unbind', 'merge_from', 'prune_empty', 'delete'], description: '操作类型。delete 删除指定 scratch_id 的临时桶（默认 dry_run 预览）。' },
-      purge: { type: 'boolean', description: 'delete 时是否永久删除（默认 false：移入 archive/deleted-<时间>/，可找回）。' },
-      dry_run: { type: 'boolean', description: 'prune_empty / delete 时是否只报告（默认 true）；传 false 才执行。' },
-      scratch_id: strProp('目标或来源临时桶 ID（bind 或 merge_from 时使用）。'),
-      topic: strProp('共享临时主题名称（bind 到多模型协作主题桶时使用）。'),
-      keyword: strProp('merge_from 时的可选过滤关键词。'),
-      include_worklogs: { type: 'boolean', description: 'merge_from 时是否包含工作日志。' }
+      action: { type: 'string', enum: ['list', 'bind', 'unbind', 'merge_from', 'prune_empty', 'delete'], description: '操作类型（prune_empty / delete 默认 dry_run 预览）。' },
+      purge: { type: 'boolean', description: 'delete 时是否永久删除（默认 false 移入 archive/）。' },
+      dry_run: { type: 'boolean', description: 'prune_empty / delete 仅预览（默认 true，传 false 才执行）。' },
+      scratch_id: strProp('目标或来源临时桶 ID。'),
+      topic: strProp('共享协作主题名称。'),
+      keyword: strProp('merge_from 过滤关键词。'),
+      include_worklogs: { type: 'boolean', description: 'merge_from 是否包含日志。' }
     }, ['action'])
   ),
   makeMemTool(
     'bridge_memory_consolidate',
     '整合去重记忆（默认预览）',
-    '整理当前记忆目录：全文件精确/近似重复（词元 Jaccard >= jaccard，默认 0.85）合并保留最新条目；同主题（〔主题:xxx〕、「主题：」前缀或决策标题）的旧随手记/决策标记为 [已被取代→新条目]；统计已过期条目。默认 dry-run 只返回预览；apply=true 才在写锁内原子写入，并把原文件备份到 archive/consolidate-backup-*/。',
+    '精确/近似去重（默认 Jaccard >= 0.85）并标记同主题旧条目为 [已被取代]；默认 apply=false 仅预览，apply=true 原子写入并备份。',
     objSchema({
       ...wsProp,
       ...casProp,
-      apply: { type: 'boolean', description: '设为 true 才实际写入（默认 false = 只预览）。' },
+      apply: { type: 'boolean', description: 'true 时实际写入（默认 false 仅预览）。' },
       jaccard: { type: 'number', minimum: 0.6, maximum: 1, description: '近似重复阈值（默认 0.85）。' },
-      files: { type: 'array', items: { type: 'string', enum: ['NOTES.md', 'REQUIREMENTS.md', 'PINNED.md', 'WORKLOG.md', 'DECISIONS.md'] }, description: '可选：只处理这些文件（默认全部）。WORKLOG 只做精确去重。' }
+      files: { type: 'array', items: { type: 'string', enum: ['NOTES.md', 'REQUIREMENTS.md', 'PINNED.md', 'WORKLOG.md', 'DECISIONS.md'] }, description: '限定处理的文件列表（默认全部）。' }
     })
   ),
   makeMemTool(
@@ -4211,13 +4211,13 @@ export const MEMORY_TOOL_DEFINITIONS = [
     objSchema({
       ...wsProp,
       ...casProp,
-      handoff_gate: { type: 'string', enum: ['off', 'warn', 'block'], description: '省略时仅读取当前策略；传入时更新策略。' }
+      handoff_gate: { type: 'string', enum: ['off', 'warn', 'block'], description: '省略仅读取；传入则更新策略。' }
     })
   ),
   makeMemTool(
     'bridge_memory_selftest',
     '运行记忆引擎与多模型并发自检',
-    '在系统临时目录运行 40+ 项隔离自检断言（含 12 模型并发写锁争用、CAS 冲突检测、分槽位交接防覆盖、临时模式多会话隔离与跨桶按需取用、4000 条增长封顶，以及 step03 混合检索回退/注入向量 RRF、有效期与取代、自动待确认提取与确认、consolidate 预览/应用、工作区范围合并、brief 分节顺序），不修改任何真实项目文件，不访问网络。',
+    '在系统临时目录运行 40+ 项隔离自检（并发锁、CAS、分槽位交接、临时桶隔离、混合检索与 consolidate），不改真实项目、不联网。',
     objSchema({}),
     true
   )

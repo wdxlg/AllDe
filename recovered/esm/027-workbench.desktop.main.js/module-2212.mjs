@@ -38,20 +38,6 @@ var ForkConversationAction = class extends Action2 {
       tooltip: "\u5206\u652F",
       precondition: ContextKeyExpr.and(ChatContextKeys.enabled, ChatContextKeys.readOnly.negate()),
       menu: [
-        {
-          id: MenuId.ChatMessageCheckpoint,
-          group: "navigation",
-          order: 3,
-          when: ContextKeyExpr.and(
-            ChatContextKeys.isRequest,
-            ChatContextKeys.isFirstRequest.negate(),
-            ContextKeyExpr.or(
-              ContextKeyExpr.or(ChatContextKeys.lockedToCodingAgent.negate(), ChatContextKeyExprs.isAgentHostSession),
-              ChatContextKeys.chatSessionSupportsFork
-            ),
-            ChatContextKeys.readOnly.negate()
-          )
-        },
         // chat-fix-20261126: 和 DSH 一样，每条回复底部一个「分支」按钮 = 从这条回复分出一个新对话
         {
           id: MenuId.ChatMessageFooter,

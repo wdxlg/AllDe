@@ -504,7 +504,7 @@ configurationRegistry13.registerConfiguration({
       type: "boolean",
       scope: 1 /* APPLICATION */,
       description: localize(10194, null),
-      default: true
+      default: false
     },
     "chat.upvoteAnimation": {
       type: "string",
@@ -883,7 +883,7 @@ configurationRegistry13.registerConfiguration({
     },
     ["chat.verbose" /* Verbose */]: {
       type: "boolean",
-      default: true,
+      default: false,
       description: localize(10239, null)
     },
     ["chat.progressBorder.enabled" /* ProgressBorder */]: {
@@ -904,7 +904,7 @@ configurationRegistry13.registerConfiguration({
     },
     "chat.checkpoints.enabled": {
       type: "boolean",
-      default: true,
+      default: false,
       description: localize(10024, null)
     },
     "chat.checkpoints.showFileChanges": {
@@ -2102,7 +2102,7 @@ configurationRegistry13.registerConfiguration({
     },
     ["chat.agent.thinkingStyle" /* ThinkingStyle */]: {
       type: "string",
-      default: "fixedScrolling",
+      default: "collapsed",
       enum: ["collapsed", "collapsedPreview", "fixedScrolling"],
       enumDescriptions: [
         localize(9948, null),

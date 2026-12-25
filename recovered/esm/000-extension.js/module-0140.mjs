@@ -28,27 +28,19 @@ var SESSION_RETRY_INTERVAL_MS = 2e3;
 var SESSION_EVENT_STORE_LIMIT = 512;
 var BRIDGE_HOST_PLATFORM_RULES = [
   `Operating system: Windows (\${arch}).`,
-  `AllDe run_command uses persistent bundled PortableGit Bash with /c/... drive paths.`
+  `AllDe \`run_command\` uses bundled PortableGit Bash (\`/c/...\` or \`C:/...\` inside Bash; Windows/relative paths for file tools and \`cwd\`).`
 ];
 var BRIDGE_HOST_QUOTING_RULES = [
   BRIDGE_BASH_TERMINAL_CONTRACT,
-  `Quote "$path"; use -- before arbitrary paths. For Windows paths with spaces/Unicode, use /c/... in Bash, not drive backslashes.`,
-  `Use Bash $name, not PowerShell $env:NAME or CMD %NAME%.`,
-  `File tools/cwd use workspace-relative or absolute Windows paths (D:/dir/file) in open folders; do not pass Bash /d/... form.`,
-  `Unmatched globs stay literal. Use find_files (rg may be absent; grep works); guard with compgen -G/existence checks; quote literal * ? [ ].`
+  `Quote \`"$path"\`; use \`$VAR\` (not \`$env:VAR\`/\`%VAR%\`); unmatched globs stay literal.`
 ];
 var BRIDGE_HOST_SCRIPTING_RULES = [
-  `PortableGit Bash (MSYS2): 0-based arrays; check BASH_VERSION before optional features.`,
   BRIDGE_PIPELINE_STATUS_RULE,
-  `Use && for dependent steps; ; can hide earlier failures.`
+  `Chain dependent commands with \`&&\`, not \`;\`.`
 ];
 var BRIDGE_HOST_TERMINAL_RULES = [
-  `An explicit cwd may select or create a different terminal slot; do not rely on state persisting across slots.`,
-  `An idle terminal closes after two hours. The next command starts a fresh Bash session without previous variables, functions or cwd.`,
-  `Prefer Windows tools; avoid POSIX-only assumptions.`,
-  `Bundled PortableGit bash.exe --noprofile --norc; no rc files; inherits Extension Host PATH.`,
-  `CRLF may exist; apply_patch preserves BOM/line endings, unlike sed -i.`,
-  `Use Windows/bash unless the user requests another OS.`
+  `Explicit \`cwd\` may select a different terminal slot; idle shells close after 2h.`,
+  `\`apply_patch\` preserves CRLF/BOM (prefer over \`sed -i\`).`
 ];
 function bridgeHostInstructions(arch) {
   const rules = [
@@ -65,8 +57,8 @@ function bridgeHostInstructions(arch) {
 }
 var BRIDGE_HOST_INSTRUCTIONS = bridgeHostInstructions(process.arch);
 var BRIDGE_MCP_TOOL_INSTRUCTIONS = BRIDGE_MCP_WORKFLOW_INSTRUCTIONS;
-var BRIDGE_LOCAL_ONLY_NOTE = `Tools run on this local Windows host (not a cloud/remote box unless requested). Opened workspace folders are the default target; use bridge_list_workspaces / bridge_use_workspace to inspect or switch workspaces, pass an explicit absolute cwd to run_command for external paths, and never scan broad home/drive roots with search_files or find_files.`;
-var BRIDGE_SERVER_INSTRUCTIONS = `You are connected to AllDe. Tool activity and task state are visible to the local user.
+var BRIDGE_LOCAL_ONLY_NOTE = `Scope: local Windows host. Open workspace folders are the default target; use \`bridge_list_workspaces\`/\`bridge_use_workspace\` to switch workspaces, pass explicit absolute \`cwd\` for external paths, and never scan broad home/drive roots with \`search_files\`/\`find_files\`.`;
+var BRIDGE_SERVER_INSTRUCTIONS = `Connected to AllDe (tool activity and task cards are live in the user's IDE).
 
 ${BRIDGE_MCP_TOOL_INSTRUCTIONS}
 
@@ -76,14 +68,13 @@ ${BRIDGE_HOST_INSTRUCTIONS}
 
 ${BRIDGE_CONVERSATION_OVERVIEW_PROMPT}
 
-Deliverables: do not assume the workspace is a repository or contains a docs/ folder. Follow requested locations and project conventions. Save reports/plans only when requested or required; otherwise return it in the conversation. If a required output location is unclear, ask before creating a new documentation folder. A readiness check, greeting, or pure Q&A changes no files and needs no task card: simply reply and await real work.`;
+Deliverables: follow project conventions; save report/plan files only when requested or warranted (>60 lines), otherwise reply directly. Greetings, readiness checks, and pure Q&A require zero edits and zero task cards.`;
 /* hark-handshake-slim: initialize 握手用的精简版；prompts/get 仍用完整 BRIDGE_SERVER_INSTRUCTIONS */
-var BRIDGE_SERVER_INSTRUCTIONS_COMPACT = `You are connected to AllDe. Tool activity and task state are visible to the local user.
-
-Handshake: call start once at conversation start (reads & acknowledges global + target-workspace rules and memory brief). Do NOT create a task card for greetings, casual chat, readiness checks, pure Q&A, or 1-2 quick read-only lookups. Only when actually performing a task (file edits, commands, desktop actions, or 3+ step investigation/development), generate one UUID v4 as overview_session_id and call set_todos(new_task=true) before or alongside your first work tool; for handoff(action="takeover"), duty, or duty_takeover requests, invoke that tool directly without creating a new card. Re-call start after workspace switch or RULES_ACK_REQUIRED / RULES_STALE.
-Task card: create on demand for real tasks only, then maintain and close your own card with the same overview_session_id (max one in_progress; completed only when verified, else blocked/cancelled; Simplified Chinese titles/steps; on set_todos failure try update_plan once then continue and note sync failure). Finished cards stay sealed unless explicitly taken over via handoff(action="takeover") or set_todos(handoff=true).
-Tools: batch independent calls (bridge_batch up to 20); edit via apply_patch with expected_versions; run_command runs bundled PortableGit Bash with explicit cwd (background=true for servers/long jobs; never blindly rerun COMMAND_NOT_ACCESSIBLE); read skillFile from list_skills before applying a skill; present_files once at end for final deliverables only; never call send_notification for routine completions or from subagents (AllDe notifies automatically on conversation completion)—only call send_notification when the user explicitly asks to be reminded or an unattended background job hits a critical blocker.
-Shared workspace: never stash/checkout/reset/clean or revert other dialogues' edits; build from disk (poll build lock every 30 s up to 10 min); keep existing version unless specified; stage/commit only paths this dialogue changed; on STALE_BY_OTHER_DIALOGUE re-read, preserve peer changes and retry.`;
+var BRIDGE_SERVER_INSTRUCTIONS_COMPACT = `Connected to AllDe.
+- Handshake: call \`start\` once at conversation start (and after workspace switch or \`RULES_ACK_REQUIRED\`/\`RULES_STALE\`). Skip \`set_todos\` for greetings, casual chat, pure Q&A, or 1-2 read-only lookups. For real tasks (edits, commands, desktop actions, or 3+ step work), generate one UUID v4 \`overview_session_id\` and call \`set_todos(new_task=true)\` in Simplified Chinese alongside your first work tool; for \`handoff\`, \`duty\`, or \`duty_takeover\`, invoke that tool directly.
+- Task card: one card per goal (at most one \`in_progress\`; freely revise steps via \`mode="replace"\` or \`mode="patch"\` + \`remove_ids\`); close with \`lifecycle="completed"\` only when verified, else \`"blocked"\`/\`"cancelled"\`.
+- Tools: batch independent calls (\`bridge_batch\` up to 20); edit via \`apply_patch\` + \`expected_versions\`; \`run_command\` runs bundled Bash (\`background=true\` for servers only); read \`skillFile\` from \`list_skills\` before applying a skill; \`present_files\` once at end for final deliverables only; never call \`send_notification\` for routine tasks or from subagents.
+- Shared workspace: never \`git stash/checkout/reset/clean\` or revert peer edits; build from disk (poll build lock every 30s up to 10m); stage/commit only paths YOU changed; on \`STALE_BY_OTHER_DIALOGUE\`, re-read, preserve peer changes, and retry.`;
 var DEFAULT_BRIDGE_TOOL_CONCURRENCY = 16;
 var MAX_BRIDGE_TOOL_CONCURRENCY = 64;
 var BRIDGE_TOOL_CONCURRENCY_SETTING = "bridge.toolConcurrency";
@@ -95,7 +86,7 @@ function resolveBridgeToolConcurrency(configured) {
 var SET_TODOS_TOOL = {
   name: "set_todos",
   title: "\u8BBE\u7F6E\u4EFB\u52A1\u5361",
-  description: "Create/update the durable AllDe task card ONLY when actually performing a task (editing/creating files, running commands/builds/tests/desktop actions, or multi-step 3+ investigation/development). Do NOT call for greetings, casual chat, readiness checks, pure Q&A, or quick 1-2 read-only lookups. The AI maintains and finishes its own card; a tool acknowledgement is not human approval and no user click is needed for normal completion. Use new_task=true to start a real job; resume your own unfinished job with acknowledged task_id/expected_revision. Completed/cancelled/cleared cards are sealed unless explicitly taken over via handoff(action='takeover') or set_todos(handoff=true, task_id, expected_revision), which continues the same card and memory (including completed cards) and may add steps while interrupting the previous dialogue. Step count, wording, and order are freely editable at any time: whenever initial steps are too few, redundant, or inaccurate (e.g. expanding 1/5 → 2/8, shrinking 2/5 → 2/4, or rewriting wrong step text), immediately revise via mode='replace' (full snapshot) or mode='patch' (updated title / remove_ids). Keep at most one in_progress; before the final answer send the terminal snapshot and wait for acknowledgement (completed only when all steps are done; otherwise blocked/cancelled). patch preserves omitted IDs; empty replace clears an existing job; empty patch keeps its steps. Bridge update_plan is an alias; report_progress is transient. One card per goal: if this conversation already has a task card for the current request (including one you already closed), keep updating THAT card with set_todos without new_task (a repeated new_task in the same reply is applied to that card); never open a second card for the same goal under a reworded title. Mark a step completed only after it is actually done, update the card after each step, and never send lifecycle=completed (or all steps completed) before the work is really delivered. Write user-visible text in Simplified Chinese; keep protocol names/enums in English.",
+  description: "Create or update the durable AllDe task card ONLY for real tasks (file edits, commands, desktop actions, subagents, or 3+ step investigation/development)—skip for greetings, casual chat, pure Q&A, or 1-2 quick read-only lookups. Start a new job with `new_task=true` (one card per goal; reuse your existing card without `new_task` for follow-ups on the same goal; take over another card via `handoff=true` + `task_id` + `expected_revision`). Keep at most one step `in_progress`, write `task_title` and `todos[].title` in Simplified Chinese, freely revise step count/order/wording via `mode='replace'` or `mode='patch'` + `remove_ids`, and close before your final reply (`lifecycle='completed'` only when work + checks are truly done, else `'blocked'`/`'cancelled'`; tool receipt is acknowledgement—never ask the user to manually complete the card).",
   inputSchema: {
     type: "object",
     required: ["todos"],
@@ -168,7 +159,7 @@ var SET_TODOS_TOOL = {
 var UPDATE_PLAN_TOOL = {
   name: "update_plan",
   title: "\u66F4\u65B0\u4EFB\u52A1\u8BA1\u5212",
-  description: "Bridge update_plan adapts a Codex-style plan to the set_todos card; call ONLY when actually performing a task (file edits, commands, desktop actions, or 3+ step work)—skip for greetings, casual chat, pure Q&A, or quick 1-2 read-only lookups. The AI updates and closes this card itself without asking the user to click completion. New work: new_task=true; resume your own unfinished job with task_id/expected_revision. Finished cards stay sealed unless taken over with handoff=true. Step count, wording, and order are freely editable on every update (freely expand 1/5 → 2/8, shrink 2/5 → 2/4, or rewrite inaccurate step descriptions whenever scope understanding changes); before the final answer send the terminal snapshot (completed only if every step is complete; otherwise blocked/cancelled). One card per goal: if this conversation already has a task card for the current request (including one you already closed), keep updating THAT card with update_plan without new_task (a repeated new_task in the same reply is applied to that card); never open a second card for the same goal under a reworded title. Mark a step completed only after it is actually done, update the card after each step, and never send lifecycle=completed (or all steps completed) before the work is really delivered. Write user-visible steps in Simplified Chinese; keep protocol enums in English.",
+  description: "Codex-style plan alias for `set_todos`; call ONLY for real tasks (skip greetings, casual chat, pure Q&A, or 1-2 read-only lookups). Use `new_task=true` once per goal, write `plan[].step` in Simplified Chinese with at most one `in_progress`, freely revise step count/order/wording as scope evolves, and close before your final reply (`lifecycle='completed'` only when verified, else `'blocked'`/`'cancelled'`).",
   inputSchema: {
     type: "object",
     required: ["plan"],
@@ -235,7 +226,7 @@ var UPDATE_PLAN_TOOL = {
 var REPORT_PROGRESS_TOOL = {
   name: "report_progress",
   title: "\u62A5\u544A\u4EFB\u52A1\u8FDB\u5EA6",
-  description: "Report concise transient progress from the remote MCP agent to the AllDe Bridge UI. For multi-step work, use set_todos (or its Bridge update_plan alias) for the durable task card; report_progress is a transient update only and changes neither todo status nor lifecycle. todo_id is optional: when omitted, AllDe automatically associates progress with the sole in_progress todo. Write message and phase in Simplified Chinese; keep protocol field names and enum values unchanged. This tool does not modify workspace files.",
+  description: "Emit a transient live progress bar or timer card in Simplified Chinese without mutating durable `set_todos` state (reusing the same `id` updates in place without spamming).",
   inputSchema: {
     type: "object",
     required: ["message"],
@@ -276,7 +267,7 @@ var REPORT_PROGRESS_TOOL = {
 var CONFIGURE_MCP_TOOL = {
   name: "configure_mcp",
   title: "Configure MCP",
-  description: 'Configure other MCP servers for this AllDe user without leaving the conversation. When the user only names a server or describes a need without giving a URL or launch command, do not rely on memorized endpoints: first look up the current connection details online, preferring the official MCP registry at https://registry.modelcontextprotocol.io/v0.1/servers (search by name, take the isLatest entry, prefer its remotes url, otherwise its packages npx or uvx command), then call action=add with that config. If a required API key is missing, ask the user for it and say where to get it, and never invent keys or endpoints. action=add takes a standard mcpServers JSON object, a single https:// URL, or a one-line stdio launch command; put any API key inline (an Authorization or x-api-key header for HTTP/SSE, the url query, or a stdio env var) and it is stored in the OS credential store and enabled in one step, with no extra prompt or confirmation. action=list shows configured servers with transport, enabled state and live tool counts and never returns secret values. action=remove deletes a server by id and clears its credentials. action=test reloads and reports each server connection state and tool count. action=where answers "where is the config file": the server list is stored as external-mcp.json inside the global Skill directory reported by list_skills (legacy ~/.allde/external-mcp.json is migrated automatically on first use), and every action echoes that absolute path, so never search the disk for it. HTTP(S) is required for non-loopback URLs and reserved headers/env are rejected, matching the MCP settings page. For stdio servers add first makes the host able to run them: it resolves the real executable behind wrappers such as cmd /c npx, installs a missing Node.js through winget/Homebrew/apt (uv and uvx ship with AllDe), then writes the config and connects once, reporting each server state and tool count; if that first connection fails the config is kept and the reason is returned for the user to resolve. Prefer add when the user gives a URL/key or names a known MCP server package.',
+  description: 'Manage external MCP servers (`add`, `list`, `remove`, `test`, `where`). When adding by server name without an explicit URL/command, look up https://registry.modelcontextprotocol.io/v0.1/servers (`isLatest`, prefer `remotes` URL else `npx`/`uvx` package) and never invent endpoints or API keys. `action="add"` accepts `mcpServers` JSON, an `https://` URL, or a stdio launch line; inline credentials are stored in OS secret storage (`list`/`where` never echo secrets; `external-mcp.json` lives in the global Skill directory).',
   inputSchema: {
     type: "object",
     required: ["action"],
@@ -317,7 +308,7 @@ var BRIDGE_ASK_USER_QUESTION_SCHEMA = { type: "object", additionalProperties: fa
 } };
 var BRIDGE_ASK_USER_TOOL = {
   name: "bridge_ask_user", title: "在任务板交互式提问",
-  description: "整个任务（含全部中途提问及答复后的后续执行与最终收尾）必须在同一次回复内闭环完成，严禁输出纯文本问题、三项确认文字或阶段汇报后中途直接停止回复。中途凡遇需求歧义、方案选择、工作流确认或授权询问，先检查并优先调用宿主提供的原生交互提问工具（如 ask_user / vscode_askQuestions）在当前回复内挂起等待；只有当前会话未暴露原生提问工具或宿主明确报告不可用时，才使用本 Bridge 工具作为后备。原生调用暂时失败、等待中或 pending 不等于不可用；不要改用 Bridge 对同一问题重复提问。一次 ask 可通过 questions 提交 2-8 题，单题可用 question/options。提问后暂停所有开发，必须等待全部用户答复；Bridge 在同一 MCP 调用中每 3 秒检查答案，默认持续等待到 status=answered，断线恢复用 check + batch_id/question_id 查询（仅显式设置 wait_seconds 才启用上限，0 表示即时查询）。在同一回复内取得完整回答后必须立即无缝继续执行直至任务彻底收尾完成；AI 推荐不等于用户授权。每道题必须恰好给出一个推荐项（选项上 recommended=true 或 recommended_option_id），并在 recommendation 写明理由；用户把对话「权限」设为「全自动」时，提问不再等待，直接采用推荐项（没有推荐项时取第一个选项，没有选项时按「请按你推荐的方案继续」作答），对话里会留下记录。",
+  description: "在任务板发起交互式选择题提问并在同一回复内等待用户答复（优先使用宿主原生 `ask_user`/`vscode_askQuestions`；仅当宿主无原生提问工具时用本工具，严禁输出纯文本问题后停止回复）。支持单题（`question`+`options`）或批量 2-8 题（`questions`），每题必须指定唯一推荐项（`recommended=true` 或 `recommended_option_id`）及 `recommendation` 理由；全自动权限下自动采用推荐项，常规权限下阻塞等待至 `status='answered'` 后继续执行到底（断线可用 `mode='check'` + `batch_id`/`question_id` 恢复）。",
   inputSchema: { type: "object", additionalProperties: false, properties: {
     mode: { type: "string", enum: ["ask", "check"] }, task_id: { type: "string", minLength: 1, maxLength: 80 },
     batch_id: { type: "string", minLength: 1, maxLength: 80, description: "批量问答回执中的批次编号。check 模式查询整个批次的进度和全部回答。" },
@@ -341,7 +332,7 @@ var BRIDGE_BATCH_CALL_ITEM_SCHEMA = {
 var BRIDGE_BATCH_TOOL = {
   name: "bridge_batch",
   title: "批量执行 Bridge 工具",
-  description: "Execute 1-20 Bridge MCP tool calls in one request to maximize single-turn throughput and avoid host step-count truncation (such as Arena's 100-step limit). Each item runs through the full Bridge permission, rules-acknowledgement, and workspace-boundary checks. By default items run sequentially and stop on the first error (continue_on_error=false); set parallel_readonly=true to run consecutive read-only calls concurrently. Do not nest bridge_batch or include blocking bridge_ask_user(mode=ask).",
+  description: "Execute 1-20 Bridge MCP tool calls in a single round-trip (respecting all permissions/gates; sequential by default, `parallel_readonly=true` runs consecutive read-only calls concurrently). Never nest `bridge_batch` or include blocking `bridge_ask_user(mode='ask')`.",
   inputSchema: {
     type: "object",
     additionalProperties: false,

@@ -585,7 +585,7 @@ export class WindowsTaskScheduler {
 
 // ---------------- Bridge MCP tools (optional, compact) ----------------
 export const AUTOPILOT_TOOL_DEFINITIONS = [
-  { name: 'automation_list', title: '列出自动化', description: '列出「自动化」定时任务：名称、计划、模式、下次运行时间、最近状态（只读）。', inputSchema: { type: 'object', properties: {}, additionalProperties: false }, outputSchema: { type: 'object', additionalProperties: true }, annotations: { title: '列出自动化', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
-  { name: 'automation_run_now', title: '立即运行自动化', description: '在当前 AllDe 窗口排队立即运行一个已配置的自动化（用户已配置的提示词与目标文件夹），结果写入运行历史。', inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'automation_list 返回的 ID。' } }, required: ['id'], additionalProperties: false }, outputSchema: { type: 'object', additionalProperties: true }, annotations: { title: '立即运行自动化', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } }
+  { name: 'automation_list', title: '列出自动化', description: '只读列出定时自动化任务（名称、计划、模式、下次运行、最近状态）。', inputSchema: { type: 'object', properties: {}, additionalProperties: false }, outputSchema: { type: 'object', additionalProperties: true }, annotations: { title: '列出自动化', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
+  { name: 'automation_run_now', title: '立即运行自动化', description: '在当前窗口排队立即执行指定自动化并记入运行历史。', inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'automation_list 返回的 ID。' } }, required: ['id'], additionalProperties: false }, outputSchema: { type: 'object', additionalProperties: true }, annotations: { title: '立即运行自动化', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } }
 ];
 export const AUTOPILOT_TOOL_NAMES = new Set(AUTOPILOT_TOOL_DEFINITIONS.map(t => t.name));

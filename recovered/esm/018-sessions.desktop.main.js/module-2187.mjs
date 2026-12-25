@@ -31,15 +31,15 @@ var ForkConversationAction = class extends Action2 {
       f1: false,
       category: CHAT_CATEGORY,
       icon: Codicon.repoForked,
+      tooltip: "\u5206\u652F",
       precondition: ContextKeyExpr.and(ChatContextKeys.enabled, ChatContextKeys.readOnly.negate()),
       menu: [
         {
-          id: MenuId.ChatMessageCheckpoint,
+          id: MenuId.ChatMessageFooter,
           group: "navigation",
-          order: 3,
+          order: 1.1,
           when: ContextKeyExpr.and(
-            ChatContextKeys.isRequest,
-            ChatContextKeys.isFirstRequest.negate(),
+            ChatContextKeys.isResponse,
             ContextKeyExpr.or(
               ContextKeyExpr.or(ChatContextKeys.lockedToCodingAgent.negate(), ChatContextKeyExprs.isAgentHostSession),
               ChatContextKeys.chatSessionSupportsFork

@@ -220,11 +220,11 @@ var DSH_COMPACTION_INSTRUCTION = [
   "- [decisions and their rationale, constraints, user preferences, open questions, data needed to continue]",
   "",
   "Rules:",
-  "- Write concise English engineering prose. Preserve exact file paths, commands, error strings, identifiers, numeric values, function signatures, and syntax fragments.",
-  "- Capture user feedback and explicit instructions faithfully, especially corrections.",
-  "- Do NOT mention this summarization request or that the context was compacted.",
-  "- Output only the checkpoint text: do not call any tool or take any other action.",
-  `- If the conversation already contains a ${DSH_SUMMARY_OPEN_TAG} block, it is a PRIOR checkpoint. Do not copy it forward verbatim: preserve still-true facts, drop stale ones, and merge newer information into a single consolidated summary under the same structure.`
+  "- Write in the primary language the user uses in this conversation (e.g., Simplified Chinese for Chinese conversations), keeping the exact Markdown section headings above. Preserve exact file paths, commands, error strings, identifiers, numeric values, function signatures, and code/UI literals verbatim.",
+  "- Capture user feedback, constraints, and corrections faithfully.",
+  "- Do NOT mention this summarization request or that context was compacted.",
+  "- Output ONLY the checkpoint Markdown: do not call any tool or add wrapper commentary.",
+  `- If the conversation already contains a ${DSH_SUMMARY_OPEN_TAG} block, treat it as a PRIOR checkpoint: consolidate still-true facts with newer progress and drop superseded items instead of copying it verbatim.`
 ].join("\n");
 var DSH_CHECKPOINT_PREAMBLE = "This is an automatically generated checkpoint condensing an earlier span of the conversation to free up context. Treat the captured context as established background and build on it without restating it. Continue the task directly from the messages that follow, without acknowledging this checkpoint.";
 function dshFrameSummary(summary) {
@@ -257,7 +257,7 @@ function isSyntheticUserMessage(message) {
   const text = contextTextOf(message.content);
   return /^Visual content returned by tool/.test(text) || text.startsWith('<workspace_instructions path="');
 }
-var CONTEXT_COMPACTION_SYSTEM = "You compact the working context of a coding agent so the same agent can continue the same task with far less context. Write a faithful, dense checkpoint. Never invent facts, results, or file contents. Write in the language the user writes in.";
+var CONTEXT_COMPACTION_SYSTEM = "You compact a coding agent's working context into a dense, faithful checkpoint so work can resume without losing critical state. Never invent facts, tool outputs, or file contents. Match the user's primary language while preserving exact paths, commands, identifiers, and error strings.";
 function contextCompactionPrompt(previousSummary, transcript, focus) {
   return [
     previousSummary ? `Previous checkpoint (update it; keep everything that is still true, drop what was superseded):\n<previous_checkpoint>\n${previousSummary}\n</previous_checkpoint>\n` : "",

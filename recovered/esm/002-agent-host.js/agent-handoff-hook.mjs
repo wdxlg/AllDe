@@ -59,7 +59,7 @@ function renderHandoffInjection(workspaceRoot, maxChars = HANDOFF_INJECT_MAX_CHA
   const { card, savedAt } = found;
   const lines = [
     HANDOFF_INJECT_MARK,
-    `保存时间：${savedAt || "未知"}（这是上一次 handoff save 的内容，可能早于本次压缩；与上面的压缩摘要冲突时以较新的事实为准）`,
+    `保存时间：${savedAt || "未知"}（上次 handoff save 快照；与上方压缩摘要冲突时以较新事实为准）`,
     `目标：${clipText(card.goal, 400)}`,
     ...listLines("进行中", card.in_progress),
     ...listLines("下一步", card.next_steps),
@@ -67,7 +67,7 @@ function renderHandoffInjection(workspaceRoot, maxChars = HANDOFF_INJECT_MAX_CHA
     ...listLines("未决问题", card.open_questions),
     ...listLines("未验证", card.not_verified),
     ...listLines("关键文件", card.files, 10, 200),
-    "继续工作前不必再调用 handoff start；本轮结束、受阻或上下文再次快满前，调用 handoff(action=\"save\") 更新交接卡。"
+    "无需重复调用 handoff start；本轮完成、受阻或上下文快满前请调用 handoff(action=\"save\") 更新交接卡。"
   ];
   return clipText(lines.join("\n"), maxChars);
 }

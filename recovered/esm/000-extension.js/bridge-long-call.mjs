@@ -79,15 +79,15 @@ export function longCallToolDefinition() {
   return {
     name: LONG_CALL_TOOL_NAME,
     title: "wait_result",
-    description: "继续等待一个还在后台运行的工具调用：任何 Bridge 工具超过约 85 秒（allde.bridge.longCallReturnSeconds）仍未结束时会先返回 call_id（status=running，调用本身没有中断，用来避开 Cloudflare 等隧道约 100 秒的 524 超时）。用这个 call_id 调用 wait_result 拿结果；仍未结束会再次返回同一个 call_id，照样接着调用。不要重复发起原调用。",
+    description: "Continue waiting on an in-flight Bridge call that returned early with {status:'running', call_id} (~85s tunnel 524 guard). Chainable with the same call_id until completion—never re-invoke the original tool.",
     inputSchema: {
       type: "object",
       additionalProperties: false,
       required: ["call_id"],
       properties: {
-        call_id: { type: "string", minLength: 8, maxLength: 120, description: "之前返回的 call_id。" },
-        wait_ms: { type: "integer", minimum: 0, description: "这次最多等多少毫秒（默认同 allde.bridge.longCallReturnSeconds；0 只查询不等待；没有上限）。" },
-        watch: { type: "boolean", description: "true：立即回一个空格并每 15 秒写一个空白字节保活，结果到达时再写 JSON（适合能长时间读一个响应的客户端）。" }
+        call_id: { type: "string", minLength: 8, maxLength: 120, description: "Returned call_id." },
+        wait_ms: { type: "integer", minimum: 0, description: "Max wait ms (0 = poll status only; unbounded)." },
+        watch: { type: "boolean", description: "true: stream 15s whitespace keep-alive bytes until JSON result arrives." }
       }
     },
     annotations: { title: "wait_result", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }

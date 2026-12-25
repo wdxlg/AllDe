@@ -136,7 +136,12 @@ var AgentCheckpointStore = class {
     if (!validId(id)) return void 0;
     await this.mutations;
     const envelope = await this.readEnvelope(id);
-    if (!envelope || envelope.model !== model || envelope.workspaceRoot !== workspaceRoot3) return void 0;
+    const normRoot = (v) => {
+      if (typeof v !== "string" || !v) return "";
+      const trimmed = v.replace(/[\\/]+$/, "");
+      return process.platform === "win32" ? trimmed.replace(/\//g, "\\").toLowerCase() : trimmed;
+    };
+    if (!envelope || envelope.model !== model || normRoot(envelope.workspaceRoot) !== normRoot(workspaceRoot3)) return void 0;
     if (Date.now() - envelope.savedAt > MAX_CHECKPOINT_AGE_MS) {
       await this.delete(id);
       return void 0;

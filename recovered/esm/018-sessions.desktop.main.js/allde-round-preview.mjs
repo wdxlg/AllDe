@@ -380,29 +380,45 @@ export function watchRoundWidget(widget, model) {
   const doc = widget.domNode.ownerDocument, win = doc.defaultView;
   const key = String(model.sessionResource);
   let intersecting = false;
+  let readyRequestId;
   const visible = () => {
-    if (!intersecting || !widget.visible || widget.viewModel?.model !== model || !widget.domNode.isConnected ||
-        doc.visibilityState !== 'visible' || !doc.hasFocus() || !widget.domNode.getClientRects().length ||
-        !widget.listWidget?.renderHeight || !widget.listWidget.isScrolledToBottom) return false;
-    const req = last(model), item = widget.listWidget.lastVisibleItem;
-    return !!(req?.response?.isComplete && item && (item.model === req.response || (item.requestId === req.id && item.isComplete)));
+    if (!widget.visible || widget.viewModel?.model !== model || !widget.domNode.isConnected ||
+        doc.visibilityState !== 'visible' || !doc.hasFocus() || !widget.domNode.getClientRects().length) return false;
+    if (!intersecting) {
+      const rect = widget.domNode.getBoundingClientRect();
+      if (!(rect.width > 8 && rect.height > 8)) return false;
+    }
+    // 不再强要求滚到最底像素（长回复在顶部/中部阅读时 isScrolledToBottom 为 false，会导致绿色未读状态永远清不掉）
+    const req = last(model);
+    return Boolean(req?.response?.isComplete);
   };
   const reader = { key, visible, ready: false };
   readers.add(reader);
   bus()?.postMessage({ type: 'lookup', key });
   let timer;
+  const markReady = (id) => {
+    if (!readers.has(reader) || id !== last(model)?.id || !visible()) return;
+    reader.ready = true;
+    readyRequestId = id;
+    const session = widget.agentSessionsService.getSession(model.sessionResource);
+    if (session && !session.isRead()) session.setRead(true);
+    if (session) publishRoundRead(session, true);
+    globalThis.__ocRefreshSessionStateColors?.();
+  };
   const check = () => {
-    clearTimeout(timer); reader.ready = false;
+    clearTimeout(timer);
     const id = last(model)?.id;
-    if (!id || !intersecting || !last(model)?.response?.isComplete) return;
-    timer = setTimeout(() => {
-      if (!readers.has(reader) || id !== last(model)?.id || !visible()) return;
-      reader.ready = true;
-      const session = widget.agentSessionsService.getSession(model.sessionResource);
-      if (session && !session.isRead()) session.setRead(true);
-      if (session) publishRoundRead(session, true);
-      globalThis.__ocRefreshSessionStateColors?.();
-    }, 350);
+    if (!id || !visible()) {
+      reader.ready = false;
+      if (!id || id !== readyRequestId) readyRequestId = undefined;
+      return;
+    }
+    if (readyRequestId === id && reader.ready) return;
+    timer = setTimeout(() => markReady(id), 200);
+  };
+  const onInteract = () => {
+    const id = last(model)?.id;
+    if (id && visible()) markReady(id);
   };
   const scroll = widget.listWidget?.onDidScroll(check), change = model.onDidChange(check);
   const viewChange = widget.viewModel?.onDidChange?.(check);
@@ -412,10 +428,14 @@ export function watchRoundWidget(widget, model) {
   });
   observer.observe(widget.domNode);
   win.addEventListener('focus', check); win.addEventListener('blur', check);
+  widget.domNode.addEventListener('pointerdown', onInteract, true);
+  widget.domNode.addEventListener('keydown', onInteract, true);
   doc.addEventListener('visibilitychange', check); check();
   return { dispose() {
     clearTimeout(timer); readers.delete(reader); observer.disconnect();
     win.removeEventListener('focus', check); win.removeEventListener('blur', check);
+    widget.domNode.removeEventListener('pointerdown', onInteract, true);
+    widget.domNode.removeEventListener('keydown', onInteract, true);
     doc.removeEventListener('visibilitychange', check); change.dispose(); scroll?.dispose(); viewChange?.dispose();
   } };
 }

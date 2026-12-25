@@ -28,15 +28,7 @@ export const SURFACE_LABELS = {
 export const ALLDE_AI_CHAT_TOOL_DEFINITION = {
   name: ALLDE_AI_CHAT_TOOL_NAME,
   title: "跨会话与跨模块 AI 对话",
-  description: [
-    "在 AllDe 内部直接与其他 AI 会话对话，全面打通「主对话（chat）」「团队协作（collab）」「蓝图节点（blueprint）」「桌面悬浮球（floatball）」。",
-    "支持操作（action）：",
-    "1) list：列出当前全部可互通的 AI 会话（主对话列表、协作团队群聊/线程/成员私聊、蓝图项目与各节点、悬浮球会话），标明各自的 target ID、标题、状态及本会话自身（is_self）；",
-    "2) read：读取指定 target 会话的近期对话内容（区分人类用户消息与跨 AI 消息）；",
-    "3) create：在指定 target_surface（chat / collab / blueprint / floatball）上新建一个对话（可设 title、model、persona、workspace、mode），返回新会话的 target ID；",
-    "4) send：直接向指定 target 会话中的 AI 发送消息并获取它的回复（也可设 create_new=true 直接在 target_surface 上新建对话并发起首轮对话）。",
-    "被对话的 AI 会明确知道是你（哪个模块、哪个会话的 AI）在和它说话，与人类用户区分开；同时这次对话会在发送方和接收方双端界面完整展示。"
-  ].join(""),
+  description: "跨会话/跨模块与 AllDe 内其他 AI 对话，打通 chat（主对话）、collab（团队群聊/线程/私聊）、blueprint（蓝图节点）、floatball（悬浮球）。支持 list（列会话及 is_self）、read（读历史）、create（新建会话）、send（向 target 发送消息并等待回复，或设 create_new=true 新建并发送）；目标 AI 会收到明确的跨 AI 身份标识且双端界面实时可见。",
   inputSchema: {
     type: "object",
     additionalProperties: false,

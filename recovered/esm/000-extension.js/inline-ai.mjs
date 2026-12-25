@@ -159,9 +159,8 @@ class InlineAi {
       const model = await this.pickModel("tab");
       if (!model || token.isCancellationRequested) return void 0;
       const prompt = [
-        "You are a code completion engine inside an IDE. Continue the code at <CURSOR>.",
-        "Reply with ONLY the exact text to insert at <CURSOR>: no explanation, no markdown fences, do not repeat text that is before or after the cursor.",
-        "Prefer finishing the current statement or block; at most 12 lines. If nothing sensible should be inserted, reply with an empty message.",
+        "IDE inline code completion engine: output ONLY the exact raw code to insert at <CURSOR>.",
+        "Rules: no prose, no markdown fences; never repeat text before <CURSOR> or closing delimiters/tokens already immediately after <CURSOR>; match surrounding indentation and style; finish the current statement or logical block (<= 12 lines); output nothing if no confident continuation exists.",
         `File: ${vscodeI.workspace.asRelativePath(doc.uri)} (language: ${doc.languageId})`,
         "<CODE>",
         `${prefix}<CURSOR>${suffix}`,
@@ -198,14 +197,19 @@ class InlineAi {
     if (!model) { void vscodeI.window.showWarningMessage("还没有可用的模型：先在 AllDe 里配置模型。"); return; }
     const range = generating ? new vscodeI.Range(sel.active, sel.active) : new vscodeI.Range(sel.start, sel.end);
     const original = doc.getText(range);
-    const before = doc.getText(new vscodeI.Range(new vscodeI.Position(Math.max(0, range.start.line - 80), 0), range.start));
+    const beforeStartLine = Math.max(0, range.start.line - 80);
+    const headerContext = beforeStartLine > 0 ? doc.getText(new vscodeI.Range(new vscodeI.Position(0, 0), new vscodeI.Position(Math.min(30, beforeStartLine), 0))).trimEnd() : "";
+    const before = doc.getText(new vscodeI.Range(new vscodeI.Position(beforeStartLine, 0), range.start));
     const after = doc.getText(new vscodeI.Range(range.end, new vscodeI.Position(Math.min(doc.lineCount - 1, range.end.line + 40), 1e6)));
     const prompt = [
-      generating ? "You write code to insert at <INSERT_HERE> in the file below." : "You rewrite the code between <SELECTION> and </SELECTION> in the file below.",
-      `Instruction from the user: ${instruction.trim()}`,
-      generating ? "Reply with ONLY the code to insert, matching the file's indentation and style." : "Reply with ONLY the full replacement for the selected code, keeping the original indentation; keep code outside the selection unchanged.",
-      "No explanation, no markdown fences.",
+      generating ? "Insert code at <INSERT_HERE> in the file below." : "Rewrite ONLY the code between <SELECTION> and </SELECTION> in the file below.",
+      `User instruction: ${instruction.trim()}`,
+      generating
+        ? "Output ONLY the raw code to insert at <INSERT_HERE>, matching the surrounding indentation, imports, and style."
+        : "Output ONLY the exact replacement for <SELECTION>..</SELECTION>, preserving its outer base indentation and keeping all code outside the selection untouched.",
+      "No prose, no markdown fences.",
       `File: ${vscodeI.workspace.asRelativePath(doc.uri)} (language: ${doc.languageId})`,
+      ...(headerContext ? ["<TOP_OF_FILE_HEADER>", headerContext, "</TOP_OF_FILE_HEADER>"] : []),
       "<FILE>",
       generating ? `${before}<INSERT_HERE>${after}` : `${before}<SELECTION>${original}</SELECTION>${after}`,
       "</FILE>"

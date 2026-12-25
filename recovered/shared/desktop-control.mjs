@@ -16,7 +16,7 @@ const TARGET_PARAM = { type: 'string', description: '控件：上一次 desktop_
 const ALLOW_SELF_PARAM = { type: 'boolean', description: '允许操作 AllDe 自己的窗口（默认拒绝；仅在用户明确要求时设为 true）。' };
 const POINT_X = { type: 'integer', description: '屏幕 X（物理像素）。' };
 const POINT_Y = { type: 'integer', description: '屏幕 Y（物理像素）。' };
-const GATE_NOTE = '用户正在用键鼠时自动礼让 0.2 秒；操作中用户连按两次 Esc、按 Ctrl+Shift+Alt+Backspace 或物理键鼠抢占将立即中断并返回 USER_INTERRUPTED / CONTROL_OFF，不要自动重试。';
+const GATE_NOTE = '用户键鼠活动时自动礼让 0.2s；双击 Esc、Ctrl+Shift+Alt+Backspace 或物理移鼠抢占将立即返回 USER_INTERRUPTED / CONTROL_OFF，切勿自动重试。';
 
 function tool(name, title, description, properties, required, annotations) {
   return {
@@ -116,7 +116,7 @@ const GUIDE_ITEM_SCHEMA = {
 export const DESKTOP_TOOL_DEFINITIONS = Object.freeze([
   // ---------------- 查看与引导（screen 权限，只读不抢鼠标） ----------------
   tool('desktop_see', '实时看屏与控件标注',
-    '零依赖毫秒级截取屏幕、区域或单个窗口（支持 PrintWindow 穿透遮挡），直接返回画面给多模态视觉分析，并可叠加 Set-of-Mark 视觉编号：annotate="controls" 自动把 UIA 控件画框标 #1/#2… 并缓存快照（下一步 desktop_act / desktop_uia 直接用 target="#n" 点击）；"ocr" 标出离线 OCR 文字 O1/O2…（适合微信/游戏/自绘软件）；"grid" 叠加物理像素坐标网格；"none" 干净原图。自动计算较上次的画面变化率（diff_from_last）。看连续动态视频/录屏请用 see_now。',
+    '毫秒级截取屏幕、区域或单窗口（PrintWindow 穿透遮挡）并支持 Set-of-Mark 标注：annotate="controls" 标 UIA #1/#2… 并缓存快照供 target="#n" 点击；"ocr" 标离线 OCR O1/O2…（自绘/游戏/微信）；"grid" 像素网格；"none" 原图。连续录屏/视频请用 see_now。',
     {
       window: WINDOW_PARAM,
       monitor: { type: 'string', description: '显示器："primary"（默认）、"all" 或索引 "0"/"1"。指定 window 或 region 时忽略。' },
@@ -135,7 +135,7 @@ export const DESKTOP_TOOL_DEFINITIONS = Object.freeze([
     }, [], { readOnlyHint: true, idempotentHint: true }),
 
   tool('desktop_inspect', '读取窗口与状态',
-    '不耗图像 token 快速读取桌面结构信息。view="windows" 列出顶层窗口（hwnd/进程/标题/位置/前台/UIPI）；"status" 查 AI 控制开关、显示器 DPI、光标与可用 OCR 语言；"controls"（默认）列出窗口可操作 UIA 控件及 #n 标签（支持 query 过滤）；"text" 读可读文字；"tree" 读控件树；"ocr" 离线 OCR 读自绘界面文字与屏幕坐标。需要直接看画面或视觉定位时用 desktop_see。',
+    '免图像 token 读取桌面结构：view="controls"（默认，列 UIA 控件与 #n 标签，支持 query 过滤）、"windows"（顶层窗口/hwnd/前台）、"status"（控制开关/DPI/光标）、"text"、"tree"、"ocr"（离线 OCR 文字与坐标）。需看画面时用 desktop_see。',
     {
       view: { type: 'string', enum: ['controls', 'text', 'tree', 'ocr', 'windows', 'status'], description: '默认 controls。' },
       window: WINDOW_PARAM,
@@ -151,7 +151,7 @@ export const DESKTOP_TOOL_DEFINITIONS = Object.freeze([
     }, [], { readOnlyHint: true, idempotentHint: true }),
 
   tool('desktop_guide', '屏幕视觉引导标注',
-    'Skydive 风格桌面透明覆盖层标注（只教不点 / Dry-run 引导）：直接在用户屏幕上绘制鼠标穿透、不抢焦点、不进截图的亮色高亮框（box）、箭头（arrow）、聚光圆环（spotlight）和步骤提示横幅（banner）。支持直接传 window + target（UIA #n 或控件名）自动贴合控件位置。用户连按两次 Esc 可随时关闭，或到期自动淡出。',
+    '在用户屏幕绘制鼠标穿透、不抢焦点、不入截图的引导层（box 高亮框 / arrow 箭头 / spotlight 聚光环 / banner 横幅；支持 window + target 自动贴合控件，双击 Esc 或到期自动清除）。',
     {
       action: { type: 'string', enum: ['show', 'clear'], description: 'show 显示标注（会替换旧标注），clear 立即清除。默认 show。' },
       window: WINDOW_PARAM,
@@ -174,7 +174,7 @@ export const DESKTOP_TOOL_DEFINITIONS = Object.freeze([
     }, [], { readOnlyHint: true }),
 
   tool('desktop_prompt', '就地确认与反问浮窗',
-    'AI 智能风险评估与就地反问交互卡（双端同步）：当桌面操作存在中高风险（如付款、删除、外发不可逆消息、关闭未保存内容）或存在多目标歧义需用户选择（反问）时调用。会在目标控件/屏幕坐标旁弹出不抢焦点的暗色交互浮窗（带目标高亮框），同时实时同步显示在悬浮球左键对话面板中；用户在屏幕浮窗、对话面板或实时语音任一端回答后立即返回选择结果，另一端自动收起。',
+    '桌面高风险操作（付款/删除/外发/未保存关闭）确认或多目标歧义反问卡：在目标控件/坐标旁弹出不抢焦点的交互浮窗并同步显示于悬浮球面板，任一端或语音作答即返回结果。',
     {
       kind: { type: 'string', enum: ['confirm', 'ask'], description: 'confirm = 风险操作确认；ask = 歧义反问/多选一。默认 confirm。' },
       risk: { type: 'string', enum: ['low', 'medium', 'high'], description: '风险等级：high 显示醒目红色警示，medium 琥珀色，low 蓝色。' },
@@ -209,7 +209,7 @@ export const DESKTOP_TOOL_DEFINITIONS = Object.freeze([
     }, ['title'], { readOnlyHint: true }),
 
   tool('desktop_wait', '智能等待界面与画面变化',
-    '在工具内毫秒级轮询等待，避免反复调用：只给 seconds 直接等待；给 condition 时等满足或超时。支持界面状态（window_exists / window_gone / foreground / text_exists / element_exists / element_enabled / focused / user_idle）以及 Skydive 视觉变化检测（screen_change 画面变化即刻返回；screen_stable 画面停止加载稳定后返回）。',
+    '工具内毫秒级轮询等待（避免循环调用）：传 seconds 纯等待，或传 condition 等待 window_exists / window_gone / foreground / text_exists / element_exists / element_enabled / focused / user_idle / screen_change / screen_stable。',
     {
       seconds: { type: 'number', minimum: 0, maximum: 60 },
       condition: { type: 'string', enum: ['window_exists', 'window_gone', 'foreground', 'text_exists', 'element_exists', 'element_enabled', 'focused', 'user_idle', 'screen_change', 'screen_stable'] },
@@ -224,7 +224,7 @@ export const DESKTOP_TOOL_DEFINITIONS = Object.freeze([
 
   // ---------------- 桌面操控（desktop 权限） ----------------
   tool('desktop_act', '低延迟复合桌面操作',
-    'Skydive 核心操控引擎：一次工具调用按顺序高速执行 1～30 个桌面动作（click / double_click / right_click / click_text / move / drag / scroll / type / send_text / shortcut / uia / app / wait / sleep / guide），中间无需多次大模型往返；底部状态条实时播报当前步骤。强烈推荐把连续动作合并进 steps，并设 after_see="controls"|"ocr"|"clean" 在完成后自动附带最新截图反馈，一轮闭环！' + GATE_NOTE,
+    '单次调用顺序执行 1～30 个桌面动作（click / double_click / right_click / click_text / move / drag / scroll / type / send_text / shortcut / uia / app / wait / sleep / guide）；优先合并连续步骤并设 after_see="controls"|"ocr"|"clean" 一轮闭环回传操作后截图。' + GATE_NOTE,
     {
       steps: { type: 'array', minItems: 1, maxItems: 30, items: ACT_STEP_SCHEMA, description: '按顺序执行的动作列表。例：[{op:"app",mode:"switch"},{op:"shortcut",keys:"ctrl+l"},{op:"type",text:"https://...",press_enter:true},{op:"wait",condition:"screen_change"}]。' },
       window: WINDOW_PARAM,
@@ -239,7 +239,7 @@ export const DESKTOP_TOOL_DEFINITIONS = Object.freeze([
     }, ['steps'], { destructiveHint: true }),
 
   tool('desktop_uia', '后台控件操作（不动鼠标）',
-    '通过 Windows UI Automation 在后台直接操作控件，不动用户鼠标、不抢焦点：invoke（点击按钮/菜单/链接）、set_value（需要 value）、toggle、select、expand、collapse、scroll（direction，可选 amount="page"）、scroll_into_view、focus。target 用 desktop_see / desktop_inspect 的 #n 标签或控件名。宁可拒绝也不猜（AMBIGUOUS_TARGET / STALE_SNAPSHOT / CONTROL_DISABLED / MODAL_BLOCKED / UIPI_BLOCKED）。',
+    '通过 UI Automation 后台操作控件（不动鼠标不抢焦点）：invoke / set_value / toggle / select / expand / collapse / scroll / scroll_into_view / focus；target 传 #n 标签或控件名。',
     {
       action: { type: 'string', enum: ['invoke', 'set_value', 'toggle', 'select', 'expand', 'collapse', 'scroll', 'scroll_into_view', 'focus'] },
       window: WINDOW_PARAM, target: TARGET_PARAM,
@@ -252,7 +252,7 @@ export const DESKTOP_TOOL_DEFINITIONS = Object.freeze([
     }, ['action'], { destructiveHint: true }),
 
   tool('desktop_send_text', '安全发送文字到窗口',
-    '把整段文字（中文、emoji、代码）安全可靠地输入目标窗口输入框：切到前台 → 聚焦输入框 → 经私有剪贴板粘贴（不污染 Win+V 历史与云剪贴板，事后恢复用户剪贴板）→ UIA 回读核对一致后才按 submit_key 提交（submit=true）。返回 PASTE_UNVERIFIED 时未提交，请用 desktop_see 核对；返回 SUBMITTED 后不要重复发送。' + GATE_NOTE,
+    '经私有剪贴板安全粘贴整段文字（不污染 Win+V，自动恢复原剪贴板）并在 UIA 回读一致后按 submit_key 提交；PASTE_UNVERIFIED 表示未提交需看屏核对，SUBMITTED 后切勿重发。' + GATE_NOTE,
     {
       text: { type: 'string', minLength: 1 }, window: WINDOW_PARAM, target: TARGET_PARAM,
       clear: { type: 'boolean' }, submit: { type: 'boolean' },
@@ -263,7 +263,7 @@ export const DESKTOP_TOOL_DEFINITIONS = Object.freeze([
     }, ['text'], { destructiveHint: true, openWorldHint: true }),
 
   tool('desktop_app', '应用、窗口与剪贴板',
-    '启动应用、管理窗口或读写剪贴板：mode="launch" 按开始菜单应用名启动（name）；"launch_executable" 按路径启动（executable、args、cwd）；"switch" 切到前台；"resize" 移动/调大小（x、y、width、height）；"minimize"/"maximize"/"restore"/"close"（发 WM_CLOSE 安全关闭窗口）；"clipboard_get"/"clipboard_set" 读写系统剪贴板文字。' + GATE_NOTE,
+    '启动应用、管理窗口或读写剪贴板：launch（应用名）/ launch_executable / switch / resize / minimize / maximize / restore / close（WM_CLOSE）/ clipboard_get / clipboard_set。' + GATE_NOTE,
     {
       mode: { type: 'string', enum: ['launch', 'launch_executable', 'switch', 'resize', 'minimize', 'maximize', 'restore', 'close', 'clipboard_get', 'clipboard_set'] },
       name: { type: 'string', description: 'launch：应用名；窗口模式可代替 window。' }, window: WINDOW_PARAM,
@@ -295,7 +295,7 @@ export const DESKTOP_LEGACY_TOOL_MAP = Object.freeze({
   PowerShell: 'run_command', FileSystem: 'read_files / apply_patch', Process: 'run_command', Registry: 'run_command',
   Scrape: 'browser_open', Screenshot: 'desktop_see', Snapshot: 'desktop_see(annotate="controls")', Notification: 'send_notification'
 });
-export const DESKTOP_ROUTING_NOTE = '【Skydive 桌面操控工作流】看屏/视觉定位优先用零依赖 desktop_see（传 window 时默认 Set-of-Mark annotate="controls" 直接给控件画 #n 框并缓存快照；微信/游戏等自绘软件用 annotate="ocr" 或 "grid"）；连续动态录屏/看视频才用 see_now。纯查窗口列表/文字用 desktop_inspect（省图像 token）。操作电脑优先把连续步骤合并进单次 desktop_act（steps + after_see 自动回传操作后截图，一轮闭环）；只需点标准控件时可用 desktop_uia 后台操作不动鼠标；往聊天/表单发整段中文或代码用 desktop_send_text（回读核对后再提交）；只需教用户点哪里、不接管鼠标时用 desktop_guide 画高亮框/箭头/步骤卡片；遇到付款/删除/外发等高风险操作或多目标歧义需反问用户时，调用 desktop_prompt 在目标位置和悬浮球对话面板同步弹出选择浮窗让用户拍板。';
+export const DESKTOP_ROUTING_NOTE = '【Skydive 桌面操控】看屏定位优先用 desktop_see（传 window 默认 annotate="controls" 标 #n；自绘/游戏用 "ocr"/"grid"；动态视频用 see_now；纯查窗口/文字用 desktop_inspect 省 token）。连续操作合并进单次 desktop_act(steps, after_see) 一轮闭环；后台点标准控件用 desktop_uia；长文本输入用 desktop_send_text；只教不点用 desktop_guide；付款/删除/外发等高危或歧义选择必调 desktop_prompt 让用户拍板。';
 
 export function isDesktopToolName(name) {
   return DESKTOP_TOOL_NAMES.includes(name);
