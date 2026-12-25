@@ -2143,6 +2143,55 @@ var BridgeToolDispatcher = class {
         this.finishActivity(activityId, "completed", Date.now() - startedAt, void 0, bridgePresentation(toolName, args, result.content[0].text, result.structuredContent, false));
         return result;
       }
+      if (toolName === "list_workspace_tasks") {
+        const store = this.taskStore;
+        const owner = taskOwnerId || extra?.commandOwnerId || "";
+        const includeCompleted = args?.include_completed !== false;
+        const limit = Math.max(1, Math.min(16, Number.isInteger(args?.limit) ? args.limit : 8));
+        let own = new Set(owner ? [owner] : []);
+        try { const lineage = owner ? store?.identityLineage?.(owner) : null; if (lineage) own = new Set([...lineage, owner]); } catch {}
+        const ts = (v) => typeof v === "number" ? v : Date.parse(String(v || "")) || 0;
+        const STATE = { running: "进行中", waiting_plan: "待规划", awaiting_user: "等用户回答", awaiting_sync: "等同步", interrupted: "已中断", completed: "已完成", cancelled: "已取消", blocked: "受阻", failed: "失败" };
+        const clip = (s, n) => { const v = String(s ?? "").replace(/\s+/g, " ").trim(); return v.length > n ? v.slice(0, n - 1) + "…" : v; };
+        const cards = [];
+        for (const t of store?.tasks?.values?.() || []) {
+          if (!t || t.displayDeleted || t.state === "cleared" || own.has(t.owner)) continue;
+          const active = ["running", "waiting_plan", "awaiting_user", "awaiting_sync"].includes(t.state);
+          if (!includeCompleted && !active) continue;
+          cards.push({ t, active, at: ts(t.updatedAt) });
+        }
+        cards.sort((a, b) => Number(b.active) - Number(a.active) || b.at - a.at);
+        const selected = cards.slice(0, limit);
+        const items = selected.map(({ t, active, at }) => {
+          let pub = t;
+          try { pub = store.publicTask(t); } catch {}
+          const todos = Array.isArray(t.todos) ? t.todos : [];
+          const done = todos.filter((d) => d.status === "completed").length;
+          const cur = todos.find((d) => d.status === "in_progress");
+          const next = todos.find((d) => d.status === "pending");
+          const source = clip(globalThis.__ocCollabOwnerLabels?.get?.(t.owner) || pub.source?.label || t.clientLabel || (pub.originKind === "chat" ? "其他 Chat 对话" : "远端 MCP 智能体"), 40);
+          return {
+            id: t.id,
+            title: clip(pub.title || t.title || "未命名任务", 80),
+            state: pub.state || t.state,
+            stateLabel: STATE[pub.state || t.state] || (pub.state || t.state),
+            active,
+            source,
+            done,
+            total: todos.length,
+            current: cur ? clip(cur.content ?? cur.title ?? cur.text ?? cur.step ?? "", 140) : "",
+            next: next ? clip(next.content ?? next.title ?? next.text ?? next.step ?? "", 140) : "",
+            updatedAt: at ? new Date(at).toISOString() : ""
+          };
+        });
+        const textOut = items.length
+          ? `当前工作区共找到 ${cards.length} 张其他智能体任务卡（展示前 ${items.length} 张，只读）：\n` +
+            items.map((it) => `- [${it.stateLabel}] 「${it.title}」 (${it.done}/${it.total}) · ${it.source}${it.current ? ` · 当前：${it.current}` : it.next ? ` · 下一步：${it.next}` : ""}`).join("\n")
+          : "当前工作区没有其他智能体的任务卡。";
+        const result = { content: [{ type: "text", text: textOut }], structuredContent: { total: cards.length, tasks: items } };
+        this.finishActivity(activityId, "completed", Date.now() - startedAt, void 0, bridgePresentation(toolName, args, textOut, result.structuredContent, false));
+        return result;
+      }
       if (toolName === SEND_NOTIFICATION_TOOL_NAME) {
         const isSubagent = Boolean(ocNativeSessionOf(extra) || /^sub:/i.test(String(taskOwnerId || "")));
         const out = await sendWindowsNotification(args, {

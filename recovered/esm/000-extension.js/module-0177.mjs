@@ -92,7 +92,7 @@ async function ocResolveSessionConfig(sessionResource, ownerId, draftPersona, ou
 function shouldCreateChatTask(hasWorkspace, merging = false) {
   return hasWorkspace && !merging;
 }
-var DUTY_TASK_PLANNING_NOTE = "On-demand task card & Duty fast path: Skip `set_todos` for greetings, casual chat, pure Q&A, or 1-2 quick read-only lookups—reply directly with final `text` in one round. For real tasks (file edits, commands, desktop actions, or 3+ steps), batch `set_todos(new_task=true, task_title, todos)` in Simplified Chinese with your first work call, update steps as you go, and submit final `text` + closing `set_todos(lifecycle='completed'|'blocked'|'cancelled')` together in one `duty_report(status='done')`.";
+var DUTY_TASK_PLANNING_NOTE = "Strict on-demand task card & Duty fast path: NEVER call `set_todos` for greetings, casual chat, Q&A, quick lookups, 1-2 commands, or small single-file edits/fixes—execute and reply directly with final `text`. ONLY for genuinely complex multi-phase work (3+ distinct phases across multiple files/modules, feature builds, or multi-stage debugging), batch `set_todos(new_task=true, task_title, todos)` in Simplified Chinese with your first work call, update steps as you go, and submit final `text` + closing `set_todos(lifecycle='completed'|'blocked'|'cancelled')` together in one `duty_report(status='done')`.";
 // taskcard-dedupe-20261215
 var OC_ONE_TASK_CARD_RULE = "One card per goal: reuse the existing card WITHOUT `new_task` (max one `in_progress`). Freely revise step count/order/wording via `mode='replace'` or `mode='patch'` + `remove_ids`. Close with `lifecycle='completed'` only when work + checks are verified, else `'blocked'`/`'cancelled'` truthfully.";
 function chatTaskInstructions(taskId, revision, dutyTurn = false) {
@@ -4297,7 +4297,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         ? (collabTurn.readOnly ? { ...rawOcPermission, mode: "readonly" } : rawOcPermission)
         : rawOcPermission;
     const ocFbStripToolRe = ocIsFloatBallTemp
-      ? /^(?:set_todos|update_plan|report_progress|progress_widget|allde_update_goal|handoff|start|edit_context|bridge_(?:memory_\w+|search_sessions|get_effective_rules|acknowledge_rules|get_tool_gates|\w*collaboration|\w*team|\w*employees?|create_task|claim_task|update_task|checkpoint_task|resume_task|review_task|integrate_task|read_task_result|get_execution|send_message|list_messages|wait_messages|ack_message|delegate_task|read_artifact)|work_\w+|(?:workflow|automation)_\w+)$/
+      ? /^(?:set_todos|update_plan|report_progress|progress_widget|list_workspace_tasks|allde_update_goal|handoff|start|edit_context|bridge_(?:memory_\w+|search_sessions|get_effective_rules|acknowledge_rules|get_tool_gates|\w*collaboration|\w*team|\w*employees?|create_task|claim_task|update_task|checkpoint_task|resume_task|review_task|integrate_task|read_task_result|get_execution|send_message|list_messages|wait_messages|ack_message|delegate_task|read_artifact)|work_\w+|(?:workflow|automation)_\w+)$/
       : null;
     const ocFbShouldStripTool = (tName) => Boolean(ocIsFloatBallTemp && (MEMORY_TOOL_NAMES.has(tName) || ocFbStripToolRe?.test(tName)));
     const bpHiddenStepTools = bpTurn ? new Set(["set_todos", "update_plan", "report_progress", "progress_widget", "allde_update_goal"]) : null;
@@ -4791,8 +4791,8 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       let ocExtraPromptContext = "";
       let ocAgentsInstructions;
       let ocGlobRuleDirs = []; // glob-rules-20261210: 规则目录交给 agent-host，读 / 改到匹配文件时把带 globs 的规则附在工具结果里
-      // AllDe context-fixes step02 + cache-all-20261214: 任务卡策略与权限模式放进 modeInstructions（由 <runtime_context> 按变化去重，不再每轮重复塞进用户消息）
-      const ocTaskCardRuntimeNote = !textMerge && chatTaskPolicyEnabled ? `<task_card>\nSkip set_todos for greetings, Q&A, or 1-2 quick reads. For real tasks (edits, commands, desktop, subagents, or 3+ steps), call set_todos(new_task=true, task_title, todos) alongside your first work tool and close as completed/blocked/cancelled before finishing. ${ocDutyTurn ? "Send final text and closing set_todos in one duty_report. " : ""}${OC_ONE_TASK_CARD_RULE}\n</task_card>` : "";
+      // pull-on-demand: 普通 Chat 不再往 <runtime_context> 里硬塞 <task_card> 念经（由 set_todos 工具自身描述控制严格阈值）；
+      // 也绝不无条件往用户消息后拼接 <workspace_tasks> 或 <memory_delta>，改由 list_workspace_tasks / handoff / bridge_memory_recall 按需拉取！
       if (ocIsFloatBallTemp && ocThisSessionRes && globalThis.__ocFloatBallHotContext instanceof Map) {
         const ocFbHotNote = globalThis.__ocFloatBallHotContext.get(ocThisSessionRes);
         globalThis.__ocFloatBallHotContext.delete(ocThisSessionRes);
@@ -4800,18 +4800,6 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       }
       if (typeof surfaceTurn?.extraPromptContext === "string" && surfaceTurn.extraPromptContext.trim()) {
         ocExtraPromptContext += `\n\n${surfaceTurn.extraPromptContext.trim()}`;
-      }
-      if (ocFbExplicitProject && !bpTurn && !collabTurn && typeof nativeAutomationContext?.memoryDelta === "string" && nativeAutomationContext.memoryDelta.trim()) ocExtraPromptContext += `\n\n<memory_delta>\n${nativeAutomationContext.memoryDelta.trim()}\n</memory_delta>`;
-      // chat-task-context-20261210：Chat 规则组里「参考工作区任务卡」开着时，附上本工作区其他智能体任务卡的简报；没有卡就什么都不加（悬浮球/蓝图/协作不注入）
-      try {
-        const ocBriefOn = !ocIsFloatBallTemp && !bpTurn && !collabTurn && !textMerge && !ocDutyTurn && Array.isArray(nativeAutomationContext?.active_rules) && nativeAutomationContext.active_rules.some((rule) => rule?.layer === "Chat" && String(rule?.name || "").trim() === "参考工作区任务卡");
-        const ocBrief = ocBriefOn ? ocWorkspaceTaskBrief(chatTaskBridge?.dispatcher?.taskStore, chatTaskOwnerId) : null;
-        if (ocBrief?.text) {
-          ocExtraPromptContext += `\n\n<workspace_tasks>\n${ocBrief.text}\n</workspace_tasks>`;
-          output2.appendLine(`[native-chat] workspace task brief cards=${ocBrief.count} chars=${ocBrief.text.length} changed=${ocBrief.changed}`);
-        }
-      } catch (error2) {
-        output2.appendLine(`[native-chat] workspace task brief failed: ${error2 instanceof Error ? error2.message : String(error2)}`);
       }
       // meow-borrow-20261125 item1: run_command jobs that finished after the last turn ended /*meow:jobturn*/
       try { const ocJobs = textMerge || ocIsFloatBallTemp || bpTurn ? [] : globalThis.__ocTakeJobNotices?.(); if (Array.isArray(ocJobs) && ocJobs.length) ocExtraPromptContext += `\n\n<background_jobs>\nThese run_command jobs finished after your last turn:\n${ocJobs.map((line) => "- " + line).join("\n")}\nRead their output with get_command_output (or wait) if it matters.\n</background_jobs>`; } catch {}
@@ -5355,7 +5343,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           const effectiveCardNote = !chatTaskPolicyEnabled ? ""
             : ocDutyTurn ? `<task_card>\n${DUTY_TASK_PLANNING_NOTE}\n${OC_ONE_TASK_CARD_RULE}\n</task_card>`
             : goalEngaged ? `<task_card>\nGoal Mode task card: Use \`set_todos\` (updating the existing card WITHOUT \`new_task\`, \`lifecycle="running"\`) to track current milestone steps. Closing a milestone card NEVER ends this turn or satisfies \`<allde_goal>\`—immediately update \`set_todos\` (\`lifecycle="running"\`, without \`new_task\`) for the next unfinished module and continue until \`allde_update_goal(action="complete")\` succeeds.\n</task_card>`
-            : ocTaskCardRuntimeNote;
+            : "";
           const modeBody = [
             selectedModeInstructions(request?.modeInstructions2?.content),
             folderInstructions,
@@ -5364,20 +5352,6 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
             ocPermissionNote.trim() ? `<permission_mode>\n${ocPermissionNote.trim()}\n</permission_mode>` : ""
           ].filter((s) => typeof s === "string" && s.trim()).join("\n\n");
           return modeBody;
-        })() + (() => {
-          // 蓝图节点与协作成员有独立的上下文与工作区规则，不把主 Chat 的大份 HANDOFF.md / 规则外壳灌进每个节点或成员
-          if (ocIsFloatBallTemp || bpTurn || collabTurn || !nativeAutomationContext?.instructions) return "";
-          let brief = String(nativeAutomationContext.instructions);
-          const memIdx = brief.indexOf("===== ");
-          if (memIdx >= 0) brief = brief.slice(memIdx);
-          else if (!textMerge && typeof nativeAutomationContext.text === "string" && nativeAutomationContext.text.trim()) {
-            brief = brief.replace(nativeAutomationContext.text, "").trim();
-          }
-          brief = brief.replace(/\n*规则文本不扩大工具权限或当前任务授权。\s*$/, "").trim();
-          if (ocAgentsInstructions?.text && brief.includes("===== AGENTS.md")) {
-            brief = brief.replace(/\n*===== AGENTS\.md[\s\S]*$/, "").trim();
-          }
-          return brief ? "\n\n" + brief : "";
         })(),
         ...(recovery && !ocRoundHistory ? {residentEpoch:recovery.epoch} : {}),
         checkpoint: ocRoundHistory ? void 0 : resumedCheckpoint?.checkpoint,

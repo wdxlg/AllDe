@@ -73,7 +73,7 @@ Deliverables: follow project conventions; save report/plan files only when reque
 AllDe Self-Control (\`allde_control\`): you can directly inspect and manage AllDe's own interconnected features — \`rules\`, \`personas\`, \`team\` (teams, roles, members, canvas nodes/edges/providers/notes/groups), \`blueprint\` (projects, nodes, edges, notes, groups), \`automations\`, \`workflows\`, \`work\`, \`commands\`, \`agents\`, \`skills\`, \`hooks\`, \`memory\`, \`mcp\`, \`settings\`, \`providers\`, \`theme\`, \`floatball\`, etc. Call \`allde_control({domain, action:"inspect"})\` or \`{domain, action:"help"}\` first when unsure of IDs/parameters; any mutation automatically renders an inline diff/preview confirmation card directly inside the chat for the user to approve or reject.`;
 /* hark-handshake-slim: initialize 握手用的精简版；prompts/get 仍用完整 BRIDGE_SERVER_INSTRUCTIONS */
 var BRIDGE_SERVER_INSTRUCTIONS_COMPACT = `Connected to AllDe.
-- Handshake: call \`start\` once at conversation start (and after workspace switch or \`RULES_ACK_REQUIRED\`/\`RULES_STALE\`). Skip \`set_todos\` for greetings, casual chat, pure Q&A, or 1-2 read-only lookups. For real tasks (edits, commands, desktop actions, or 3+ step work), generate one UUID v4 \`overview_session_id\` and call \`set_todos(new_task=true)\` in Simplified Chinese alongside your first work tool; for \`handoff\`, \`duty\`, or \`duty_takeover\`, invoke that tool directly.
+- Handshake: call \`start\` once at conversation start (and after workspace switch or \`RULES_ACK_REQUIRED\`/\`RULES_STALE\`). Do NOT call \`set_todos\` for greetings, chat, Q&A, quick lookups, 1-2 commands, or small single-file edits. ONLY create a task card (\`set_todos(new_task=true)\` + UUID v4 \`overview_session_id\`) for genuinely complex multi-step work (3+ distinct phases across multiple files/modules); for \`handoff\`, \`duty\`, or \`duty_takeover\`, invoke that tool directly.
 - Task card: one card per goal (at most one \`in_progress\`; freely revise steps via \`mode="replace"\` or \`mode="patch"\` + \`remove_ids\`); close with \`lifecycle="completed"\` only when verified, else \`"blocked"\`/\`"cancelled"\`.
 - Tools: batch independent calls (\`bridge_batch\` up to 20); edit via \`apply_patch\` + \`expected_versions\`; \`run_command\` runs bundled Bash (\`background=true\` for servers only); read \`skillFile\` from \`list_skills\` before applying a skill; \`present_files\` once at end for final deliverables only; never call \`send_notification\` for routine tasks or from subagents.
 - AllDe self-control: use \`allde_control\` to inspect or modify AllDe's own rules, personas, team members/collab canvas nodes/edges/notes, blueprint nodes, automations, workflows, work items, memory, MCP, and settings (\`action="inspect"\` or \`"help"\` first; mutations show an inline diff/preview approval card directly in chat).
@@ -89,7 +89,7 @@ function resolveBridgeToolConcurrency(configured) {
 var SET_TODOS_TOOL = {
   name: "set_todos",
   title: "\u8BBE\u7F6E\u4EFB\u52A1\u5361",
-  description: "Create or update the durable AllDe task card ONLY for real tasks (file edits, commands, desktop actions, subagents, or 3+ step investigation/development)—skip for greetings, casual chat, pure Q&A, or 1-2 quick read-only lookups. Start a new job with `new_task=true` (one card per goal; reuse your existing card without `new_task` for follow-ups on the same goal; take over another card via `handoff=true` + `task_id` + `expected_revision`). Keep at most one step `in_progress`, write `task_title` and `todos[].title` in Simplified Chinese, freely revise step count/order/wording via `mode='replace'` or `mode='patch'` + `remove_ids`, and close before your final reply (`lifecycle='completed'` only when work + checks are truly done, else `'blocked'`/`'cancelled'`; tool receipt is acknowledgement—never ask the user to manually complete the card).",
+  description: "Create or update the durable AllDe task card ONLY for genuinely complex multi-step tasks (3+ distinct phases across multiple files/modules, feature implementations, or multi-stage refactors where a live checklist genuinely helps the user track progress). Do NOT call for greetings, chat, Q&A, lookups, 1-2 commands, or small single-file edits/fixes—never invent steps just to make a card. Start a new job with `new_task=true` (one card per goal; reuse your existing card without `new_task` for follow-ups on the same goal; take over another card via `handoff=true` + `task_id` + `expected_revision`). Keep at most one step `in_progress`, write `task_title` and `todos[].title` in Simplified Chinese, freely revise via `mode='replace'` or `mode='patch'` + `remove_ids`, and close before your final reply (`lifecycle='completed'` only when verified, else `'blocked'`/`'cancelled'`).",
   inputSchema: {
     type: "object",
     required: ["todos"],
@@ -162,7 +162,7 @@ var SET_TODOS_TOOL = {
 var UPDATE_PLAN_TOOL = {
   name: "update_plan",
   title: "\u66F4\u65B0\u4EFB\u52A1\u8BA1\u5212",
-  description: "Codex-style plan alias for `set_todos`; call ONLY for real tasks (skip greetings, casual chat, pure Q&A, or 1-2 read-only lookups). Use `new_task=true` once per goal, write `plan[].step` in Simplified Chinese with at most one `in_progress`, freely revise step count/order/wording as scope evolves, and close before your final reply (`lifecycle='completed'` only when verified, else `'blocked'`/`'cancelled'`).",
+  description: "Codex-style plan alias for `set_todos`; call ONLY for genuinely complex multi-step work (3+ distinct phases across multiple files/modules). Do NOT call for greetings, chat, Q&A, quick lookups, 1-2 commands, or small single-file edits/fixes. Use `new_task=true` once per goal, write `plan[].step` in Simplified Chinese with at most one `in_progress`, freely revise as scope evolves, and close before your final reply (`lifecycle='completed'` only when verified, else `'blocked'`/`'cancelled'`).",
   inputSchema: {
     type: "object",
     required: ["plan"],
@@ -362,6 +362,26 @@ var BRIDGE_BATCH_TOOL = {
     openWorldHint: false
   }
 };
+var LIST_WORKSPACE_TASKS_TOOL = {
+  name: "list_workspace_tasks",
+  title: "查看工作区任务卡",
+  description: "Read-only on-demand lookup of other agents' or dialogues' task cards in this workspace. Call ONLY when the user asks about workspace progress, continuing a prior/other task, or peer agents—never call on greetings, casual chat, or self-contained requests.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      include_completed: { type: "boolean", description: "Include recently completed/closed cards in addition to active ones (default true)." },
+      limit: { type: "integer", minimum: 1, maximum: 16, description: "Maximum number of cards to return (default 8)." }
+    },
+    additionalProperties: false
+  },
+  annotations: {
+    title: "查看工作区任务卡",
+    readOnlyHint: true,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false
+  }
+};
 var BRIDGE_TOOL_DEFINITIONS = [
   ...AUTOMATION_TOOL_DEFINITIONS.filter((tool) => tool.name === "start"),
   BRIDGE_BATCH_TOOL,
@@ -371,6 +391,7 @@ var BRIDGE_TOOL_DEFINITIONS = [
   BRIDGE_ASK_USER_TOOL,
   UPDATE_PLAN_TOOL,
   REPORT_PROGRESS_TOOL,
+  LIST_WORKSPACE_TASKS_TOOL,
   SEND_NOTIFICATION_TOOL,
   LIST_SKILLS_TOOL,
   CONFIGURE_MCP_TOOL,
@@ -389,6 +410,7 @@ var CHAT_BRIDGE_CONTROL_TOOL_NAMES = /* @__PURE__ */ new Set([
   "bridge_ask_user",
   "update_plan",
   "report_progress",
+  "list_workspace_tasks",
   SEND_NOTIFICATION_TOOL_NAME,
   "list_skills",
   "configure_mcp",
@@ -416,7 +438,7 @@ var OC_PERMISSION_CATEGORY_TOOL_NAMES = {
 // 不设权限的辅助工具：读取已运行命令的输出、等待、向用户提问；
 // 以及三种模式下本来就都是允许、无副作用的内部工具（读取文件、搜索与列目录、诊断与 LSP、读取记忆与技能、任务卡与计划）——
 // 这些类别已从「权限」›「更多」移除，始终允许，已保存的旧类别 / 单工具设置被忽略。
-var OC_PERMISSION_FREE_TOOL_NAMES = ["read_files", "read_image", "present_files", "find_files", "search_files", "list_directory", "get_diagnostics", "lsp", "bridge_memory_brief", "bridge_memory_recall", "bridge_memory_search", "bridge_memory_status", "bridge_memory_digest", "bridge_memory_selftest", "list_skills", "bridge_search_sessions", "set_todos", "update_plan", "report_progress", SEND_NOTIFICATION_TOOL_NAME];
+var OC_PERMISSION_FREE_TOOL_NAMES = ["read_files", "read_image", "present_files", "find_files", "search_files", "list_directory", "get_diagnostics", "lsp", "bridge_memory_brief", "bridge_memory_recall", "bridge_memory_search", "bridge_memory_status", "bridge_memory_digest", "bridge_memory_selftest", "list_skills", "bridge_search_sessions", "set_todos", "update_plan", "report_progress", "list_workspace_tasks", SEND_NOTIFICATION_TOOL_NAME];
 var OC_PERMISSION_ALWAYS_ALLOWED = /* @__PURE__ */ new Set(["get_command_output", "wait", "bridge_ask_user", ALLDE_CONTROL_TOOL_NAME, ALLDE_AI_CHAT_TOOL_NAME, ...OC_PERMISSION_FREE_TOOL_NAMES]);
 // 各模式下「跟随模式」的默认决策；"own" = 按自定义工具定义文件自己的 confirm 设置
 var OC_PERMISSION_MODE_DEFAULTS = {
@@ -845,4 +867,4 @@ function ocDangerousCustomToolReason(tool, args, roots) {
     return "\u65e0\u6cd5\u5224\u65ad\u98ce\u9669";
   }
 }
-export { BRIDGE_SERVER_INSTRUCTIONS_COMPACT, ocDangerousToolCall, ocDangerDecision, ocDangerExplicit, ocDangerousCustomToolReason, readOcChatPermissionSettings, ocOwnerSessionPermission, resolveOcChatToolPermission, pickOcRecommendedAnswer, OC_FULL_AUTO_FREE_TEXT, ocChatToolCategory, strictestOcPermission, OC_PERMISSION_CATEGORY_TOOL_NAMES, OC_PERMISSION_CATEGORY_LABELS, OC_PERMISSION_ALWAYS_ALLOWED, bridgeHostInstructions, resolveBridgeToolConcurrency, MAX_REQUEST_BYTES, MAX_ACTIVITY, MAX_TODOS, SESSION_IDLE_TIMEOUT_MS, SESSION_PRUNE_INTERVAL_MS, MAX_SESSIONS, SESSION_KEEPALIVE_INTERVAL_MS, SESSION_RETRY_INTERVAL_MS, SESSION_EVENT_STORE_LIMIT, BRIDGE_HOST_PLATFORM_RULES, BRIDGE_HOST_QUOTING_RULES, BRIDGE_HOST_SCRIPTING_RULES, BRIDGE_HOST_TERMINAL_RULES, BRIDGE_HOST_INSTRUCTIONS, BRIDGE_MCP_TOOL_INSTRUCTIONS, BRIDGE_LOCAL_ONLY_NOTE, BRIDGE_SERVER_INSTRUCTIONS, DEFAULT_BRIDGE_TOOL_CONCURRENCY, MAX_BRIDGE_TOOL_CONCURRENCY, BRIDGE_TOOL_CONCURRENCY_SETTING, SET_TODOS_TOOL, UPDATE_PLAN_TOOL, REPORT_PROGRESS_TOOL, SEND_NOTIFICATION_TOOL, SEND_NOTIFICATION_TOOL_NAME, CONFIGURE_MCP_TOOL, BRIDGE_BATCH_TOOL, BRIDGE_TOOL_DEFINITIONS, CHAT_BRIDGE_CONTROL_TOOL_NAMES };
+export { BRIDGE_SERVER_INSTRUCTIONS_COMPACT, ocDangerousToolCall, ocDangerDecision, ocDangerExplicit, ocDangerousCustomToolReason, readOcChatPermissionSettings, ocOwnerSessionPermission, resolveOcChatToolPermission, pickOcRecommendedAnswer, OC_FULL_AUTO_FREE_TEXT, ocChatToolCategory, strictestOcPermission, OC_PERMISSION_CATEGORY_TOOL_NAMES, OC_PERMISSION_CATEGORY_LABELS, OC_PERMISSION_ALWAYS_ALLOWED, bridgeHostInstructions, resolveBridgeToolConcurrency, MAX_REQUEST_BYTES, MAX_ACTIVITY, MAX_TODOS, SESSION_IDLE_TIMEOUT_MS, SESSION_PRUNE_INTERVAL_MS, MAX_SESSIONS, SESSION_KEEPALIVE_INTERVAL_MS, SESSION_RETRY_INTERVAL_MS, SESSION_EVENT_STORE_LIMIT, BRIDGE_HOST_PLATFORM_RULES, BRIDGE_HOST_QUOTING_RULES, BRIDGE_HOST_SCRIPTING_RULES, BRIDGE_HOST_TERMINAL_RULES, BRIDGE_HOST_INSTRUCTIONS, BRIDGE_MCP_TOOL_INSTRUCTIONS, BRIDGE_LOCAL_ONLY_NOTE, BRIDGE_SERVER_INSTRUCTIONS, DEFAULT_BRIDGE_TOOL_CONCURRENCY, MAX_BRIDGE_TOOL_CONCURRENCY, BRIDGE_TOOL_CONCURRENCY_SETTING, SET_TODOS_TOOL, UPDATE_PLAN_TOOL, REPORT_PROGRESS_TOOL, LIST_WORKSPACE_TASKS_TOOL, SEND_NOTIFICATION_TOOL, SEND_NOTIFICATION_TOOL_NAME, CONFIGURE_MCP_TOOL, BRIDGE_BATCH_TOOL, BRIDGE_TOOL_DEFINITIONS, CHAT_BRIDGE_CONTROL_TOOL_NAMES };

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import {
   ALLDE_CONTROL_TOOL_NAME,
@@ -1187,4 +1188,70 @@ test('workbench AI peer attachment & storage helpers preserve peer identity clea
     }
   };
   assert.equal(extractResponseMarkdown(mockRequestModel), '蓝图压测指标核对完毕：RPS >= 5000。');
+});
+
+test('workspace tasks and handoff are strict pull-on-demand with tightened task card threshold', async () => {
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const m140 = fs.readFileSync(path.join(repoRoot, 'recovered/esm/000-extension.js/module-0140.mjs'), 'utf8');
+  const m043 = fs.readFileSync(path.join(repoRoot, 'recovered/esm/000-extension.js/module-0043.mjs'), 'utf8');
+  const m143 = fs.readFileSync(path.join(repoRoot, 'recovered/esm/000-extension.js/module-0143.mjs'), 'utf8');
+  const m177 = fs.readFileSync(path.join(repoRoot, 'recovered/esm/000-extension.js/module-0177.mjs'), 'utf8');
+  const m2812 = fs.readFileSync(path.join(repoRoot, 'recovered/esm/027-workbench.desktop.main.js/module-2812.mjs'), 'utf8');
+  const m2787 = fs.readFileSync(path.join(repoRoot, 'recovered/esm/018-sessions.desktop.main.js/module-2787.mjs'), 'utf8');
+  const parity = fs.readFileSync(path.join(repoRoot, 'recovered/shared/collab-chat-parity.mjs'), 'utf8');
+  const autoMod = await import(pathToFileURL(path.join(repoRoot, 'recovered/shared/automation-store.mjs')).href);
+
+  // 1. On-demand read-only tool `list_workspace_tasks` is registered, permission-free, and handled
+  assert.match(m140, /LIST_WORKSPACE_TASKS_TOOL\s*=\s*\{\s*name:\s*"list_workspace_tasks"/);
+  assert.match(m140, /BRIDGE_TOOL_DEFINITIONS[\s\S]*?LIST_WORKSPACE_TASKS_TOOL/);
+  assert.match(m140, /CHAT_BRIDGE_CONTROL_TOOL_NAMES[\s\S]*?"list_workspace_tasks"/);
+  assert.match(m140, /OC_PERMISSION_FREE_TOOL_NAMES[\s\S]*?"list_workspace_tasks"/);
+  assert.match(m143, /toolName === "list_workspace_tasks"/);
+  assert.match(m2812, /"list_workspace_tasks"/);
+  assert.match(m2787, /"list_workspace_tasks"/);
+  assert.match(parity, /'list_workspace_tasks'/);
+
+  // 2. No unconditional `<workspace_tasks>`, `<memory_delta>`, or `HANDOFF.md` push into Chat or Collab turns
+  assert.ok(!/<workspace_tasks>\\n\$\{/.test(m177), 'module-0177 must not push <workspace_tasks> into user messages');
+  assert.ok(!/<memory_delta>\\n\$\{/.test(m177), 'module-0177 must not push <memory_delta> into user messages');
+  assert.ok(!m177.includes('ocTaskCardRuntimeNote'), 'module-0177 must not stuff <task_card> into normal Chat turns');
+  assert.ok(!/<workspace_tasks>\\n\$\{/.test(parity), 'collab-chat-parity must not push <workspace_tasks>');
+  assert.ok(!/<memory_delta>\\n\$\{/.test(parity), 'collab-chat-parity must not push <memory_delta>');
+  assert.ok(!/<task_card>\\n/.test(parity), 'collab-chat-parity must not stuff <task_card> boilerplate');
+
+  // 3. Task card threshold explicitly forbids trivial / single-file edits and 1-2 commands
+  assert.match(m140, /SET_TODOS_TOOL[\s\S]{0,900}(?:single-file|1-2 commands)/i);
+  assert.match(m043, /single-file|1-2 commands/i);
+
+  // 4. Legacy `<workspace_tasks>` Chat rule migrates cleanly to pull-on-demand & disabled by default
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'allde-chat-pull-'));
+  try {
+    const svc = new AutomationService({ dir: tmpDir });
+    await svc.initialize();
+    // Fresh install creates Chat 规则组 with 参考工作区任务卡 disabled by default
+    const freshChat = svc.read().presets.find((p) => p.id === svc.read().chatPresetId);
+    assert.ok(freshChat, 'Chat preset must exist');
+    const freshRule = freshChat.rules.find((r) => r.name === autoMod.CHAT_TASK_CONTEXT_RULE_NAME);
+    assert.ok(freshRule, '参考工作区任务卡 rule must exist');
+    assert.equal(freshRule.enabled, false);
+    assert.match(freshRule.text, /list_workspace_tasks/);
+
+    // Simulate legacy state with `<workspace_tasks>` enabled=true and no chatTaskPullVersion
+    const legacyState = structuredClone(svc.read());
+    delete legacyState.chatTaskPullVersion;
+    const legacyRule = legacyState.presets.find((p) => p.id === legacyState.chatPresetId).rules.find((r) => r.name === autoMod.CHAT_TASK_CONTEXT_RULE_NAME);
+    legacyRule.text = '本工作区存在其他智能体任务卡时，消息会附带只读 <workspace_tasks> 简报';
+    legacyRule.enabled = true;
+
+    const upgraded = autoMod.upgradeChatTaskContextPull(legacyState);
+    assert.ok(upgraded);
+    assert.equal(upgraded.chatTaskPullVersion, 1);
+    const migratedRule = upgraded.presets.find((p) => p.id === upgraded.chatPresetId).rules.find((r) => r.name === autoMod.CHAT_TASK_CONTEXT_RULE_NAME);
+    assert.equal(migratedRule.enabled, false);
+    assert.match(migratedRule.text, /list_workspace_tasks/);
+    assert.ok(!migratedRule.text.includes('<workspace_tasks>'));
+    assert.equal(autoMod.upgradeChatTaskContextPull(upgraded), null, 'migration runs once only');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

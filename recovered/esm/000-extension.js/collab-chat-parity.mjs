@@ -1382,7 +1382,7 @@ export function classifyCollabToolCategory(name) {
   if (/^desktop_|^see_now$/.test(bare)) return 'desktop';
   if (['run_command', 'send_command_input', 'cancel_command'].includes(bare)) return 'command';
   if (['apply_patch', 'write_file', 'edit_file', 'create_file'].includes(bare)) return 'edit';
-  if (['team_inspect', 'read_files', 'read_image', 'find_files', 'search_files', 'codebase_search', 'list_directory', 'get_diagnostics', 'lsp', 'get_command_output', 'present_files', 'list_skills', 'skill', 'bridge_memory_brief', 'bridge_memory_recall', 'bridge_search_sessions'].includes(bare)) return 'read';
+  if (['team_inspect', 'read_files', 'read_image', 'find_files', 'search_files', 'codebase_search', 'list_directory', 'get_diagnostics', 'lsp', 'get_command_output', 'present_files', 'list_skills', 'skill', 'bridge_memory_brief', 'bridge_memory_recall', 'bridge_search_sessions', 'list_workspace_tasks'].includes(bare)) return 'read';
   if (['set_todos', 'update_plan', 'report_progress', 'send_notification', 'bridge_ask_user', 'wait', 'wait_for_event', 'subagent', 'subagent_fork', 'send_message', 'list_agents', 'wait_agent', 'interrupt_agent', 'list_subagent_models', 'allde_control', 'allde_ai_chat'].includes(bare)) return 'control';
   return toolCategory(n) || 'other';
 }
@@ -1770,22 +1770,13 @@ export async function runCollabMemberTurn({
   if (attBlock) extraContext += attBlock;
   if (mentionBlock) extraContext += mentionBlock;
   if (projectRulesText) extraContext += `\n\n<project_rules>\n${projectRulesText}\n</project_rules>`;
-  if (typeof nativeCtx?.memoryDelta === 'string' && nativeCtx.memoryDelta.trim()) {
-    extraContext += `\n\n<memory_delta>\n${nativeCtx.memoryDelta.trim()}\n</memory_delta>`;
-  }
-  // chat-collab-20261210: 和 Chat 一样附上本工作区其他智能体（含 Chat、其他成员、远端 MCP）任务卡的简报；自己的卡不算，没有卡就不加，没变化只给概要
-  if (!compactOnly) {
-    try { const brief = globalThis.__ocWorkspaceTaskBrief?.(owner); if (brief?.text) extraContext += `\n\n<workspace_tasks>\n${brief.text}\n</workspace_tasks>`; } catch {}
-  }
+  // pull-on-demand: 不再无条件拼入 <memory_delta>、<workspace_tasks> 或 <task_card> 念经，由 list_workspace_tasks / handoff / set_todos 按需触发
   try {
     const jobNotices = globalThis.__ocTakeJobNotices?.();
     if (Array.isArray(jobNotices) && jobNotices.length) {
       extraContext += `\n\n<background_jobs>\n以下后台命令已结束：\n${jobNotices.map(l => '- ' + l).join('\n')}\n需要时可用 get_command_output 读取输出。\n</background_jobs>`;
     }
   } catch {}
-  if (!compactOnly) {
-    extraContext += `\n\n<task_card>\nOn-demand task card: Skip set_todos for greetings/Q&A/1-2 quick reads. For real tasks (edits, commands, desktop, or 3+ steps), call set_todos(new_task=true, task_title="...", todos=[...]) in Simplified Chinese alongside your first work tool and close with completed / blocked / cancelled.\n</task_card>`;
-  }
   if (permMode === 'fullAuto') {
     extraContext += `\n\n<permission_mode>\nFULL-AUTO mode: routine tools are pre-approved; bridge_ask_user auto-selects your recommended option (recommended: true / recommended_option_id), so always include a clear recommendation and drive work to completion.\n</permission_mode>`;
   } else if (permMode === 'readonly') {
