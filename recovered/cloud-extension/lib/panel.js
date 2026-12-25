@@ -1513,6 +1513,9 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
   const onOutsideScroll = (ev) => {
     if (!activeMenu) return;
     if (ev.target && activeMenu.contains(ev.target)) return;
+    if (ev.target && ev.target !== doc && ev.target !== doc.documentElement && ev.target !== doc.body) {
+      if (activeAnchor && typeof ev.target.contains === "function" && !ev.target.contains(activeAnchor)) return;
+    }
     closeMenu();
   };
 
@@ -1537,13 +1540,35 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
     const sel = activeSelect;
     closeMenu();
     if (!sel || !opt || opt.disabled) return;
-    const changed = sel.value !== opt.value || sel.selectedIndex !== opt.index;
-    sel.selectedIndex = opt.index;
-    sel.value = opt.value;
+    const val = opt.value;
+    let targetIdx = opt.index;
+    if (!(targetIdx >= 0 && sel.options[targetIdx] === opt)) {
+      targetIdx = Array.from(sel.options).findIndex((o) => o.value === val && !o.disabled);
+    }
+    const changed = sel.value !== val || (targetIdx >= 0 && sel.selectedIndex !== targetIdx);
+    if (targetIdx >= 0) sel.selectedIndex = targetIdx;
+    sel.value = val;
     if (changed) {
       sel.dispatchEvent(new Event("input", { bubbles: true }));
       sel.dispatchEvent(new Event("change", { bubbles: true }));
     }
+  };
+
+  const makeCheckSvg = () => {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = doc.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 16 16");
+    svg.setAttribute("width", "12");
+    svg.setAttribute("height", "12");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "1.8");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    const path = doc.createElementNS(ns, "path");
+    path.setAttribute("d", "M3 8.5l3 3 7-7");
+    svg.appendChild(path);
+    return svg;
   };
 
   const onMenuKeyDown = (ev) => {
@@ -1614,7 +1639,7 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
       if (opt.title) row.title = opt.title;
       const chk = doc.createElement("span");
       chk.className = "oc-themed-select-check";
-      chk.innerHTML = '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3 3 7-7"/></svg>';
+      chk.appendChild(makeCheckSvg());
       const lbl = doc.createElement("span");
       lbl.className = "oc-themed-select-label";
       lbl.textContent = opt.textContent || opt.label || "";
