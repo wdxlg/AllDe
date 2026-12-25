@@ -3,8 +3,6 @@
 // Original module marker: src/vs/base/browser/ui/selectBox/selectBox.ts
 import { unthemedListStyles } from "./module-0460.mjs";
 import { Widget } from "./module-0252.mjs";
-import { isMacintosh } from "./module-0014.mjs";
-import { SelectBoxNative } from "./module-0474.mjs";
 import { SelectBoxList } from "./module-0473.mjs";
 
 
@@ -29,11 +27,7 @@ var unthemedSelectBoxStyles = {
 var SelectBox = class extends Widget {
   constructor(options3, selected, contextViewProvider, styles, selectBoxOptions) {
     super();
-    if (isMacintosh && !selectBoxOptions?.useCustomDrawn) {
-      this.selectBoxDelegate = new SelectBoxNative(options3, selected, styles, selectBoxOptions);
-    } else {
-      this.selectBoxDelegate = new SelectBoxList(options3, selected, contextViewProvider, styles, selectBoxOptions);
-    }
+    this.selectBoxDelegate = new SelectBoxList(options3, selected, contextViewProvider, styles, selectBoxOptions);
     this._register(this.selectBoxDelegate);
   }
   // Public SelectBox Methods - routed through delegate interface

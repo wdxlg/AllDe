@@ -4,6 +4,7 @@
 import { localizeBridge } from "./module-2621.mjs";
 import { Disposable, DisposableStore, toDisposable } from "./module-0012.mjs";
 import { $, addDisposableListener, append, clearNode, getWindow } from "./module-0075.mjs";
+import { createAlldeSelect } from "./module-0474.mjs";
 import { extractEditorsDropData } from "./module-0273.mjs";
 import { mountMcpImport } from "./module-2670.mjs";
 import { MCP_ACTION_LABELS, bridgeCell, editorCell } from "./module-2672.mjs";
@@ -221,18 +222,16 @@ var AllDeSkillWidget = class extends Disposable {
     this.search.type = "search";
     this.search.placeholder = "\u641C\u7D22\u6280\u80FD\u540D\u79F0\u3001\u63CF\u8FF0\u6216\u8DEF\u5F84";
     this.search.setAttribute("aria-label", "\u641C\u7D22 Skill");
-    this.filter = append(toolbar, $("select.skill-page-filter"));
+    this.filter = append(toolbar, createAlldeSelect("skill-page-filter", {
+      options: [["all", "\u5168\u90E8\u6765\u6E90"], ["global", "\u5168\u5C40"], ["workspace", "\u5F53\u524D\u9879\u76EE"]],
+      value: "all"
+    }));
     this.filter.setAttribute("aria-label", "\u7B5B\u9009 Skill \u6765\u6E90");
-    for (const [value2, label3] of [["all", "\u5168\u90E8\u6765\u6E90"], ["global", "\u5168\u5C40"], ["workspace", "\u5F53\u524D\u9879\u76EE"]]) {
-      const option2 = append(this.filter, $("option", void 0, label3));
-      option2.value = value2;
-    }
-    this.stateFilter = append(toolbar, $("select.skill-page-state-filter"));
+    this.stateFilter = append(toolbar, createAlldeSelect("skill-page-state-filter", {
+      options: [["all", "\u5168\u90E8\u72B6\u6001"], ["problem", "\u672A\u52A0\u8F7D"], ["loaded", "\u5DF2\u52A0\u8F7D"]],
+      value: "all"
+    }));
     this.stateFilter.setAttribute("aria-label", "\u7B5B\u9009 Skill \u72B6\u6001");
-    for (const [value2, label3] of [["all", "\u5168\u90E8\u72B6\u6001"], ["problem", "\u672A\u52A0\u8F7D"], ["loaded", "\u5DF2\u52A0\u8F7D"]]) {
-      const option2 = append(this.stateFilter, $("option", void 0, label3));
-      option2.value = value2;
-    }
     this._register(addDisposableListener(this.search, "input", () => this.renderEntries()));
     this._register(addDisposableListener(this.filter, "change", () => this.renderEntries()));
     this._register(addDisposableListener(this.stateFilter, "change", () => this.renderEntries()));

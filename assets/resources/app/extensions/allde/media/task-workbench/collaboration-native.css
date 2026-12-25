@@ -84,7 +84,7 @@ html body.tc-body .tc-tab-badge:not([hidden]) {
   font-size: 10px; text-align: center; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground);
 }
 html body.tc-body .tc-head .cv-proj { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
-html body.tc-body .tc-head select.tc-project, html body.tc-body .tc-head #workspace {
+html body.tc-body .tc-head allde-select.tc-project, html body.tc-body .tc-head #workspace {
   height: 24px; min-height: 24px; max-width: 200px; padding: 0 4px 0 6px; box-sizing: border-box; border-radius: var(--nc-r-s);
   font: 12px var(--vscode-font-family); background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground);
   border: 1px solid var(--vscode-dropdown-border, var(--nc-wline));
@@ -124,14 +124,14 @@ html body.tc-body :is(.tc-primary, .tc-ghost):disabled { opacity: .5; cursor: de
 html body.tc-body .tc-danger-link { border: 0; background: transparent; color: var(--vscode-errorForeground); font-size: 12px; padding: 0 4px; height: 24px; cursor: pointer; }
 html body.tc-body .tc-danger-link:hover { text-decoration: underline; }
 
-html body.tc-body :is(#page-members, #page-activity, #page-canvas, #tc-rules-box) :is(input:not([type]), input[type=text], input[type=search], input[type=number], textarea, select):not(.tc-pw-input):not(.tc-wpop-search) {
+html body.tc-body :is(#page-members, #page-activity, #page-canvas, #tc-rules-box) :is(input:not([type]), input[type=text], input[type=search], input[type=number], textarea, allde-select):not(.tc-pw-input):not(.tc-wpop-search) {
   box-sizing: border-box; min-height: 28px; padding: 4px 8px; border-radius: var(--nc-r-s);
   font: 13px var(--vscode-font-family); color: var(--vscode-input-foreground, var(--nc-fg));
   background: var(--ad-bg-input, var(--vscode-input-background)); border: 1px solid var(--ad-line-rest, transparent); box-shadow: none; outline: none;
   transition: border-color 80ms ease-out, background-color 80ms ease-out;
 }
-html body.tc-body :is(#page-members, #page-activity, #page-canvas) select:not(.tc-pw-input) { background: var(--ad-bg-input, var(--vscode-dropdown-background)); color: var(--vscode-dropdown-foreground); border-color: var(--ad-line-rest, transparent); }
-html body.tc-body :is(#page-members, #page-activity, #page-canvas, #tc-rules-box) :is(input, textarea, select):not(.tc-pw-input):is(:hover, :focus) { border-color: var(--ad-line-hover, rgba(255, 255, 255, .18)); outline: none; }
+html body.tc-body :is(#page-members, #page-activity, #page-canvas) allde-select:not(.tc-pw-input) { background: var(--ad-bg-input, var(--vscode-dropdown-background)); color: var(--vscode-dropdown-foreground); border-color: var(--ad-line-rest, transparent); }
+html body.tc-body :is(#page-members, #page-activity, #page-canvas, #tc-rules-box) :is(input, textarea, allde-select):not(.tc-pw-input):is(:hover, :focus, :focus-within) { border-color: var(--ad-line-hover, rgba(255, 255, 255, .18)); outline: none; }
 html body.tc-body :is(#page-members, #page-activity, #page-canvas) :is(input, textarea)::placeholder { color: var(--vscode-input-placeholderForeground, var(--nc-dim)); }
 
 /* =====================================================================
@@ -182,7 +182,7 @@ html body.tc-body #page-chat .tc-chat-head .tc-ghost {
   height: 22px; min-height: 22px; padding: 0 6px; border: 0; border-radius: 5px; background: transparent; color: var(--nc-fg); font-size: 12px;
 }
 html body.tc-body #page-chat .tc-chat-head .tc-ghost:hover { background: var(--nc-tbhover); }
-html body.tc-body #page-chat .tc-chat-head select {
+html body.tc-body #page-chat .tc-chat-head allde-select {
   height: 22px !important; min-height: 22px; padding: 0 2px 0 6px !important; margin-right: 2px !important; box-sizing: border-box; border-radius: var(--nc-r-s) !important;
   font: 12px var(--vscode-font-family); background: var(--vscode-dropdown-background) !important; color: var(--vscode-dropdown-foreground) !important;
   border: 1px solid var(--vscode-dropdown-border, var(--nc-wline)) !important;
@@ -654,22 +654,13 @@ html body.tc-body.oc-rd .tc-head .cv-proj {
 }
 html body.tc-body.oc-rd .tc-head .cv-proj::before { --ci: var(--ci-folder); width: 14px; height: 14px; -webkit-mask-size: 14px 14px; mask-size: 14px 14px; position: absolute; left: 6px; pointer-events: none; }
 html body.tc-body.oc-rd .tc-head .cv-proj-path { display: none !important; }
-html body.tc-body.oc-rd .tc-head select#workspace {
-  height: 26px; min-height: 26px; max-width: 180px; margin: 0 0 0 -6px; padding: 0 22px 0 24px; border-radius: 6px; cursor: pointer;
+html body.tc-body.oc-rd .tc-head allde-select#workspace {
+  height: 26px; min-height: 26px; max-width: 180px; margin: 0 0 0 -6px; padding: 0 8px 0 24px; border-radius: 6px; cursor: pointer;
   font: 12px var(--vscode-font-family); color: var(--vscode-foreground);
-  background: transparent; border: 1px solid transparent; -webkit-appearance: none; appearance: none;
+  background: transparent; border: 1px solid transparent;
 }
-html body.tc-body.oc-rd .tc-head select#workspace::picker-icon {
-  display: none !important;
-  content: none !important;
-}
-html body.tc-body.oc-rd .tc-head .cv-proj::after {
-  content: ""; position: absolute; right: 4px; top: 5px; width: 14px; height: 14px; pointer-events: none; background-color: var(--rd-icon);
-  -webkit-mask: var(--ci-chevron-down) center / 14px 14px no-repeat; mask: var(--ci-chevron-down) center / 14px 14px no-repeat;
-}
-html body.tc-body.oc-rd .tc-head select#workspace:hover { background-color: var(--rd-tbhover); }
-html body.tc-body.oc-rd .tc-head select#workspace:focus { outline: 1px solid var(--ad-line-hover, rgba(255,255,255,.18)); outline-offset: -1px; }
-html body.tc-body.oc-rd .tc-head select#workspace option { background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground); }
+html body.tc-body.oc-rd .tc-head allde-select#workspace:hover { background-color: var(--rd-tbhover); }
+html body.tc-body.oc-rd .tc-head allde-select#workspace:focus-within { outline: 1px solid var(--ad-line-hover, rgba(255,255,255,.18)); outline-offset: -1px; }
 /* 图标按钮 */
 html body.tc-body.oc-rd .tc-head .tc-icon-btn {
   width: 22px; height: 22px; min-width: 22px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--rd-icon);

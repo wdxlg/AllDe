@@ -547,7 +547,7 @@ body.tc-body {
   background: var(--vscode-editor-background);
 }
 /* 控件：AllDe 6/8px 圆角、静止无线、80ms 淡白悬停 */
-.tc-body button, .tc-body input, .tc-body select, .tc-body textarea,
+.tc-body button, .tc-body input, .tc-body allde-select, .tc-body textarea,
 .tc-body .tc-primary, .tc-body .tc-ghost, .tc-body .tc-chip, .tc-body .tc-seg button {
   border-radius: var(--tc-r);
   transition: background-color var(--tc-fast) ease-out, border-color var(--tc-fast) ease-out, color var(--tc-fast) ease-out, opacity var(--tc-fast);
@@ -559,7 +559,7 @@ body.tc-body {
 .tc-body .tc-primary:hover { background: var(--vscode-button-hoverBackground); }
 .tc-body .tc-icon-btn { border-radius: var(--tc-r); color: var(--vscode-icon-foreground, var(--vscode-foreground)); }
 .tc-body .tc-icon-btn:hover { background: var(--vscode-toolbar-hoverBackground, var(--tc-hover)); }
-.tc-body select { background: var(--ad-bg-input, var(--vscode-dropdown-background)); color: var(--vscode-dropdown-foreground); border: 1px solid var(--ad-line-rest, transparent); }
+.tc-body allde-select { background: var(--ad-bg-input, var(--vscode-dropdown-background)); color: var(--vscode-dropdown-foreground); border: 1px solid var(--ad-line-rest, transparent); }
 
 /* 页头 */
 .tc-head { min-height: 36px; padding: 4px 12px; background: var(--vscode-editorGroupHeader-tabsBackground, var(--vscode-editor-background)); border-bottom: 1px solid var(--vscode-editorGroupHeader-tabsBorder, var(--tc-line)); }
@@ -692,7 +692,7 @@ body.tc-body .tc-chat-head #tc-chat-avatar .tc-avatar-chip { width: 20px; height
 body.tc-body .tc-chat-title { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 body.tc-body .tc-chat-head h2 { font-size: 13px; font-weight: 600; white-space: nowrap; }
 body.tc-body .tc-chat-sub { font-size: 12px; color: var(--vscode-descriptionForeground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-body.tc-body .tc-chat-head select { height: 24px; min-height: 24px; padding: 0 6px; font-size: 12px; }
+body.tc-body .tc-chat-head allde-select { height: 24px; min-height: 24px; padding: 0 6px; font-size: 12px; }
 body.tc-body .tc-typing { font-size: 12px; color: var(--vscode-descriptionForeground); }
 body.tc-body .tc-messages { padding: 0 0 12px; gap: 0; }
 body.tc-body .tc-msg, body.tc-body .tc-msg.mine { flex-direction: row; gap: 8px; margin: 0; padding: 12px 20px 10px; max-width: none; border-top: 1px solid var(--vscode-chat-requestBorder, color-mix(in srgb, var(--vscode-foreground) 8%, transparent)); }
@@ -771,7 +771,7 @@ body.tc-body .tc-chat-head .tc-chat-title { flex: 1 1 auto; min-width: 0; displa
 body.tc-body .tc-chat-head .tc-grow { display: none; }
 body.tc-body .tc-chat-head h2 { flex: none; line-height: 35px; }
 body.tc-body .tc-chat-sub { flex: 1 1 auto; min-width: 0; }
-body.tc-body .tc-chat-head select { width: auto; max-width: 110px; }
+body.tc-body .tc-chat-head allde-select { width: auto; max-width: 110px; }
 body.tc-body #tc-chat-avatar:empty { display: none; }
 body.tc-body .tc-typing { max-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -881,7 +881,7 @@ body.tc-body .tc-messages > .tc-fold { margin-left: 52px; }
 /* 交互元素：统一过渡 */
 :is(button,.wk-btn,.wk-icon-btn,.tc-primary,.tc-ghost,.tc-icon-btn,.tc-ibtn,.tc-sendbtn,.tc-seg,.tc-pill,.tc-chip,.wk-chip,.wk-tab,.chat-item,.wk-list-item,.ap-row,.tc-conv,.tc-mpick-row,.tc-at-item,.tc-addpop-item,.item-list>*,a):is(:hover,:focus-visible,:active){transition:background-color var(--oc-u-fast) var(--oc-u-ease),border-color var(--oc-u-fast) var(--oc-u-ease),color var(--oc-u-fast) var(--oc-u-ease),opacity var(--oc-u-fast) var(--oc-u-ease),box-shadow var(--oc-u-fast) var(--oc-u-ease),transform var(--oc-u-fast) var(--oc-u-ease)}
 button:not(:disabled):active,.wk-btn:not(.is-disabled):active,.tc-primary:active,.tc-ghost:active{transform:translateY(.5px) scale(.99)}
-:is(input,select,textarea,.wk-input,.wk-select,.wk-textarea,.tc-input-wrap):is(:focus,:focus-within){transition:border-color var(--oc-u-fast) var(--oc-u-ease),box-shadow var(--oc-u-fast) var(--oc-u-ease)}
+:is(input,allde-select,allde-time,allde-datetime,textarea,.wk-input,.wk-select,.wk-textarea,.tc-input-wrap):is(:focus,:focus-within){transition:border-color var(--oc-u-fast) var(--oc-u-ease),box-shadow var(--oc-u-fast) var(--oc-u-ease)}
 .tc-switch-knob{transition:transform var(--oc-u-mid) var(--oc-u-ease)}
 /* 键盘焦点 */
 :focus-visible{outline:1px solid var(--ad-line-hover,color-mix(in srgb,var(--vscode-foreground) 20%,transparent));outline-offset:1px}

@@ -1522,7 +1522,7 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
 .tc-morepanel .tc-field > span:first-child {
   color: var(--uc-muted);
 }
-.tc-morepanel :is(input:not([type=checkbox]), textarea, select) {
+.tc-morepanel :is(input:not([type=checkbox]), textarea, allde-select) {
   box-sizing: border-box;
   width: 100%;
   min-height: 28px;
@@ -1538,7 +1538,7 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   min-height: 52px;
   resize: vertical;
 }
-.tc-morepanel :is(input:not([type=checkbox]), textarea, select):focus {
+.tc-morepanel :is(input:not([type=checkbox]), textarea, allde-select):is(:focus, :focus-within) {
   border-color: var(--uc-accent);
 }
 .tc-morepanel .tc-mpick-btn {

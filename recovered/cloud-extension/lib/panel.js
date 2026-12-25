@@ -207,10 +207,10 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
               </div>
               <div class="field">
                 <label for="sshTransport">连接通道</label>
-                <select id="sshTransport">
+                <allde-select id="sshTransport">
                   <option value="ssh-tunnel">内建 SSH 加密隧道（免开防火墙/免 HTTPS，推荐）</option>
                   <option value="direct">直连服务器 8760 端口（自动放行系统防火墙）</option>
-                </select>
+                </allde-select>
               </div>
             </div>
 
@@ -232,10 +232,10 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
             <div class="grid2">
               <div class="field">
                 <label for="sshAuthType">认证方式</label>
-                <select id="sshAuthType">
+                <allde-select id="sshAuthType">
                   <option value="password">SSH 密码（系统密钥库加密保存）</option>
                   <option value="key">SSH 私钥文件（.pem / id_ed25519 / id_rsa）</option>
-                </select>
+                </allde-select>
               </div>
               <div class="field" id="passField">
                 <label for="sshPassword">SSH 密码</label>
@@ -272,11 +272,11 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
                   </div>
                   <div class="field">
                     <label for="syncMode">默认同步策略</label>
-                    <select id="syncMode">
+                    <allde-select id="syncMode">
                       <option value="bidirectional">实时双向同步（推荐）</option>
                       <option value="pull-only">以云端为主</option>
                       <option value="manual">手动同步</option>
-                    </select>
+                    </allde-select>
                   </div>
                   <div class="field">
                     <label for="remotePort">服务端口</label>
@@ -305,11 +305,11 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
               </div>
               <div class="field">
                 <label for="syncModeDirect">默认同步策略</label>
-                <select id="syncModeDirect">
+                <allde-select id="syncModeDirect">
                   <option value="bidirectional">实时双向同步（推荐）</option>
                   <option value="pull-only">以云端为主</option>
                   <option value="manual">手动同步</option>
-                </select>
+                </allde-select>
               </div>
             </div>
             <div class="grid2">
@@ -395,11 +395,11 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
               </div>
               <div class="field">
                 <label for="csMachine">规格</label>
-                <select id="csMachine">
+                <allde-select id="csMachine">
                   <option value="">自动（2 核免费）</option>
                   <option value="basicLinux32gb">2 核 · 8 GB</option>
                   <option value="standardLinux32gb">4 核 · 16 GB</option>
-                </select>
+                </allde-select>
               </div>
             </div>
             <div class="row">
@@ -1455,281 +1455,131 @@ ${require('node:fs').readFileSync(require('node:path').join(__dirname, 'console.
   vscode.postMessage({ type: 'ready' });
 })();
 
-(function __ocInstallThemedSelect(rootDoc) {
-  const doc = rootDoc || (typeof document !== "undefined" ? document : null);
-  if (!doc || doc.__ocThemedSelectInstalled) return;
-  doc.__ocThemedSelectInstalled = true;
-
+(function defineAlldeSelect() {
+  if (typeof customElements === "undefined" || customElements.get("allde-select")) return;
+  const NS = "http://www.w3.org/2000/svg";
+  const makeSvg = (vb, d, cls, sw) => {
+    const s = document.createElementNS(NS, "svg");
+    s.setAttribute("viewBox", vb); s.setAttribute("fill", "none"); s.setAttribute("aria-hidden", "true");
+    if (cls) s.setAttribute("class", cls);
+    const p = document.createElementNS(NS, "path");
+    p.setAttribute("d", d); p.setAttribute("stroke", "currentColor"); p.setAttribute("stroke-width", sw || "1.4");
+    p.setAttribute("stroke-linecap", "round"); p.setAttribute("stroke-linejoin", "round");
+    s.appendChild(p); return s;
+  };
   const ensureStyle = () => {
-    if (doc.getElementById("oc-themed-select-global-style")) return;
-    const st = doc.createElement("style");
+    if (document.getElementById("oc-themed-select-global-style")) return;
+    const st = document.createElement("style");
     st.id = "oc-themed-select-global-style";
-    st.textContent = [
-      ".oc-themed-select-menu{position:fixed;z-index:2147483000;box-sizing:border-box;padding:4px;border-radius:6px;font-size:12px;line-height:1.4;max-height:300px;overflow-y:auto;overflow-x:hidden;background:var(--vscode-dropdown-background,var(--vscode-editorWidget-background,#252526));color:var(--vscode-dropdown-foreground,var(--vscode-foreground,#cccccc));border:1px solid var(--vscode-dropdown-border,var(--vscode-widget-border,rgba(128,128,128,.35)));font-family:var(--vscode-font-family,system-ui,sans-serif);box-shadow:0 6px 20px var(--vscode-widget-shadow,rgba(0,0,0,.38));outline:none;user-select:none}",
-      ".oc-themed-select-item{display:flex;align-items:center;gap:6px;min-height:26px;padding:3px 10px 3px 6px;border-radius:4px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:background 80ms ease}",
-      ".oc-themed-select-item:hover,.oc-themed-select-item.active{background:var(--vscode-list-hoverBackground,rgba(255,255,255,.08))}",
-      ".oc-themed-select-item.selected{color:var(--vscode-textLink-foreground,#4f8cff);font-weight:500}",
-      ".oc-themed-select-item.disabled{opacity:.45;cursor:default;pointer-events:none}",
-      ".oc-themed-select-check{flex:none;width:12px;height:12px;display:inline-flex;align-items:center;justify-content:center;opacity:0}",
-      ".oc-themed-select-item.selected .oc-themed-select-check{opacity:1}",
-      ".oc-themed-select-label{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}",
-      ".oc-themed-select-group{padding:6px 8px 2px;font-size:11px;font-weight:600;color:var(--vscode-descriptionForeground,#8c959f);pointer-events:none}",
-      "select:not(.monaco-select-box):not([multiple]):not([data-oc-native-select='1']):focus{outline:none}"
-    ].join("\\n");
-    (doc.head || doc.documentElement).appendChild(st);
+    st.textContent = ".oc-themed-select-menu{position:fixed;z-index:2147483000;box-sizing:border-box;padding:4px;border-radius:8px;font-size:12px;line-height:1.4;max-height:300px;overflow-y:auto;overflow-x:hidden;background:var(--vscode-dropdown-background,var(--vscode-editorWidget-background,#252526));color:var(--vscode-dropdown-foreground,var(--vscode-foreground,#cccccc));border:1px solid var(--vscode-dropdown-border,var(--vscode-widget-border,rgba(128,128,128,.35)));font-family:var(--vscode-font-family,system-ui,sans-serif);box-shadow:0 8px 24px var(--vscode-widget-shadow,rgba(0,0,0,.38));outline:none;user-select:none}.oc-themed-select-item{display:flex;align-items:center;gap:6px;min-height:26px;padding:3px 10px 3px 6px;border-radius:5px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:background 80ms ease}.oc-themed-select-item:hover,.oc-themed-select-item.active{background:var(--vscode-list-hoverBackground,rgba(255,255,255,.08))}.oc-themed-select-item.selected{color:var(--vscode-textLink-foreground,#4f8cff);font-weight:500}.oc-themed-select-item.disabled{opacity:.45;cursor:default;pointer-events:none}.oc-themed-select-check{flex:none;width:12px;height:12px;display:inline-flex;align-items:center;justify-content:center;opacity:0}.oc-themed-select-item.selected .oc-themed-select-check{opacity:1}.oc-themed-select-label{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}.oc-themed-select-group{padding:6px 8px 2px;font-size:11px;font-weight:600;color:var(--vscode-descriptionForeground,#8c959f);pointer-events:none}";
+    (document.head || document.documentElement).appendChild(st);
   };
-
-  let activeMenu = null;
-  let activeSelect = null;
-  let activeAnchor = null;
-  let activeItems = [];
-  let activeIdx = -1;
-
+  let activeMenu = null, activeOwner = null, cleanup = null;
   const closeMenu = () => {
-    if (!activeMenu) return;
-    activeMenu.remove();
-    if (activeSelect) activeSelect.classList.remove("oc-ts-open");
-    if (activeAnchor && activeAnchor !== activeSelect) activeAnchor.style.borderColor = "";
-    activeMenu = null;
-    activeSelect = null;
-    activeAnchor = null;
-    activeItems = [];
-    activeIdx = -1;
-    doc.removeEventListener("mousedown", onOutsideMouseDown, true);
-    doc.removeEventListener("keydown", onMenuKeyDown, true);
-    doc.removeEventListener("scroll", onOutsideScroll, true);
-    doc.defaultView?.removeEventListener("blur", closeMenu);
-    doc.defaultView?.removeEventListener("resize", closeMenu);
+    if (cleanup) { const f = cleanup; cleanup = null; f(); }
+    if (activeMenu) { activeMenu.remove(); activeMenu = null; }
+    if (activeOwner) { activeOwner.classList.remove("oc-ts-open"); activeOwner._btn?.setAttribute("aria-expanded", "false"); activeOwner = null; }
   };
-
-  const onOutsideMouseDown = (ev) => {
-    if (!activeMenu) return;
-    if (activeMenu.contains(ev.target)) return;
-    if (activeSelect && (ev.target === activeSelect || activeSelect.contains(ev.target))) return;
-    if (activeAnchor && (ev.target === activeAnchor || activeAnchor.contains(ev.target))) return;
-    closeMenu();
-  };
-
-  const onOutsideScroll = (ev) => {
-    if (!activeMenu) return;
-    if (ev.target && activeMenu.contains(ev.target)) return;
-    if (ev.target && ev.target !== doc && ev.target !== doc.documentElement && ev.target !== doc.body) {
-      if (activeAnchor && typeof ev.target.contains === "function" && !ev.target.contains(activeAnchor)) return;
+  class AlldeSelect extends HTMLElement {
+    static formAssociated = true;
+    static get observedAttributes() { return ["disabled", "aria-label"]; }
+    constructor() {
+      super();
+      this._hasValue = false; this._value = "";
+      const root = this.attachShadow({ mode: "open" });
+      const st = document.createElement("style");
+      st.textContent = ":host{display:inline-flex;align-items:center;position:relative;box-sizing:border-box;cursor:pointer;user-select:none;min-width:0;vertical-align:middle}:host([hidden]){display:none!important}:host([disabled]){opacity:.5;pointer-events:none}.btn{all:unset;box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;height:100%;min-width:0;color:inherit;font:inherit;line-height:inherit;cursor:inherit;text-align:left}.lbl{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.caret{flex:none;width:12px;height:12px;opacity:.72;transition:transform .12s ease}:host(.oc-ts-open) .caret{transform:rotate(180deg)}slot{display:none!important}";
+      const btn = document.createElement("button"); btn.type = "button"; btn.className = "btn"; btn.setAttribute("aria-haspopup", "listbox"); btn.setAttribute("aria-expanded", "false");
+      const lbl = document.createElement("span"); lbl.className = "lbl";
+      const caret = makeSvg("0 0 12 12", "M3 4.5L6 7.5L9 4.5", "caret", "1.35");
+      btn.append(lbl, caret);
+      const slot = document.createElement("slot");
+      root.append(st, btn, slot);
+      this._btn = btn; this._lbl = lbl;
+      this._mo = new MutationObserver(() => this._sync());
+      slot.addEventListener("slotchange", () => this._sync());
+      btn.addEventListener("click", (ev) => { ev.preventDefault(); ev.stopPropagation(); if (!this.disabled) { if (activeOwner === this) closeMenu(); else this._open(); } });
+      btn.addEventListener("keydown", (ev) => { if (!this.disabled && (ev.key === "Enter" || ev.key === " " || ev.key === "ArrowDown" || ev.key === "ArrowUp")) { ev.preventDefault(); ev.stopPropagation(); if (activeOwner !== this) this._open(); } });
     }
-    closeMenu();
-  };
-
-  const setActiveIdx = (nextIdx) => {
-    if (!activeItems.length) return;
-    const len = activeItems.length;
-    let idx = ((nextIdx % len) + len) % len;
-    for (let step = 0; step < len; step++) {
-      if (!activeItems[idx].disabled) break;
-      idx = (idx + 1) % len;
+    connectedCallback() { this._mo.observe(this, { childList: true, subtree: true, characterData: true, attributes: true }); this._syncAttrs(); this._sync(); }
+    disconnectedCallback() { this._mo.disconnect(); if (activeOwner === this) closeMenu(); }
+    attributeChangedCallback() { this._syncAttrs(); }
+    _syncAttrs() { this._btn.disabled = this.hasAttribute("disabled"); const al = this.getAttribute("aria-label"); if (al != null) this._btn.setAttribute("aria-label", al); }
+    _opts() { return Array.from(this.querySelectorAll("option")); }
+    _oval(o) { return o.hasAttribute("value") ? (o.getAttribute("value") ?? "") : (o.textContent || "").trim(); }
+    _sync() {
+      const opts = this._opts(); if (!opts.length) { this._lbl.textContent = ""; return; }
+      let cur = this._hasValue ? opts.find((o) => this._oval(o) === this._value) : null;
+      if (!cur) { cur = opts.find((o) => o.hasAttribute("selected")) || opts.find((o) => !o.hasAttribute("disabled")) || opts[0]; if (cur) this._value = this._oval(cur); }
+      this._lbl.textContent = cur ? (cur.textContent || "").trim() : "";
     }
-    if (activeIdx >= 0 && activeItems[activeIdx]) activeItems[activeIdx].el.classList.remove("active");
-    activeIdx = idx;
-    const cur = activeItems[activeIdx];
-    if (cur) {
-      cur.el.classList.add("active");
-      cur.el.scrollIntoView({ block: "nearest" });
+    get options() { return this._opts(); }
+    get length() { return this._opts().length; }
+    get value() { if (!this._hasValue && this._opts().length) this._sync(); return this._value; }
+    set value(v) { this._value = v == null ? "" : String(v); this._hasValue = true; this._sync(); }
+    get selectedIndex() { const opts = this._opts(); const v = this.value; return opts.findIndex((o) => this._oval(o) === v); }
+    set selectedIndex(i) { const opts = this._opts(); if (i >= 0 && i < opts.length) this.value = this._oval(opts[i]); }
+    get disabled() { return this.hasAttribute("disabled"); }
+    set disabled(v) { if (v) this.setAttribute("disabled", ""); else this.removeAttribute("disabled"); }
+    focus(o) { this._btn.focus(o); }
+    _pick(opt) {
+      closeMenu(); if (!opt || opt.hasAttribute("disabled")) return;
+      const nv = this._oval(opt), ch = this.value !== nv; this.value = nv;
+      if (ch) { this.dispatchEvent(new Event("input", { bubbles: true })); this.dispatchEvent(new Event("change", { bubbles: true })); }
+      this._btn.focus();
     }
-  };
-
-  const pickOption = (opt) => {
-    const sel = activeSelect;
-    closeMenu();
-    if (!sel || !opt || opt.disabled) return;
-    const val = opt.value;
-    let targetIdx = opt.index;
-    if (!(targetIdx >= 0 && sel.options[targetIdx] === opt)) {
-      targetIdx = Array.from(sel.options).findIndex((o) => o.value === val && !o.disabled);
-    }
-    const changed = sel.value !== val || (targetIdx >= 0 && sel.selectedIndex !== targetIdx);
-    if (targetIdx >= 0) sel.selectedIndex = targetIdx;
-    sel.value = val;
-    if (changed) {
-      sel.dispatchEvent(new Event("input", { bubbles: true }));
-      sel.dispatchEvent(new Event("change", { bubbles: true }));
-    }
-  };
-
-  const makeCheckSvg = () => {
-    const ns = "http://www.w3.org/2000/svg";
-    const svg = doc.createElementNS(ns, "svg");
-    svg.setAttribute("viewBox", "0 0 16 16");
-    svg.setAttribute("width", "12");
-    svg.setAttribute("height", "12");
-    svg.setAttribute("fill", "none");
-    svg.setAttribute("stroke", "currentColor");
-    svg.setAttribute("stroke-width", "1.8");
-    svg.setAttribute("stroke-linecap", "round");
-    svg.setAttribute("stroke-linejoin", "round");
-    const path = doc.createElementNS(ns, "path");
-    path.setAttribute("d", "M3 8.5l3 3 7-7");
-    svg.appendChild(path);
-    return svg;
-  };
-
-  const onMenuKeyDown = (ev) => {
-    if (!activeMenu) return;
-    if (ev.key === "Escape" || ev.key === "Tab") {
-      ev.preventDefault();
-      ev.stopPropagation();
-      const sel = activeSelect;
-      closeMenu();
-      sel?.focus();
-    } else if (ev.key === "ArrowDown") {
-      ev.preventDefault();
-      ev.stopPropagation();
-      setActiveIdx(activeIdx + 1);
-    } else if (ev.key === "ArrowUp") {
-      ev.preventDefault();
-      ev.stopPropagation();
-      setActiveIdx(activeIdx - 1);
-    } else if (ev.key === "Home") {
-      ev.preventDefault();
-      ev.stopPropagation();
-      setActiveIdx(0);
-    } else if (ev.key === "End") {
-      ev.preventDefault();
-      ev.stopPropagation();
-      setActiveIdx(activeItems.length - 1);
-    } else if (ev.key === "Enter" || ev.key === " ") {
-      ev.preventDefault();
-      ev.stopPropagation();
-      if (activeIdx >= 0 && activeItems[activeIdx]) pickOption(activeItems[activeIdx].opt);
-    }
-  };
-
-  const isEligible = (el) => {
-    if (!el || el.tagName !== "SELECT") return false;
-    if (el.disabled || el.multiple || el.size > 1) return false;
-    if (el.classList.contains("monaco-select-box")) return false;
-    if (el.dataset && el.dataset.ocNativeSelect === "1") return false;
-    return true;
-  };
-
-  const openMenu = (select, anchorEl) => {
-    if (!isEligible(select)) return;
-    if (activeMenu && activeSelect === select) {
-      closeMenu();
-      return;
-    }
-    closeMenu();
-    ensureStyle();
-    const anchor = anchorEl || select;
-    const rect = anchor.getBoundingClientRect();
-    const menu = doc.createElement("div");
-    menu.className = "oc-themed-select-menu";
-    menu.setAttribute("role", "listbox");
-
-    const items = [];
-    const addOpt = (opt) => {
-      if (opt.hidden) return;
-      const row = doc.createElement("div");
-      row.className = "oc-themed-select-item";
-      row.setAttribute("role", "option");
-      const isSelected = opt.selected || opt.value === select.value;
-      if (isSelected) {
-        row.classList.add("selected");
-        row.setAttribute("aria-selected", "true");
+    _open() {
+      closeMenu(); ensureStyle();
+      const opts = this._opts(); if (!opts.length) return;
+      const menu = document.createElement("div"); menu.className = "oc-themed-select-menu"; menu.setAttribute("role", "listbox");
+      const items = []; let idx = -1; const curVal = this.value;
+      const setAct = (n) => {
+        if (!items.length) return;
+        let i = ((n % items.length) + items.length) % items.length;
+        for (let s = 0; s < items.length; s++) { if (!items[i].disabled) break; i = (i + 1) % items.length; }
+        if (idx >= 0 && items[idx]) items[idx].el.classList.remove("active");
+        idx = i; items[idx]?.el.classList.add("active"); items[idx]?.el.scrollIntoView({ block: "nearest" });
+      };
+      const addOpt = (opt) => {
+        const isSel = this._oval(opt) === curVal, isDis = opt.hasAttribute("disabled");
+        const row = document.createElement("div"); row.className = "oc-themed-select-item" + (isSel ? " selected" : "") + (isDis ? " disabled" : ""); row.setAttribute("role", "option"); row.setAttribute("aria-selected", isSel ? "true" : "false");
+        const chk = document.createElement("span"); chk.className = "oc-themed-select-check"; chk.appendChild(makeSvg("0 0 12 12", "M2.5 6.2L5 8.7L9.5 3.5", "", "1.6"));
+        const lbl = document.createElement("span"); lbl.className = "oc-themed-select-label"; lbl.textContent = (opt.textContent || "").trim();
+        row.append(chk, lbl);
+        const myIdx = items.length; items.push({ el: row, opt, disabled: isDis }); if (isSel) idx = myIdx;
+        row.addEventListener("mouseenter", () => { if (!isDis) setAct(myIdx); });
+        row.addEventListener("mousedown", (ev) => { ev.preventDefault(); ev.stopPropagation(); if (!isDis) this._pick(opt); });
+        menu.appendChild(row);
+      };
+      for (const ch of Array.from(this.children)) {
+        if (ch.tagName === "OPTGROUP") { const g = document.createElement("div"); g.className = "oc-themed-select-group"; g.textContent = ch.getAttribute("label") || ""; menu.appendChild(g); for (const o of Array.from(ch.children)) if (o.tagName === "OPTION") addOpt(o); }
+        else if (ch.tagName === "OPTION") addOpt(ch);
       }
-      if (opt.disabled) row.classList.add("disabled");
-      if (opt.title) row.title = opt.title;
-      const chk = doc.createElement("span");
-      chk.className = "oc-themed-select-check";
-      chk.appendChild(makeCheckSvg());
-      const lbl = doc.createElement("span");
-      lbl.className = "oc-themed-select-label";
-      lbl.textContent = opt.textContent || opt.label || "";
-      row.append(chk, lbl);
-      const itemIdx = items.length;
-      row.addEventListener("mouseenter", () => {
-        if (!opt.disabled) setActiveIdx(itemIdx);
-      });
-      row.addEventListener("mousedown", (ev) => {
-        ev.preventDefault();
-        ev.stopPropagation();
-        if (!opt.disabled) pickOption(opt);
-      });
-      menu.appendChild(row);
-      items.push({ el: row, opt, disabled: !!opt.disabled });
-    };
-
-    for (const child of Array.from(select.children)) {
-      if (child.tagName === "OPTGROUP") {
-        if (child.hidden) continue;
-        const grp = doc.createElement("div");
-        grp.className = "oc-themed-select-group";
-        grp.textContent = child.label || "";
-        menu.appendChild(grp);
-        for (const opt of Array.from(child.children)) {
-          if (opt.tagName === "OPTION") addOpt(opt);
-        }
-      } else if (child.tagName === "OPTION") {
-        addOpt(child);
-      }
+      const rect = this.getBoundingClientRect(), vw = window.innerWidth || 800, vh = window.innerHeight || 600;
+      menu.style.minWidth = Math.max(Math.round(rect.width), 120) + "px";
+      menu.style.maxWidth = Math.min(440, Math.max(220, vw - 16)) + "px";
+      document.body.appendChild(menu);
+      const mw = menu.offsetWidth, mh = menu.offsetHeight;
+      menu.style.left = Math.max(6, Math.min(rect.left, vw - mw - 6)) + "px";
+      menu.style.top = (rect.bottom + 4 + mh > vh && rect.top - 4 - mh > 6) ? (rect.top - 4 - mh) + "px" : Math.min(rect.bottom + 4, Math.max(6, vh - mh - 6)) + "px";
+      activeMenu = menu; activeOwner = this; this.classList.add("oc-ts-open"); this._btn.setAttribute("aria-expanded", "true");
+      setAct(idx >= 0 ? idx : 0);
+      const onDown = (ev) => { const p = ev.composedPath ? ev.composedPath() : [ev.target]; if (!p.includes(menu) && !p.includes(this)) closeMenu(); };
+      const onKey = (ev) => {
+        if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); closeMenu(); this._btn.focus(); }
+        else if (ev.key === "ArrowDown") { ev.preventDefault(); ev.stopPropagation(); setAct(idx + 1); }
+        else if (ev.key === "ArrowUp") { ev.preventDefault(); ev.stopPropagation(); setAct(idx - 1); }
+        else if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); ev.stopPropagation(); if (idx >= 0 && items[idx] && !items[idx].disabled) this._pick(items[idx].opt); }
+        else if (ev.key === "Tab") closeMenu();
+      };
+      const onScroll = (ev) => { if (ev.target && menu.contains(ev.target)) return; closeMenu(); };
+      document.addEventListener("mousedown", onDown, true); document.addEventListener("keydown", onKey, true); document.addEventListener("scroll", onScroll, true);
+      window.addEventListener("blur", closeMenu); window.addEventListener("resize", closeMenu);
+      cleanup = () => { document.removeEventListener("mousedown", onDown, true); document.removeEventListener("keydown", onKey, true); document.removeEventListener("scroll", onScroll, true); window.removeEventListener("blur", closeMenu); window.removeEventListener("resize", closeMenu); };
     }
-    if (!items.length) return;
-
-    const host = anchor.closest(".monaco-workbench") || doc.body || doc.documentElement;
-    menu.style.minWidth = Math.max(rect.width, 110) + "px";
-    menu.style.maxWidth = Math.min(420, Math.max(220, (doc.defaultView?.innerWidth || 800) - 16)) + "px";
-    host.appendChild(menu);
-
-    const viewW = doc.defaultView?.innerWidth || 800;
-    const viewH = doc.defaultView?.innerHeight || 600;
-    const menuW = menu.offsetWidth;
-    const menuH = menu.offsetHeight;
-    const left = Math.max(6, Math.min(rect.left, viewW - menuW - 6));
-    const top = (rect.bottom + 4 + menuH > viewH && rect.top - 4 - menuH > 6)
-      ? rect.top - 4 - menuH
-      : Math.min(rect.bottom + 4, Math.max(6, viewH - menuH - 6));
-    menu.style.left = left + "px";
-    menu.style.top = top + "px";
-
-    activeMenu = menu;
-    activeSelect = select;
-    activeAnchor = anchor;
-    activeItems = items;
-    select.classList.add("oc-ts-open");
-    if (anchor !== select) anchor.style.borderColor = "var(--vscode-focusBorder)";
-    const selIdx = items.findIndex((x) => x.opt.selected || x.opt.value === select.value);
-    if (selIdx >= 0) setActiveIdx(selIdx);
-
-    doc.addEventListener("mousedown", onOutsideMouseDown, true);
-    doc.addEventListener("keydown", onMenuKeyDown, true);
-    doc.addEventListener("scroll", onOutsideScroll, true);
-    doc.defaultView?.addEventListener("blur", closeMenu);
-    doc.defaultView?.addEventListener("resize", closeMenu);
-  };
-
-  doc.addEventListener("mousedown", (ev) => {
-    if (ev.button !== 0) return;
-    const target = ev.target;
-    if (!isEligible(target)) return;
-    if (target.dataset && target.dataset.ocThemedAnchor === "1") return;
-    ev.preventDefault();
-    target.focus();
-    openMenu(target, target);
-  }, true);
-
-  doc.addEventListener("keydown", (ev) => {
-    if (activeMenu) return;
-    const target = ev.target;
-    if (!isEligible(target)) return;
-    if (target.dataset && target.dataset.ocThemedAnchor === "1") return;
-    if (ev.key === " " || ev.key === "Enter" || (ev.altKey && ev.key === "ArrowDown")) {
-      ev.preventDefault();
-      openMenu(target, target);
-    }
-  }, true);
-
-  if (typeof globalThis !== "undefined") {
-    globalThis.__ocOpenThemedSelect = openMenu;
   }
-})(typeof document !== "undefined" ? document : void 0);
+  customElements.define("allde-select", AlldeSelect);
+})();
 </script>
 </body>
 </html>`;

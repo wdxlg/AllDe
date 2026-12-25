@@ -773,7 +773,7 @@ button.chip.active:hover:not(:disabled) {
   min-height: 30px;
 }
 
-.cw-main :is(input:not([type=checkbox], [type=radio]), select, textarea) {
+.cw-main :is(input:not([type=checkbox], [type=radio]), allde-select, textarea) {
   width: 100%;
   min-width: 0;
   height: 30px;
@@ -789,7 +789,7 @@ button.chip.active:hover:not(:disabled) {
   outline: none;
   transition: border-color var(--ease), background-color var(--ease);
 }
-.cw-main select {
+.cw-main allde-select {
   color: var(--vscode-dropdown-foreground, var(--fg));
   padding-right: 8px;
 }
@@ -802,10 +802,10 @@ button.chip.active:hover:not(:disabled) {
 .cw-main :is(input:not([type=checkbox], [type=radio]), select, textarea)::placeholder {
   color: var(--vscode-input-placeholderForeground, var(--faint));
 }
-.cw-main :is(input:not([type=checkbox], [type=radio]), select, textarea):hover {
+.cw-main :is(input:not([type=checkbox], [type=radio]), allde-select, textarea):hover {
   border-color: var(--line-hover);
 }
-.cw-main :is(input:not([type=checkbox], [type=radio]), select, textarea):focus {
+.cw-main :is(input:not([type=checkbox], [type=radio]), allde-select, textarea):is(:focus, :focus-within) {
   border-color: var(--line-hover);
   background: var(--input-focus);
   outline: none;

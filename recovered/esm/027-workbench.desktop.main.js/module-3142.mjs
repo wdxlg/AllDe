@@ -4,6 +4,7 @@
 import { createMatches } from "./module-0453.mjs";
 import { basename2, dirname2 } from "./module-0034.mjs";
 import { $, append, clearNode, isActiveElement, isPointerEvent } from "./module-0075.mjs";
+import { createAlldeSelect } from "./module-0474.mjs";
 import { Disposable, DisposableMap, DisposableStore, MutableDisposable, combinedDisposable, dispose, toDisposable } from "./module-0012.mjs";
 import { __decorateClass, __decorateParam } from "./module-0000.mjs";
 import { ICommandService } from "./module-0087.mjs";
@@ -1314,7 +1315,7 @@ var SCMViewPane = class extends ViewPane {
     label.style.color = "var(--vscode-sideBarTitle-foreground, #bbbbbb)";
     label.style.whiteSpace = "nowrap";
 
-    this.projectPickerSelect = append(this.projectPickerContainer, $("select.scm-project-picker-select"));
+    this.projectPickerSelect = append(this.projectPickerContainer, createAlldeSelect("scm-project-picker-select"));
     this.projectPickerSelect.style.flex = "1";
     this.projectPickerSelect.style.height = "24px";
     this.projectPickerSelect.style.fontSize = "12px";
@@ -1877,11 +1878,7 @@ var SCMViewPane = class extends ViewPane {
     this._isUpdatingProjectPicker = true;
     try {
       const select = this.projectPickerSelect;
-      clearNode(select);
-
-      const allOpt = append(select, $("option"));
-      allOpt.value = "__ALL__";
-      allOpt.textContent = "全部项目 (汇总)";
+      const pickerOpts = [{ value: "__ALL__", label: "全部项目 (汇总)" }];
 
       const loadedRepos = [...this.scmService.repositories];
       const loadedFsPaths = new Set();
@@ -1902,10 +1899,11 @@ var SCMViewPane = class extends ViewPane {
           isWorkspace = repo.provider.rootUri ? !!this.workspaceContextService.getWorkspaceFolder(repo.provider.rootUri) : true;
         } catch {}
 
-        const opt = append(select, $("option"));
         const repoKey = repo.provider.rootUri ? repo.provider.rootUri.toString() : repo.provider.id;
-        opt.value = "repo:" + repoKey;
-        opt.textContent = (isWorkspace ? "📁 " : "🤖 ") + name + (isWorkspace ? "" : " (外部/AI修改)");
+        pickerOpts.push({
+          value: "repo:" + repoKey,
+          label: (isWorkspace ? "📁 " : "🤖 ") + name + (isWorkspace ? "" : " (外部/AI修改)")
+        });
       }
 
       const knownExternalProjects = ocExternalScmProjects(this.configurationService);
@@ -1939,20 +1937,21 @@ var SCMViewPane = class extends ViewPane {
       for (const ep of knownExternalProjects) {
         const normalized = ep.path.toLowerCase().replace(/\\/g, "/");
         if (!loadedFsPaths.has(normalized)) {
-          const opt = append(select, $("option"));
-          opt.value = "external:" + ep.path;
-          opt.textContent = "🤖 " + ep.name + " (外部/AI修改 - 点击载入)";
+          pickerOpts.push({
+            value: "external:" + ep.path,
+            label: "🤖 " + ep.name + " (外部/AI修改 - 点击载入)"
+          });
         }
       }
 
       const visible = this.scmViewService.visibleRepositories;
+      let targetVal = "__ALL__";
       if (visible.length === 1) {
         const singleRepo = visible[0];
         const singleKey = "repo:" + (singleRepo.provider.rootUri ? singleRepo.provider.rootUri.toString() : singleRepo.provider.id);
-        select.value = singleKey;
-      } else {
-        select.value = "__ALL__";
+        targetVal = singleKey;
       }
+      select.setOptions(pickerOpts, targetVal);
     } catch (e) {
       console.error("[SCMProjectPicker] update error:", e);
     } finally {

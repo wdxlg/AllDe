@@ -62,9 +62,9 @@
               <h3 class="wk-section-title">基本信息</h3>
               <div class="wk-grid2">
                 <div class="wk-field"><label for="f-name">名称</label><input id="f-name" class="wk-input" maxlength="120" placeholder="例如：每日代码提交汇总"></div>
-                <div class="wk-field"><label for="f-mode">运行方式</label><select id="f-mode" class="wk-select"></select></div>
+                <div class="wk-field"><label for="f-mode">运行方式</label><allde-select id="f-mode" class="wk-select"></allde-select></div>
               </div>
-              <div class="wk-field wk-hidden" id="f-workflow-wrap"><label for="f-workflow">关联工作流</label><select id="f-workflow" class="wk-select"></select><div class="wk-field-hint">按计划执行选定工作流；后台无人值守启动时，人工审批节点默认按打回处理。</div></div>
+              <div class="wk-field wk-hidden" id="f-workflow-wrap"><label for="f-workflow">关联工作流</label><allde-select id="f-workflow" class="wk-select"></allde-select><div class="wk-field-hint">按计划执行选定工作流；后台无人值守启动时，人工审批节点默认按打回处理。</div></div>
               <div class="wk-field"><label for="f-prompt">执行提示词</label><textarea id="f-prompt" class="wk-textarea" rows="5" placeholder="每次触发发给模型的指令，例如：汇总昨日提交记录并输出结构化简报。"></textarea></div>
             </section>
             <section class="wk-section">
@@ -77,7 +77,7 @@
               </div>
               <div id="s-days-wrap" class="ap-days wk-hidden" role="group" aria-label="星期"></div>
               <div class="wk-grid2">
-                <div class="wk-field" id="s-time-wrap"><label for="s-time">触发时刻</label><input id="s-time" class="wk-input" type="time" value="09:00"></div>
+                <div class="wk-field" id="s-time-wrap"><label for="s-time">触发时刻</label><allde-time id="s-time" class="wk-input" value="09:00"></allde-time></div>
                 <div class="wk-field wk-hidden" id="s-interval-wrap"><label for="s-interval">间隔（分钟）</label><input id="s-interval" class="wk-input" type="number" min="5" step="5" value="60"></div>
                 <div class="wk-field wk-hidden" id="s-cron-wrap"><label for="s-cron">Cron 表达式</label><input id="s-cron" class="wk-input wk-mono" placeholder="0 9 * * 1-5"></div>
                 <div class="wk-field"><label for="s-tz">时区</label><input id="s-tz" class="wk-input" value="Asia/Shanghai"></div>
@@ -94,17 +94,17 @@
                 </div>
               </div>
               <div class="wk-grid2">
-                <div class="wk-field" id="f-project-wrap"><label for="f-project">归属项目</label><select id="f-project" class="wk-select"></select></div>
+                <div class="wk-field" id="f-project-wrap"><label for="f-project">归属项目</label><allde-select id="f-project" class="wk-select"></allde-select></div>
                 <div class="wk-field"><label for="f-model-label">执行模型</label><div class="wk-row"><input type="hidden" id="f-model"><input id="f-model-label" class="wk-input wk-grow" readonly title="点开选择模型（Chat 的模型选择器）"><button id="f-model-cfg" class="wk-btn wk-hidden" type="button" title="与 Chat 输入框相同：设置思考强度与额外配置">配置…</button><button id="f-model-pick" class="wk-btn" type="button">选择…</button></div></div>
               </div>
             </section>
             <section class="wk-section">
               <h3 class="wk-section-title">容错与状态</h3>
               <div class="wk-grid2">
-                <div class="wk-field"><label for="f-end">截止时间（可选）</label><input id="f-end" class="wk-input" type="datetime-local"></div>
+                <div class="wk-field"><label for="f-end">截止时间（可选）</label><allde-datetime id="f-end" class="wk-input"></allde-datetime></div>
                 <div class="wk-field"><label for="f-timeout">单次超时（分钟）</label><input id="f-timeout" class="wk-input" type="number" min="1" max="180" value="20"></div>
               </div>
-              <div class="wk-field"><label for="f-policy">错过触发策略</label><select id="f-policy" class="wk-select"></select></div>
+              <div class="wk-field"><label for="f-policy">错过触发策略</label><allde-select id="f-policy" class="wk-select"></allde-select></div>
               <div class="wk-row">
                 <button id="f-enabled" class="wk-switch" type="button" role="switch" aria-checked="true" aria-labelledby="f-enabled-label"></button>
                 <span id="f-enabled-label">启用定时调度</span>
@@ -126,14 +126,14 @@
   <section id="panel-runs" class="wk-split" role="tabpanel" aria-labelledby="tab-runs" hidden>
     <div class="wk-master">
       <div class="ap-runs-bar">
-        <select id="runs-filter" class="wk-select" aria-label="按自动化筛选"></select>
-        <select id="runs-status" class="wk-select" aria-label="按状态筛选">
+        <allde-select id="runs-filter" class="wk-select" aria-label="按自动化筛选"></allde-select>
+        <allde-select id="runs-status" class="wk-select" aria-label="按状态筛选">
           <option value="">全部状态</option>
           <option value="ok">成功</option>
           <option value="failed">失败</option>
           <option value="skipped">跳过</option>
           <option value="running">运行中</option>
-        </select>
+        </allde-select>
         <span id="runs-count" class="wk-muted wk-xs wk-tabular"></span>
       </div>
       <div class="wk-scroll"><div id="runs"></div></div>
@@ -181,6 +181,7 @@
   </section>
 </main>
 <div id="feedback" class="wk-feedback" role="status" aria-live="polite"></div>
+<script src="allde-select.js"></script>
 <script src="automations.js"></script>
 </body>
 </html>

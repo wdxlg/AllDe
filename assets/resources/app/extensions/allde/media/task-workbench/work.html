@@ -22,8 +22,8 @@
     <span class="wk-vi" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2l3 3"/></svg></span>
     <input id="search" class="wk-input" type="search" placeholder="筛选标题、描述或 #编号（/）" aria-label="搜索工作项">
   </div>
-  <select id="project-filter" class="wk-select" aria-label="按项目筛选"></select>
-  <select id="assignee-filter" class="wk-select" aria-label="按负责人筛选"></select>
+  <allde-select id="project-filter" class="wk-select" aria-label="按项目筛选"></allde-select>
+  <allde-select id="assignee-filter" class="wk-select" aria-label="按负责人筛选"></allde-select>
   <button id="show-closed" class="wk-btn ghost" type="button" aria-pressed="false" title="显示或隐藏已完成与已取消项"><span class="wk-vi" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="M5.4 8.1l1.8 1.8 3.5-3.6"/></svg></span><span>已结束</span></button>
   <span class="wk-spacer"></span>
   <button id="new-project" class="wk-btn ghost" type="button" title="管理项目与关联目录"><span class="wk-vi" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M2.2 4.2h4l1.4 1.6h6.2v6.6H2.2z"/></svg></span><span>项目</span></button>
@@ -35,6 +35,7 @@
   <aside id="detail" class="wk-detail-pane" aria-label="工作项详情"></aside>
 </main>
 <div id="feedback" class="wk-feedback" role="status" aria-live="polite"></div>
+<script src="allde-select.js"></script>
 <script src="work.js"></script>
 </body>
 </html>

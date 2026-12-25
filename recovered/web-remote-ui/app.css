@@ -131,7 +131,22 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .monaco-workbench .part.panel.bottom > .composite.title { border-top-width: 0; }
 .monaco-workbench .part.panel > .composite.title { cursor: grab; }
 #sidebar > .composite.title { cursor: grab; }
-.monaco-workbench .part.panel .title-actions select, .monaco-workbench .part.sidebar select.monaco-select-box { height: 24px; font-size: 12px; max-width: 160px; background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground); border: 1px solid var(--vscode-dropdown-border); border-radius: 6px; }
+.monaco-workbench .part.panel .title-actions allde-select, .monaco-workbench .part.sidebar allde-select.monaco-select-box { height: 24px; font-size: 12px; max-width: 160px; background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground); border: 1px solid var(--vscode-dropdown-border); border-radius: 6px; }
+allde-select { display: inline-flex; align-items: center; position: relative; box-sizing: border-box; cursor: pointer; user-select: none; min-width: 72px; padding: 0 8px; gap: 6px; font-family: inherit; outline: none; }
+allde-select:focus-visible, allde-select[data-open="1"] { border-color: var(--vscode-focusBorder, #007acc); }
+allde-select[disabled] { opacity: .5; pointer-events: none; }
+allde-select > option, allde-select > optgroup { display: none !important; }
+allde-select > .allde-sel-lbl { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+allde-select > .allde-sel-chv { flex: none; width: 12px; height: 12px; opacity: .75; transition: transform .12s ease; }
+allde-select[data-open="1"] > .allde-sel-chv { transform: rotate(180deg); }
+.allde-sel-menu { position: fixed; z-index: 2147483640; min-width: 120px; max-width: min(360px, calc(100vw - 16px)); max-height: 280px; overflow-y: auto; padding: 4px; box-sizing: border-box; border-radius: 8px; background: var(--vscode-menu-background, var(--vscode-dropdown-background, #1e1e1e)); color: var(--vscode-menu-foreground, var(--vscode-dropdown-foreground, #e0e0e0)); border: 1px solid var(--vscode-menu-border, var(--vscode-dropdown-border, rgba(255,255,255,.14))); box-shadow: 0 8px 24px rgba(0,0,0,.38); font-size: 12px; }
+.allde-sel-grp { padding: 4px 8px 2px; font-size: 11px; opacity: .6; font-weight: 600; }
+.allde-sel-opt { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 8px; border-radius: 5px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.allde-sel-opt:hover, .allde-sel-opt.is-act { background: var(--vscode-list-hoverBackground, rgba(255,255,255,.08)); color: var(--vscode-list-hoverForeground, inherit); }
+.allde-sel-opt.is-sel { background: var(--vscode-list-activeSelectionBackground, rgba(0,122,204,.28)); color: var(--vscode-list-activeSelectionForeground, inherit); }
+.allde-sel-opt.is-dis { opacity: .45; pointer-events: none; }
+.allde-sel-opt-t { overflow: hidden; text-overflow: ellipsis; flex: 1 1 auto; min-width: 0; }
+.allde-sel-chk { flex: none; width: 12px; height: 12px; }
 .monaco-workbench .part.panel > .content { flex: 1; min-height: 0; position: relative; }
 .monaco-workbench .part.statusbar { flex: none; background-color: var(--vscode-statusBar-background); color: var(--vscode-statusBar-foreground); border-top: 1px solid var(--vscode-statusBar-border, transparent); position: relative; }
 .monaco-workbench.oc-wr-nofolder .part.statusbar { background-color: var(--vscode-statusBar-noFolderBackground, var(--vscode-statusBar-background)); color: var(--vscode-statusBar-noFolderForeground, var(--vscode-statusBar-foreground)); }

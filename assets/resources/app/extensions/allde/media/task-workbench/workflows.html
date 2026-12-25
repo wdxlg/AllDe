@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>蓝图</title>
+<script defer src="allde-select.js"></script>
 <script defer src="rich-content.js"></script>
 <script defer src="unified-canvas.js"></script>
 <script defer src="blueprint.js"></script>
@@ -415,7 +416,7 @@ mark{background:color-mix(in srgb,#f5c518 40%,transparent);color:inherit;border-
     <p id="bp-desc" class="wk-wrap-any wk-small" role="status"></p>
     <div id="bp-fields" class="wk-section">
       <label class="wk-field"><span id="bp-role-label">节点名称</span><input class="wk-input" id="bp-role" maxlength="36"></label>
-      <label class="wk-field" id="bp-member-wrap" hidden><span>承接身份（复用「团队协作」已有成员）</span><select class="wk-select" id="bp-member"></select></label>
+      <label class="wk-field" id="bp-member-wrap" hidden><span>承接身份（复用「团队协作」已有成员）</span><allde-select class="wk-select" id="bp-member"></allde-select></label>
       <label class="wk-field" id="bp-task-wrap">任务交代<textarea class="wk-textarea" id="bp-task" rows="5" maxlength="6000"></textarea></label>
       <div class="wk-row" id="bp-switches-wrap">
         <label class="wk-switch-label" id="bp-inherit-wrap" title="附带前置节点的结论摘要"><input type="checkbox" role="switch" class="wk-switch" id="bp-inherit" checked>继承前置结论</label>

@@ -13,7 +13,7 @@
 <header class="tc-head">
 <h1>团队协作</h1>
 <nav class="tc-tabs" role="tablist"><button id="tab-canvas" role="tab" aria-selected="true">画布</button><button id="tab-members" role="tab" aria-selected="false">成员</button><button id="tab-chat" role="tab" aria-selected="false">聊天<span id="tc-tab-dot" class="tc-tab-dot" hidden></span></button><button id="tab-activity" role="tab" aria-selected="false" title="AI 改过的文件与工具调用、协作记录">活动<span id="tc-act-badge" class="tc-tab-badge" hidden></span></button></nav>
-<div class="cv-proj" title="切换项目"><select id="workspace" class="tc-project" aria-label="项目"></select><span id="cv-proj-path" class="cv-proj-path"></span></div>
+<div class="cv-proj" title="切换项目"><allde-select id="workspace" class="tc-project" aria-label="项目"></allde-select><span id="cv-proj-path" class="cv-proj-path"></span></div>
 <button id="add-workspace" class="tc-icon-btn" title="指定项目文件夹" aria-label="指定项目文件夹">＋</button>
 <button id="refresh" class="tc-icon-btn" title="刷新" aria-label="刷新">⟳</button>
 <span class="tc-grow"></span>
@@ -73,14 +73,14 @@
 </div>
 <div class="tc-profile-fields tc-mgrid2">
 <label class="tc-field"><span>名字</span><input id="tc-name" maxlength="40" required placeholder="例如：经理、前端、后端"></label>
-<label class="tc-field"><span>岗位</span><select id="tc-role"></select></label>
+<label class="tc-field"><span>岗位</span><allde-select id="tc-role"></allde-select></label>
 </div>
 </div>
 <div id="tc-new-role" class="tc-newrole-card" hidden>
 <label class="tc-field"><span>新岗位名称</span><input id="tc-role-name" maxlength="60" placeholder="例如：UI 设计师"></label>
 <label class="tc-field"><span>岗位职责</span><textarea id="tc-role-duty" rows="2" placeholder="例如：负责界面视觉架构、交互细节与设计规范"></textarea></label>
 </div>
-<label class="tc-field" hidden><span>执行方式</span><select id="tc-kind"><option value="api">模型（可对话、可执行）</option><option value="mcp">外部 MCP 代理（只领任务）</option><option value="chat">AllDe Chat（主对话：共用模型、记忆和规则）</option></select></label>
+<label class="tc-field" hidden><span>执行方式</span><allde-select id="tc-kind"><option value="api">模型（可对话、可执行）</option><option value="mcp">外部 MCP 代理（只领任务）</option><option value="chat">AllDe Chat（主对话：共用模型、记忆和规则）</option></allde-select></label>
 <div class="tc-field" id="tc-model-row">
 <div class="tc-field-head"><span>模型与子代理</span><button id="tc-editor-handoff" type="button" class="tc-link-btn" hidden title="生成接班提示并复制，发给新的 AI 后由它接替这个值守座位">复制值守接班提示</button></div>
 <input type="hidden" id="tc-model">
@@ -117,6 +117,7 @@
 </main>
 <div id="tc-tools-modal" class="tc-modal-backdrop" hidden></div>
 </div>
+<script src="allde-select.js"></script>
 <script src="rich-content.js"></script>
 <script src="unified-canvas.js"></script>
 <script src="collaboration.js"></script>

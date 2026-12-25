@@ -11,6 +11,7 @@ import { $, addDisposableListener, append, clearNode } from "./module-0075.mjs";
 import { Button } from "./module-0546.mjs";
 import { defaultButtonStyles } from "./module-0513.mjs";
 import { Codicon } from "./module-0085.mjs";
+import { createAlldeSelect } from "./module-0474.mjs";
 
 var TUNNEL_PROXY_GET_STATE = "allde.bridge.tunnelProxy.getState";
 var TUNNEL_PROXY_SET_MODE = "allde.bridge.tunnelProxy.setMode";
@@ -511,8 +512,8 @@ var AllDeTunnelProxySection = class extends Disposable {
     const makeSelect = (label, key, options) => {
       const wrap = append(selects, $("label.oc-tp-select"));
       append(wrap, $("span", void 0, label));
-      const select = append(wrap, $("select"));
-      this.enhanceSelect(select, wrap); // hark-themed-select
+      const select = append(wrap, createAlldeSelect("oc-tp-select-btn", { anchor: wrap }));
+      this.styleSelectButton(select, wrap);
       this.fillSelect(select, options, this.view[key]);
       this._register(addDisposableListener(select, "change", () => {
         this.view[key] = select.value;
@@ -560,8 +561,8 @@ var AllDeTunnelProxySection = class extends Disposable {
     append(foot, $("span.oc-tp-grow"));
     const sizeWrap = append(foot, $("label.oc-tp-select"));
     append(sizeWrap, $("span", void 0, "每页"));
-    this.pageSizeSelect = append(sizeWrap, $("select"));
-    this.enhanceSelect(this.pageSizeSelect, sizeWrap); // hark-themed-select
+    this.pageSizeSelect = append(sizeWrap, createAlldeSelect("oc-tp-select-btn", { anchor: sizeWrap }));
+    this.styleSelectButton(this.pageSizeSelect, sizeWrap);
     this.fillSelect(this.pageSizeSelect, PAGE_SIZES.map((n) => [String(n), String(n)]), String(this.view.pageSize));
     this._register(addDisposableListener(this.pageSizeSelect, "change", () => {
       this.view.pageSize = Number(this.pageSizeSelect.value) || 100;
@@ -584,45 +585,37 @@ var AllDeTunnelProxySection = class extends Disposable {
     void this.refresh();
   }
 
-  /** 委托给全局统一主题下拉菜单（__ocOpenThemedSelect），不再维护局部重复实现。 */
-  enhanceSelect(select, wrap) {
-    select.style.appearance = "none";
-    select.style.webkitAppearance = "none";
-    select.style.cursor = "pointer";
-    select.style.paddingRight = "2px";
-    select.style.outline = "none";
-    select.dataset.ocThemedAnchor = "1";
-    if (wrap.parentElement?.classList.contains("oc-tp-selects")) { wrap.style.width = "100%"; select.style.flex = "1 1 auto"; select.style.width = "0"; select.style.minWidth = "0"; select.style.maxWidth = "none"; }
+  styleSelectButton(select, wrap) {
+    select.style.border = "0";
+    select.style.background = "transparent";
+    select.style.height = "100%";
+    select.style.padding = "0 4px 0 4px";
+    select.style.color = "inherit";
+    if (wrap.parentElement?.classList.contains("oc-tp-selects")) {
+      wrap.style.width = "100%";
+      select.style.flex = "1 1 auto";
+      select.style.width = "0";
+      select.style.minWidth = "0";
+      select.style.maxWidth = "none";
+    }
     wrap.style.cursor = "pointer";
-    const chevron = append(wrap, codicon(Codicon.chevronDown.id));
-    chevron.style.fontSize = "12px";
-    chevron.style.opacity = "0.7";
-    chevron.style.marginRight = "6px";
-    chevron.style.pointerEvents = "none";
-    chevron.style.flex = "none";
-    this._register(addDisposableListener(wrap, "mousedown", (event) => {
-      if (event.button !== 0) return;
+    this._register(addDisposableListener(wrap, "click", (event) => {
+      if (event.target === select || select.contains(event.target)) return;
       event.preventDefault();
       event.stopPropagation();
       select.focus();
-      globalThis.__ocOpenThemedSelect?.(select, wrap);
-    }));
-    this._register(addDisposableListener(select, "keydown", (event) => {
-      if (event.key === "Enter" || event.key === " " || (event.altKey && event.key === "ArrowDown")) {
-        event.preventDefault();
-        event.stopPropagation();
-        globalThis.__ocOpenThemedSelect?.(select, wrap);
-      }
+      select.openMenu();
     }));
   }
   fillSelect(select, options, value) {
     const key = options.map(([v, l]) => v + "\u0000" + l).join("\u0001");
+    const nextVal = options.some(([v]) => v === value) ? value : options[0]?.[0] ?? "";
     if (select.dataset.key !== key) {
-      clearNode(select);
-      for (const [v, l] of options) { const option = append(select, $("option", void 0, l)); option.value = v; }
+      select.setOptions(options, nextVal);
       select.dataset.key = key;
+    } else {
+      select.value = nextVal;
     }
-    select.value = options.some(([v]) => v === value) ? value : options[0]?.[0] ?? "";
     return select.value;
   }
 

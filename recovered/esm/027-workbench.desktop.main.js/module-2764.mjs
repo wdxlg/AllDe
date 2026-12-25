@@ -3,6 +3,7 @@
 // Original module marker: src/vs/workbench/contrib/chat/browser/widgetHosts/viewPane/allDeBridgeSessionView.ts
 import { Codicon } from "./module-0085.mjs";
 import { ocClaimExclusivePopup, ocAnimatedRemove } from "./module-0471.mjs"; // AllDe popup-exclusive-20261217
+import { createAlldeSelect } from "./module-0474.mjs";
 import { ThemeIcon } from "./module-0086.mjs";
 import { Disposable, toDisposable } from "./module-0012.mjs";
 import { BridgeTaskViewState, isBridgeTaskDisplayExpired, isBridgeTaskDisplayInactive, partitionBridgeTaskDisplay } from "./module-2763.mjs";
@@ -298,7 +299,7 @@ const OC_P39_CSS = `
 .oc-p39 .oc-p40-filter-box:focus-within{border-color:var(--vscode-focusBorder)}
 .oc-p39 .oc-p40-filter-input{flex:1;min-width:0;height:22px;box-sizing:border-box;padding:0 6px;border:0;outline:0;background:transparent;color:inherit;font-family:inherit;font-size:var(--vscode-font-size,13px)}
 .oc-p39 .oc-p40-filter-input::placeholder{color:var(--vscode-input-placeholderForeground)}
-.oc-p39 .oc-p40-filter-select{flex:none;max-width:45%;height:20px;margin-right:2px;padding:0 18px 0 7px;border:0;border-left:1px solid var(--vscode-input-border,var(--vscode-widget-border,transparent));border-radius:0 3px 3px 0;outline:0;appearance:none;-webkit-appearance:none;background-color:transparent;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 16 16' fill='none' stroke='%238c959f' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 6.5L8 10l3.5-3.5'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 4px center;color:var(--vscode-descriptionForeground);font-family:inherit;font-size:12px;cursor:pointer;transition:background-color 100ms ease,color 100ms ease}
+.oc-p39 .oc-p40-filter-select{flex:none;max-width:45%;height:20px;margin-right:2px;padding:0 5px 0 7px;border:0;border-left:1px solid var(--vscode-input-border,var(--vscode-widget-border,transparent));border-radius:0 3px 3px 0;outline:0;background:transparent;color:var(--vscode-descriptionForeground);font-family:inherit;font-size:12px;cursor:pointer;transition:background-color 100ms ease,color 100ms ease}
 .oc-p39 .oc-p40-filter-select:hover,.oc-p39 .oc-p40-filter-select.oc-ts-open{background-color:color-mix(in srgb,var(--vscode-foreground) 7%,transparent);color:var(--vscode-foreground)}
 .oc-p39 .oc-p40-filter-icon{flex:none;width:22px;display:inline-flex!important;align-items:center;justify-content:center;font-size:16px;color:var(--vscode-descriptionForeground)}
 .oc-p39 .oc-p40-filter-box.active .oc-p40-filter-icon{color:var(--vscode-inputOption-activeForeground,var(--vscode-foreground))}
@@ -1802,7 +1803,7 @@ var AllDeBridgeSessionView = class extends Disposable {
     input.title = "筛选工具调用（工具、路径、客户端）";
     input.setAttribute("aria-label", "筛选工具调用（工具、路径、客户端）");
     input.value = this.ocFilter.text || "";
-    const select = append(box, $("select.oc-p40-filter-select"));
+    const select = append(box, createAlldeSelect("oc-p40-filter-select"));
     select.title = "按客户端筛选";
     select.setAttribute("aria-label", "按客户端筛选");
     select.hidden = true;
@@ -1857,15 +1858,15 @@ var AllDeBridgeSessionView = class extends Disposable {
     const sig = [...actors.values()].map((x) => `${x.id}:${x.count}`).join("|") + "#" + this.ocFilter.actor;
     if (multi && select.dataset.sig !== sig) {
       select.dataset.sig = sig;
-      clearNode(select);
-      const all = append(select, $("option", void 0, "所有客户端"));
-      all.value = "all";
+      const opts = [{ value: "all", label: "所有客户端" }];
       for (const x of [...actors.values()].sort((a, b) => b.count - a.count)) {
-        const option = append(select, $("option", void 0, `${x.label} (${x.count})`));
-        option.value = x.id;
-        if (x.client) option.title = `clientInfo: ${x.client}（客户端自报）`;
+        opts.push({
+          value: x.id,
+          label: `${x.label} (${x.count})`,
+          title: x.client ? `clientInfo: ${x.client}（客户端自报）` : ""
+        });
       }
-      select.value = this.ocFilter.actor;
+      select.setOptions(opts, this.ocFilter.actor);
     }
     return multi;
   }

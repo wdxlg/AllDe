@@ -10,6 +10,147 @@ window.OC_MP_EXTERNAL_CSS = true;
 // 重连与审批归属的思路参考 rainfish-home/dsh-mobi-web（MIT License, Copyright (c) 2026 rainfish-home），代码为重写，未复制。
 (function () {
   "use strict";
+  // AllDe 自定义下拉控件 <allde-select>（替代原生 <select>，零全局拦截，样式由 app.css 提供以符合 CSP）
+  if (typeof customElements !== "undefined" && !customElements.get("allde-select")) {
+    const SVG_NS = "http://www.w3.org/2000/svg";
+    let openMenu = null, openHost = null;
+    function mkSvg(d, cls) {
+      const s = document.createElementNS(SVG_NS, "svg");
+      s.setAttribute("viewBox", "0 0 12 12"); s.setAttribute("fill", "none"); s.setAttribute("aria-hidden", "true");
+      if (cls) s.setAttribute("class", cls);
+      const p = document.createElementNS(SVG_NS, "path");
+      p.setAttribute("d", d); p.setAttribute("stroke", "currentColor"); p.setAttribute("stroke-width", "1.4");
+      p.setAttribute("stroke-linecap", "round"); p.setAttribute("stroke-linejoin", "round");
+      s.appendChild(p); return s;
+    }
+    function closeOpenMenu() {
+      if (openMenu) { openMenu.remove(); openMenu = null; }
+      if (openHost) { openHost.removeAttribute("data-open"); openHost.setAttribute("aria-expanded", "false"); openHost = null; }
+    }
+    document.addEventListener("pointerdown", (ev) => {
+      if (!openMenu) return;
+      if (openMenu.contains(ev.target) || (openHost && openHost.contains(ev.target))) return;
+      closeOpenMenu();
+    }, true);
+    window.addEventListener("blur", closeOpenMenu);
+    window.addEventListener("resize", closeOpenMenu);
+    class AlldeSelect extends HTMLElement {
+      constructor() {
+        super();
+        this._val = undefined;
+        this._lbl = null;
+        this._chv = null;
+        this._mo = null;
+      }
+      connectedCallback() {
+        if (!this.hasAttribute("tabindex")) this.setAttribute("tabindex", "0");
+        this.setAttribute("role", "combobox");
+        this.setAttribute("aria-haspopup", "listbox");
+        this.setAttribute("aria-expanded", "false");
+        this._ensureChrome();
+        if (!this._mo) {
+          this._mo = new MutationObserver(() => { this._ensureChrome(); this._sync(); });
+          this._mo.observe(this, { childList: true, subtree: true, attributes: true, attributeFilter: ["selected", "disabled", "value", "label"], characterData: true });
+        }
+        if (!this._bound) {
+          this._bound = true;
+          this.addEventListener("click", (e) => { if (this.disabled) return; e.stopPropagation(); this._toggle(); });
+          this.addEventListener("keydown", (e) => {
+            if (this.disabled) return;
+            if (e.key === "Enter" || e.key === " " || e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); this._open(); }
+            else if (e.key === "Escape") { closeOpenMenu(); }
+          });
+        }
+        this._sync();
+      }
+      disconnectedCallback() { if (openHost === this) closeOpenMenu(); }
+      _ensureChrome() {
+        if (!this._lbl || !this._lbl.parentNode) {
+          this._lbl = document.createElement("span");
+          this._lbl.className = "allde-sel-lbl";
+          this.appendChild(this._lbl);
+        }
+        if (!this._chv || !this._chv.parentNode) {
+          this._chv = mkSvg("M3 4.5L6 7.5L9 4.5", "allde-sel-chv");
+          this.appendChild(this._chv);
+        }
+      }
+      get options() { return Array.from(this.querySelectorAll("option")); }
+      get disabled() { return this.hasAttribute("disabled"); }
+      set disabled(v) { if (v) this.setAttribute("disabled", ""); else this.removeAttribute("disabled"); }
+      get value() {
+        const opts = this.options;
+        if (this._val !== undefined && opts.some((o) => o.value === this._val)) return this._val;
+        const sel = opts.find((o) => o.selected || o.hasAttribute("selected")) || opts[0];
+        return sel ? sel.value : (this._val ?? "");
+      }
+      set value(v) {
+        this._val = String(v ?? "");
+        for (const o of this.options) o.selected = (o.value === this._val);
+        this._sync();
+      }
+      get selectedIndex() { const v = this.value; return this.options.findIndex((o) => o.value === v); }
+      set selectedIndex(i) { const o = this.options[i]; if (o) this.value = o.value; }
+      get selectedOptions() { const idx = this.selectedIndex; return idx >= 0 ? [this.options[idx]] : []; }
+      _sync() {
+        if (this._syncing) return;
+        this._syncing = true;
+        this._ensureChrome();
+        const opts = this.options;
+        let cur = opts.find((o) => o.value === this._val);
+        if (!cur) cur = opts.find((o) => o.selected || o.hasAttribute("selected")) || opts[0];
+        if (cur && this._val === undefined) this._val = cur.value;
+        const txt = cur ? (cur.textContent || cur.value || "") : "";
+        if (this._lbl.textContent !== txt) this._lbl.textContent = txt;
+        this._syncing = false;
+      }
+      _toggle() { if (openHost === this) closeOpenMenu(); else this._open(); }
+      _open() {
+        closeOpenMenu();
+        const opts = this.options;
+        if (!opts.length) return;
+        const menu = document.createElement("div");
+        menu.className = "allde-sel-menu"; menu.setAttribute("role", "listbox");
+        const curVal = this.value;
+        const addOpt = (o) => {
+          const row = document.createElement("div");
+          row.className = "allde-sel-opt" + (o.value === curVal ? " is-sel" : "") + (o.disabled ? " is-dis" : "");
+          row.setAttribute("role", "option"); row.setAttribute("aria-selected", o.value === curVal ? "true" : "false");
+          const t = document.createElement("span"); t.className = "allde-sel-opt-t"; t.textContent = o.textContent || o.value;
+          row.appendChild(t);
+          if (o.value === curVal) row.appendChild(mkSvg("M2.5 6.2L5 8.7L9.5 3.5", "allde-sel-chk"));
+          row.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            if (o.disabled) return;
+            const changed = this.value !== o.value;
+            this.value = o.value;
+            closeOpenMenu();
+            if (changed) { this.dispatchEvent(new Event("input", { bubbles: true })); this.dispatchEvent(new Event("change", { bubbles: true })); }
+          });
+          menu.appendChild(row);
+        };
+        for (const ch of Array.from(this.children)) {
+          if (ch.tagName === "OPTGROUP") {
+            const g = document.createElement("div"); g.className = "allde-sel-grp"; g.textContent = ch.label || "";
+            menu.appendChild(g);
+            for (const o of Array.from(ch.querySelectorAll("option"))) addOpt(o);
+          } else if (ch.tagName === "OPTION") addOpt(ch);
+        }
+        document.body.appendChild(menu);
+        const r = this.getBoundingClientRect();
+        const mw = Math.max(r.width, 140);
+        menu.style.minWidth = mw + "px";
+        const mh = Math.min(menu.scrollHeight || 220, 280);
+        const top = (r.bottom + 4 + mh > window.innerHeight - 8 && r.top - 4 - mh > 8) ? (r.top - 4 - mh) : (r.bottom + 4);
+        const left = Math.max(8, Math.min(r.left, window.innerWidth - Math.max(mw, menu.offsetWidth || mw) - 8));
+        menu.style.top = Math.max(8, top) + "px";
+        menu.style.left = left + "px";
+        openMenu = menu; openHost = this;
+        this.setAttribute("data-open", "1"); this.setAttribute("aria-expanded", "true");
+      }
+    }
+    customElements.define("allde-select", AlldeSelect);
+  }
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);

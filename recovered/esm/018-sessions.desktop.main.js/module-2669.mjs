@@ -3,6 +3,7 @@
 // Original module marker: src/vs/workbench/contrib/chat/browser/aiCustomization/allDeMcpImportPanel.ts
 import { Disposable, DisposableStore } from "./module-0012.mjs";
 import { $, addDisposableListener, append, clearNode, getWindow } from "./module-0075.mjs";
+import { createAlldeSelect } from "./module-0474.mjs";
 
 
 // src/vs/workbench/contrib/chat/browser/aiCustomization/allDeMcpImportPanel.ts
@@ -179,12 +180,11 @@ var AllDeMcpImportPanel = class extends Disposable {
       if (auth.oauth) {
         append(block2, $("p.skill-page-muted", void 0, "OAuth\uFF1A\u5BFC\u5165\u4E0D\u4F1A\u81EA\u52A8\u767B\u5F55\uFF1B\u4FDD\u5B58\u540E\u8BF7\u5728\u670D\u52A1\u5217\u8868\u70B9\u51FB\u300COAuth \u6388\u6743\u300D\u3002Authorization \u7531 OAuth \u7BA1\u7406\uFF0C\u5176\u4ED6\u8BF7\u6C42\u5934\u53EF\u540C\u65F6\u4F7F\u7528\u3002"));
       } else {
-        const mode = append(fields, $("select.skill-page-mcp-auth-mode"));
+        const mode = append(fields, createAlldeSelect("skill-page-mcp-auth-mode", {
+          options: [["none", "\u65E0\u8BA4\u8BC1"], ["bearer", "Bearer \u4EE4\u724C"], ["header", "\u81EA\u5B9A\u4E49 Header"]],
+          value: "none"
+        }));
         mode.setAttribute("aria-label", `${entry.label} \u7684\u8BA4\u8BC1\u65B9\u5F0F`);
-        for (const [value2, text2] of [["none", "\u65E0\u8BA4\u8BC1"], ["bearer", "Bearer \u4EE4\u724C"], ["header", "\u81EA\u5B9A\u4E49 Header"]]) {
-          const option2 = append(mode, $("option", void 0, text2));
-          option2.value = value2;
-        }
         auth.bearer = this.password(fields, "Bearer \u4EE4\u724C\uFF08\u53EF\u7A0D\u540E\u5728\u300C\u5BC6\u94A5\u2026\u300D\u4E2D\u8865\u5145\uFF09");
         const show3 = () => {
           auth.mode = mode.value;

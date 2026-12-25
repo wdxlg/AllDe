@@ -4,6 +4,7 @@
 import { localizeMultiModel } from "./module-2674.mjs";
 import { Disposable } from "./module-0012.mjs";
 import { $, addDisposableListener, append } from "./module-0075.mjs";
+import { createAlldeSelect } from "./module-0474.mjs";
 import { Button } from "./module-0546.mjs";
 import { defaultButtonStyles, defaultCheckboxStyles } from "./module-0513.mjs";
 import { Codicon } from "./module-0085.mjs";
@@ -218,13 +219,10 @@ var AllDeMultiModelWidget = class extends Disposable {
       void 0,
       localizeMultiModel("alldeMultiModel.mergeReasoningLabel", "Merge thinking effort")
     ));
-    this.mergeReasoningSelect = append(mergeReasoningField, $("select.allde-multimodel-select"));
+    this.mergeReasoningSelect = append(mergeReasoningField, createAlldeSelect("allde-multimodel-select", {
+      options: MERGE_REASONING_OPTIONS.map((option2) => ({ value: option2, label: mergeReasoningOptionLabel(option2) }))
+    }));
     this.mergeReasoningSelect.setAttribute("aria-label", localizeMultiModel("alldeMultiModel.mergeReasoningLabel", "Merge thinking effort"));
-    for (const option2 of MERGE_REASONING_OPTIONS) {
-      const element = append(this.mergeReasoningSelect, $("option"));
-      element.value = option2;
-      element.textContent = mergeReasoningOptionLabel(option2);
-    }
     this._register(addDisposableListener(this.mergeReasoningSelect, "change", () => {
       void this.configurationService.updateValue(SETTING_MERGE_REASONING, this.mergeReasoningSelect.value, 2 /* USER */);
     }));
@@ -259,13 +257,10 @@ var AllDeMultiModelWidget = class extends Disposable {
       void 0,
       localizeMultiModel("alldeMultiModel.maxBranchesLabel", "Max branches per round")
     ));
-    this.maxBranchesSelect = append(maxBranchesField, $("select.allde-multimodel-select"));
+    this.maxBranchesSelect = append(maxBranchesField, createAlldeSelect("allde-multimodel-select", {
+      options: [2, 3, 4, 5, 6].map((value2) => ({ value: String(value2), label: localizeMultiModel("alldeMultiModel.maxBranchesOption", "{0} branches", value2) }))
+    }));
     this.maxBranchesSelect.setAttribute("aria-label", localizeMultiModel("alldeMultiModel.maxBranchesLabel", "Max branches per round"));
-    for (let value2 = 2; value2 <= 6; value2++) {
-      const option2 = append(this.maxBranchesSelect, $("option"));
-      option2.value = String(value2);
-      option2.textContent = localizeMultiModel("alldeMultiModel.maxBranchesOption", "{0} branches", value2);
-    }
     this._register(addDisposableListener(this.maxBranchesSelect, "change", () => {
       void this.configurationService.updateValue(SETTING_MAX_BRANCHES, Number(this.maxBranchesSelect.value), 2 /* USER */);
     }));
@@ -312,15 +307,13 @@ var AllDeMultiModelWidget = class extends Disposable {
     for (const identifier of branchModels) {
       const row = append(list, $(".allde-multimodel-merge-row"));
       append(row, $("code.allde-multimodel-value", void 0, identifier));
-      const select = append(row, $("select.allde-multimodel-select"));
+      const initRole = typeof roles[identifier] === "string" && BRANCH_ROLE_OPTIONS.some((option2) => option2.id === roles[identifier]) ? roles[identifier] : "";
+      const select = append(row, createAlldeSelect("allde-multimodel-select", {
+        options: BRANCH_ROLE_OPTIONS.map((option2) => ({ value: option2.id, label: localizeMultiModel(`alldeMultiModel.role.${option2.id || "none"}`, option2.label) })),
+        value: initRole
+      }));
       select.setAttribute("aria-label", `${localizeMultiModel("alldeMultiModel.branchRolesLabel", "Branch roles")} ${identifier}`);
-      for (const option2 of BRANCH_ROLE_OPTIONS) {
-        const element = append(select, $("option"));
-        element.value = option2.id;
-        element.textContent = localizeMultiModel(`alldeMultiModel.role.${option2.id || "none"}`, option2.label);
-      }
-      select.value = typeof roles[identifier] === "string" && BRANCH_ROLE_OPTIONS.some((option2) => option2.id === roles[identifier]) ? roles[identifier] : "";
-      select.onchange = () => {
+      select.addEventListener("change", () => {
         const next = { ...this.readBranchRoles() };
         if (select.value) {
           next[identifier] = select.value;
@@ -328,7 +321,7 @@ var AllDeMultiModelWidget = class extends Disposable {
           delete next[identifier];
         }
         void this.configurationService.updateValue(SETTING_BRANCH_ROLES, next, 2 /* USER */);
-      };
+      });
     }
   }
   readEnabled() {

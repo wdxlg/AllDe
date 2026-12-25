@@ -131,7 +131,7 @@ code {
 @keyframes wk-spin { to { transform: rotate(360deg); } }
 
 /* ---- VS Code 2px 锐利表单与按钮控件 ---- */
-button, input, select, textarea { font-family: inherit; font-size: var(--wk-fs-sm); color: inherit; }
+button, input, allde-select, allde-time, allde-datetime, textarea { font-family: inherit; font-size: var(--wk-fs-sm); color: inherit; }
 :focus { outline: none; }
 :focus-visible { outline: 1px solid var(--wk-border-strong); outline-offset: -1px; }
 
@@ -419,7 +419,7 @@ body.vscode-dark .wk-input, body.vscode-high-contrast:not(.vscode-high-contrast-
 }
 
 .wk-toolbar .wk-search { flex: 1 1 120px; min-width: 84px; max-width: 220px; width: auto; }
-.wk-toolbar .wk-select { flex: 0 0 auto; width: auto; min-width: 92px; max-width: 148px; height: 26px; padding-right: 26px; font-size: var(--wk-fs-xs); }
+.wk-toolbar .wk-select { flex: 0 0 auto; width: auto; min-width: 92px; max-width: 148px; height: 26px; padding-right: 8px; font-size: var(--wk-fs-xs); }
 .wk-toolbar > .wk-btn, .wk-toolbar > .wk-icon-btn { flex: none; white-space: nowrap; }
 .wk-spacer { flex: 1 1 0px; min-width: 0; }
 .wk-divider { width: 1px; height: 14px; background: color-mix(in srgb, var(--vscode-foreground) 14%, transparent); flex: none; }

@@ -233,7 +233,7 @@ function ocRenderArenaBanner(){
     +'<span class="ins-dot'+(ov.online?"":" off")+'"></span>'
     +'<span class="ins-btitle">'+INS_IC.cube+'<span>'+esc(ov.brand||"Arena 模型助手")+'</span></span>'
     +'<span class="ins-pill '+(ov.online?"ok":"warn")+'">'+(ov.online?("运行中 · 127.0.0.1:"+ov.port+(ov.version?" · "+ov.version:"")):"未运行（已识别本地数据目录）")+'</span>'
-    +(state.arenaOverview?.assistants?.length>1?'<select id="insInstance" aria-label="切换助手">'+state.arenaOverview.assistants.map((a,i)=>'<option value="'+i+'"'+(a.port===ov.port&&a.brand===ov.brand?' selected':'')+'>'+esc(a.brand)+' · '+esc(a.port)+'</option>').join("")+'</select>':"")
+    +(state.arenaOverview?.assistants?.length>1?'<allde-select id="insInstance" aria-label="切换助手">'+state.arenaOverview.assistants.map((a,i)=>'<option value="'+i+'"'+(a.port===ov.port&&a.brand===ov.brand?' selected':'')+'>'+esc(a.brand)+' · '+esc(a.port)+'</option>').join("")+'</allde-select>':"")
     +'<span class="grow"></span>'
     +(pools.length?'<button class="ghost sm" data-arena-pools="1">'+(INS_ARENA_POOLS?"收起号池":"号池 ("+pools.length+")")+'</button>':'')
     +(OC_VTAB==="insights"?"":'<button class="ghost sm" data-arena-chart="1">用量统计</button>')
@@ -295,7 +295,7 @@ function insMetric(r,key){
   return r[key];
 }
 function insSelect(id,label,values,current){
-  return '<select id="'+id+'" aria-label="'+label+'">'+values.map(([value,title])=>'<option value="'+esc(value)+'"'+(current===value?" selected":"")+'>'+esc(title)+'</option>').join("")+'</select>';
+  return '<allde-select id="'+id+'" aria-label="'+label+'">'+values.map(([value,title])=>'<option value="'+esc(value)+'"'+(current===value?" selected":"")+'>'+esc(title)+'</option>').join("")+'</allde-select>';
 }
 function insSeg(attr,values,value){
   return '<div class="mp-seg">'+values.map(([id,name])=>'<button type="button" data-'+attr+'="'+esc(id)+'" aria-pressed="'+(id===value)+'">'+esc(name)+'</button>').join("")+'</div>';
@@ -488,7 +488,7 @@ function ocInitFormPresets(){
   const form=$("form");
   if(!form||$("fPresets"))return;
   const titleEl=$("formTitle");
-  const bar=document.createElement("select");
+  const bar=document.createElement("allde-select");
   bar.id="fPresets";
   bar.setAttribute("aria-label","快捷填入");
   bar.className="ins-presets";
