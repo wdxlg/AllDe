@@ -16,12 +16,23 @@
       return Boolean(dt.files && dt.files.length);
     };
     const isEditableTarget = (target) => Boolean(target && target.closest && target.closest('input, textarea, [contenteditable="true"], [contenteditable=""]'));
+    const pickDropHandler = (ev) => {
+      const list = Array.isArray(window.__ALLDE_CANVAS_DROP_HANDLERS__) ? window.__ALLDE_CANVAS_DROP_HANDLERS__ : [];
+      for (let i = list.length - 1; i >= 0; i--) {
+        const h = list[i];
+        if (h && h.canAccept?.(ev)) return h;
+      }
+      const single = window.__ALLDE_ACTIVE_CANVAS_DROP__;
+      if (single && single.canAccept?.(ev)) return single;
+      return null;
+    };
     window.addEventListener('dragenter', (ev) => {
       if (ev.defaultPrevented) return;
       const ext = isExternalDrag(ev.dataTransfer);
-      const dropHandler = window.__ALLDE_ACTIVE_CANVAS_DROP__;
-      if (ext && dropHandler && dropHandler.canAccept?.(ev)) {
+      const dropHandler = ext ? pickDropHandler(ev) : null;
+      if (dropHandler) {
         ev.preventDefault();
+        ev.stopPropagation();
         try { if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'copy'; } catch {}
         dropHandler.onDragOver?.(ev);
         return;
@@ -29,13 +40,14 @@
       if (ext || !isEditableTarget(ev.target)) {
         ev.preventDefault();
       }
-    }, false);
+    }, true);
     window.addEventListener('dragover', (ev) => {
       if (ev.defaultPrevented) return;
       const ext = isExternalDrag(ev.dataTransfer);
-      const dropHandler = window.__ALLDE_ACTIVE_CANVAS_DROP__;
-      if (ext && dropHandler && dropHandler.canAccept?.(ev)) {
+      const dropHandler = ext ? pickDropHandler(ev) : null;
+      if (dropHandler) {
         ev.preventDefault();
+        ev.stopPropagation();
         try { if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'copy'; } catch {}
         dropHandler.onDragOver?.(ev);
         return;
@@ -44,20 +56,21 @@
         ev.preventDefault();
         try { if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'none'; } catch {}
       }
-    }, false);
+    }, true);
     window.addEventListener('drop', (ev) => {
       if (ev.defaultPrevented) return;
       const ext = isExternalDrag(ev.dataTransfer);
-      const dropHandler = window.__ALLDE_ACTIVE_CANVAS_DROP__;
-      if (ext && dropHandler && dropHandler.canAccept?.(ev)) {
+      const dropHandler = ext ? pickDropHandler(ev) : null;
+      if (dropHandler) {
         ev.preventDefault();
+        ev.stopPropagation();
         dropHandler.onDrop?.(ev);
         return;
       }
       if (ext || !isEditableTarget(ev.target)) {
         ev.preventDefault();
       }
-    }, false);
+    }, true);
   }
 
   const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -5620,8 +5633,18 @@
       dropOverlay.hidden = true;
       dropOverlay.innerHTML = '<div class="vc-drop-pill"><span>＋ 松开导入为画布素材节点</span><small>支持图片 / 音频 / 视频 / HTML · 导入后拖动右侧圆点连线替换</small></div>';
       st.append(dropOverlay);
+      let hideOverlayTimer = null;
       const hideOverlay = () => {
+        if (hideOverlayTimer) { clearTimeout(hideOverlayTimer); hideOverlayTimer = null; }
         if (dropOverlay) dropOverlay.hidden = true;
+      };
+      const showOverlay = () => {
+        if (hideOverlayTimer) { clearTimeout(hideOverlayTimer); hideOverlayTimer = null; }
+        if (dropOverlay && dropOverlay.hidden) dropOverlay.hidden = false;
+      };
+      const scheduleHideOverlay = () => {
+        if (hideOverlayTimer) clearTimeout(hideOverlayTimer);
+        hideOverlayTimer = setTimeout(hideOverlay, 90);
       };
       const readFileAsBase64 = (file) => new Promise((resolve, reject) => {
         const reader = new FileReader();
@@ -5636,7 +5659,15 @@
           notify('当前画布暂未连接素材导入通道', true);
           return;
         }
-        const files = Array.from(ev.dataTransfer?.files || []);
+        let files = Array.from(ev.dataTransfer?.files || []);
+        if (!files.length && ev.dataTransfer?.items?.length) {
+          for (const it of Array.from(ev.dataTransfer.items)) {
+            if (it && it.kind === 'file') {
+              const f = it.getAsFile?.();
+              if (f) files.push(f);
+            }
+          }
+        }
         if (!files.length) return;
         const dropPt = clientToWorld(ev.clientX, ev.clientY);
         const htmlPath = firstHtmlPathOnCanvas();
@@ -5658,15 +5689,20 @@
           notify(`已导入 ${importedCount} 个素材节点，拖动右侧圆点连线到目标槽位即可替换`);
         }
       };
-      window.__ALLDE_ACTIVE_CANVAS_DROP__ = {
+      const dropHandlerObj = {
         canAccept: (ev) => Boolean(st.isConnected && st.offsetParent !== null && (st.contains(ev.target) || ev.target === document.body || ev.target === document.documentElement)),
         onDragOver: () => {
-          if (dropOverlay && dropOverlay.hidden) dropOverlay.hidden = false;
+          showOverlay();
         },
         onDrop: (ev) => { void handleDropFiles(ev); }
       };
+      if (!Array.isArray(window.__ALLDE_CANVAS_DROP_HANDLERS__)) {
+        window.__ALLDE_CANVAS_DROP_HANDLERS__ = [];
+      }
+      window.__ALLDE_CANVAS_DROP_HANDLERS__.push(dropHandlerObj);
+      window.__ALLDE_ACTIVE_CANVAS_DROP__ = dropHandlerObj;
       st.addEventListener('dragleave', (ev) => {
-        if (!st.contains(ev.relatedTarget)) hideOverlay();
+        if (!ev.relatedTarget || !st.contains(ev.relatedTarget)) scheduleHideOverlay();
       });
       window.addEventListener('dragend', hideOverlay);
       window.addEventListener('drop', hideOverlay);

@@ -18,10 +18,10 @@ function isExternalFileDragEvent(event, targetWindow) {
     const types = event?.dataTransfer?.types;
     if (!types) return false;
     if (typeof types.includes === "function") {
-      return types.includes("Files");
+      return types.includes("Files") || types.includes("text/uri-list") || types.includes("ResourceURLs");
     }
     for (let i = 0; i < types.length; i++) {
-      if (types[i] === "Files") return true;
+      if (types[i] === "Files" || types[i] === "text/uri-list" || types[i] === "ResourceURLs") return true;
     }
   } catch {}
   return false;
@@ -36,9 +36,12 @@ var WebviewWindowDragMonitor = class extends Disposable {
       getWebview()?.windowDidDragEnd();
     };
     const shouldPassThroughToWebview = (event) => {
-      if (event?.shiftKey) return true;
       const wv = getWebview?.();
-      return isAlldeCanvasWebview(wv) && isExternalFileDragEvent(event, targetWindow);
+      if (isAlldeCanvasWebview(wv)) {
+        if (event?.shiftKey) return false;
+        return isExternalFileDragEvent(event, targetWindow);
+      }
+      return Boolean(event?.shiftKey);
     };
     this._register(addDisposableListener(targetWindow, EventType.DRAG_START, () => {
       onDragStart();
@@ -50,6 +53,10 @@ var WebviewWindowDragMonitor = class extends Disposable {
       }
     }));
     this._register(addDisposableListener(targetWindow, EventType.DRAG, (event) => {
+      const wv = getWebview?.();
+      if (isAlldeCanvasWebview(wv) && event && event.isTrusted === false) {
+        return;
+      }
       if (shouldPassThroughToWebview(event)) {
         onDragEnd();
       } else {

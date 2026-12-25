@@ -227,6 +227,11 @@ var WebviewElement = class extends Disposable {
       this._startBlockingIframeDragEvents();
     }));
     this._register(this.on("drag", (event) => {
+      const vt = typeof this.providedViewType === "string" ? this.providedViewType : "";
+      if (vt === "allde.workflows" || vt.startsWith("allde.workflows.") || vt === "allde.collaboration" || vt.startsWith("allde.collaboration.")) {
+        // 蓝图/协作画布工作台直接承接外部文件拖入；不要把 iframe 内的 drag 转成无 dataTransfer 的合成 DragEvent 派发给宿主，否则会触发 WebviewWindowDragMonitor 反复切换 pointer-events 导致闪烁与丢 drop
+        return;
+      }
       this.handleDragEvent("drag", event);
     }));
     this._register(this.on("updated-intrinsic-content-size", (event) => {
