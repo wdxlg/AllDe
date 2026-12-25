@@ -89,7 +89,7 @@ body.vscode-light .rx-tp { color: #001080; }
 .rx-link:hover { text-decoration: underline; }
 
 /* HTML */
-.rx-html { display: block; width: 100%; border: 0; background: #fff; border-radius: 6px; }
+.rx-html { display: block; width: 100%; border: 0; background: var(--vscode-editor-background, #14171c); border-radius: 6px; }
 
 /* 网页卡片 + 实时预览 */
 .rx-web { padding: 0; }

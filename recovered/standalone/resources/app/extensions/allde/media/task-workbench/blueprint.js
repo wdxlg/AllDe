@@ -1298,7 +1298,7 @@ window.mountBlueprint = function (api) {
           actions.append(locateBtn, modalBtn, refreshBtn, openBtn);
           const stageBox = el('div', 'vc-stage');
           if (current && window.AllDeRich && richHost) {
-            const rendered = window.AllDeRich.render({ path: current.path, updatedAt: current.updatedAt || Date.now() }, richHost, { height: '100%' });
+            const rendered = window.AllDeRich.render({ path: current.path, updatedAt: current.updatedAt || Date.now() }, richHost, { height: '100%', headless: true });
             if (rendered) stageBox.append(rendered);
             else stageBox.append(el('div', 'vc-empty', '暂不支持内嵌预览此文件，可点上方「打开源文件」查看'));
           } else {

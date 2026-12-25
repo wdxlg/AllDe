@@ -1716,12 +1716,67 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   flex-direction: column;
   background: var(--uc-card);
   border: 1px solid var(--uc-line);
-  border-radius: 8px;
-  box-shadow: var(--uc-shadow);
+  border-radius: 6px;
+  box-shadow: none;
   overflow: hidden;
   color: var(--uc-fg);
   font-family: var(--vscode-font-family, system-ui, sans-serif);
   transition: border-color 120ms ease-out, box-shadow 120ms ease-out;
+}
+.vc-card.is-collapsed .vc-card-body,
+.vc-card.is-collapsed .vc-card-resize {
+  display: none;
+}
+.vc-card.is-collapsed .vc-card-head {
+  border-bottom: 0;
+}
+.vc-card-owners {
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--uc-fg) 8%, transparent);
+  color: var(--uc-muted);
+  flex: none;
+  white-space: nowrap;
+}
+.vc-card-btn.is-primary {
+  background: var(--vscode-button-background, var(--uc-accent));
+  color: var(--vscode-button-foreground, #fff);
+  padding: 0 9px;
+}
+.vc-card-btn.is-primary:hover {
+  background: var(--vscode-button-hoverBackground, var(--uc-accent));
+  color: var(--vscode-button-foreground, #fff);
+}
+.vc-quick-edit {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--vscode-editor-background, var(--uc-bg));
+}
+.vc-quick-edit-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--uc-line-subtle);
+}
+.vc-quick-edit-hint {
+  font-size: 11.5px;
+  color: var(--uc-muted);
+}
+.vc-quick-edit-ta {
+  flex: 1;
+  width: 100%;
+  border: 0;
+  outline: none;
+  resize: none;
+  padding: 10px 12px;
+  background: transparent;
+  color: var(--uc-fg);
+  font: 12px/1.55 var(--vscode-editor-font-family, ui-monospace, SFMono-Regular, Consolas, monospace);
+  tab-size: 2;
 }
 .vc-card:hover,
 .vc-card.is-dragging {
@@ -1834,12 +1889,12 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   background: var(--uc-bg);
 }
 .vc-card.is-audio .vc-card-body {
-  padding: 10px 12px;
+  padding: 6px 10px;
   justify-content: center;
 }
 .vc-card.is-audio audio {
   width: 100%;
-  height: 36px;
+  height: 32px;
 }
 .vc-empty {
   padding: 20px 14px;

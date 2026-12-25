@@ -12,14 +12,129 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
+import http from 'node:http';
 
 export const RICH_MEDIA_VERSION = 'allde-media-20261210';
 const MIME = {
   png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', jfif: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp', ico: 'image/x-icon', avif: 'image/avif', apng: 'image/apng', svg: 'image/svg+xml',
   mp4: 'video/mp4', webm: 'video/webm', ogv: 'video/ogg', mov: 'video/quicktime', m4v: 'video/mp4',
   mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', oga: 'audio/ogg', flac: 'audio/flac', m4a: 'audio/mp4', aac: 'audio/aac', opus: 'audio/ogg', weba: 'audio/webm',
-  pdf: 'application/pdf', md: 'text/markdown', markdown: 'text/markdown', json: 'application/json', html: 'text/html', htm: 'text/html', csv: 'text/csv', tsv: 'text/tab-separated-values', txt: 'text/plain'
+  pdf: 'application/pdf', md: 'text/markdown', markdown: 'text/markdown', json: 'application/json', html: 'text/html; charset=utf-8', htm: 'text/html; charset=utf-8', xhtml: 'application/xhtml+xml; charset=utf-8',
+  css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', mjs: 'text/javascript; charset=utf-8', cjs: 'text/javascript; charset=utf-8',
+  wasm: 'application/wasm', woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', otf: 'font/otf', xml: 'application/xml; charset=utf-8',
+  csv: 'text/csv; charset=utf-8', tsv: 'text/tab-separated-values; charset=utf-8', txt: 'text/plain; charset=utf-8'
 };
+
+// ---------------- 本地 HTML / 媒体回环预览服务（127.0.0.1 随机端口 + 会话令牌） ----------------
+// 解决 VS Code webview 中 <iframe src="vscode-resource://...html"> 无法运行脚本/加载相对资源导致白屏的问题。
+const previewToken = crypto.randomBytes(16).toString('hex');
+const dirToMountId = new Map();
+const mountIdToDir = new Map();
+let previewServerPromise = null;
+
+function registerPreviewDir(absDir) {
+  const normalized = path.resolve(absDir);
+  const key = process.platform === 'win32' ? normalized.toLowerCase() : normalized;
+  const existing = dirToMountId.get(key);
+  if (existing) return existing;
+  const id = crypto.randomBytes(6).toString('hex');
+  dirToMountId.set(key, id);
+  mountIdToDir.set(id, normalized);
+  if (mountIdToDir.size > 96) {
+    const oldestId = mountIdToDir.keys().next().value;
+    const oldestDir = mountIdToDir.get(oldestId);
+    mountIdToDir.delete(oldestId);
+    if (oldestDir) dirToMountId.delete(process.platform === 'win32' ? oldestDir.toLowerCase() : oldestDir);
+  }
+  return id;
+}
+
+function isPathInsideDir(baseDir, targetPath) {
+  const rel = path.relative(baseDir, targetPath);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+function ensurePreviewServer() {
+  if (previewServerPromise) return previewServerPromise;
+  previewServerPromise = new Promise((resolve, reject) => {
+    const server = http.createServer((req, res) => {
+      try {
+        const urlObj = new URL(req.url || '/', 'http://127.0.0.1');
+        const segs = urlObj.pathname.split('/').filter(Boolean);
+        if (segs.length < 4 || segs[0] !== 'p' || segs[1] !== previewToken) {
+          res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+          res.end('Forbidden');
+          return;
+        }
+        const baseDir = mountIdToDir.get(segs[2]);
+        if (!baseDir) {
+          res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+          res.end('Mount not found');
+          return;
+        }
+        const relParts = segs.slice(3).map(s => { try { return decodeURIComponent(s); } catch { return s; } });
+        const absFile = path.resolve(baseDir, ...relParts);
+        if (!isPathInsideDir(baseDir, absFile)) {
+          res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+          res.end('Forbidden');
+          return;
+        }
+        let st;
+        try { st = fs.statSync(absFile); } catch { st = null; }
+        if (!st || !st.isFile()) {
+          res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+          res.end('Not found');
+          return;
+        }
+        const mime = richMime(absFile) || 'application/octet-stream';
+        const commonHeaders = {
+          'Content-Type': mime,
+          'Cache-Control': 'no-store, must-revalidate',
+          'Access-Control-Allow-Origin': '*',
+          'Accept-Ranges': 'bytes'
+        };
+        const range = req.headers.range;
+        if (range && /^bytes=\d*-\d*$/i.test(range)) {
+          const [sStr, eStr] = range.replace(/^bytes=/i, '').split('-');
+          const start = sStr ? Math.min(st.size - 1, Math.max(0, parseInt(sStr, 10))) : 0;
+          const end = eStr ? Math.min(st.size - 1, Math.max(start, parseInt(eStr, 10))) : st.size - 1;
+          res.writeHead(206, {
+            ...commonHeaders,
+            'Content-Range': `bytes ${start}-${end}/${st.size}`,
+            'Content-Length': String(end - start + 1)
+          });
+          fs.createReadStream(absFile, { start, end }).pipe(res);
+          return;
+        }
+        res.writeHead(200, { ...commonHeaders, 'Content-Length': String(st.size) });
+        if (req.method === 'HEAD') { res.end(); return; }
+        fs.createReadStream(absFile).pipe(res);
+      } catch {
+        try { res.writeHead(500); res.end('Internal Error'); } catch {}
+      }
+    });
+    server.on('error', (err) => {
+      previewServerPromise = null;
+      reject(err);
+    });
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address();
+      server.unref?.();
+      resolve({ server, port: addr && typeof addr === 'object' ? addr.port : 0 });
+    });
+  });
+  return previewServerPromise;
+}
+
+async function previewUrlForLocalFile(absPath, mtimeMs) {
+  const { port } = await ensurePreviewServer();
+  if (!port) return '';
+  const dir = path.dirname(absPath);
+  const mountId = registerPreviewDir(dir);
+  const name = encodeURIComponent(path.basename(absPath));
+  const v = mtimeMs ? `?v=${Math.floor(mtimeMs)}` : '';
+  return `http://127.0.0.1:${port}/p/${previewToken}/${mountId}/${name}${v}`;
+}
 const TEXT_MAX = 4 * 1024 * 1024;
 const str = (v) => String(v ?? '');
 const isWeb = (u) => /^https?:\/\/[^\s]+$/i.test(str(u));
@@ -104,12 +219,25 @@ export async function richAction(context, webview, input = {}) {
   switch (op) {
     case 'resolve': {
       const p = richLocalPath(input.path); const st = fs.statSync(p);
-      return { ok: true, url: webview.asWebviewUri(vscode.Uri.file(p)).toString(), path: p, name: path.basename(p), size: st.size, mtime: st.mtimeMs, mime: richMime(p) };
+      const ext = path.extname(p).slice(1).toLowerCase();
+      let previewUrl = '';
+      if (ext === 'html' || ext === 'htm' || ext === 'xhtml' || input.httpPreview) {
+        try { previewUrl = await previewUrlForLocalFile(p, st.mtimeMs); } catch {}
+      }
+      return { ok: true, url: webview.asWebviewUri(vscode.Uri.file(p)).toString(), ...(previewUrl ? { previewUrl } : {}), path: p, name: path.basename(p), size: st.size, mtime: st.mtimeMs, mime: richMime(p) };
     }
     case 'read': {
       const p = richLocalPath(input.path); const st = fs.statSync(p);
       const max = Math.max(1024, Math.min(TEXT_MAX, Number(input.max) || 512 * 1024));
       const fd = fs.openSync(p, 'r'); try { const n = Math.min(st.size, max); const buf = Buffer.alloc(n); fs.readSync(fd, buf, 0, n, 0); if (buf.subarray(0, Math.min(n, 8000)).includes(0)) richFail('RICH_BINARY', '这是二进制文件，不能按文本显示。'); return { text: buf.toString('utf8'), size: st.size, truncated: st.size > n }; } finally { fs.closeSync(fd); }
+    }
+    case 'writeText': {
+      const p = richLocalPath(input.path);
+      const content = String(input.text ?? '');
+      if (Buffer.byteLength(content, 'utf8') > 2 * 1024 * 1024) richFail('RICH_TOO_LARGE', '文件过大，请在编辑器中修改。');
+      fs.writeFileSync(p, content, 'utf8');
+      const st = fs.statSync(p);
+      return { ok: true, path: p, size: st.size, mtime: st.mtimeMs };
     }
     case 'open': { const p = richLocalPath(input.path); await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(p), { preview: true, viewColumn: vscode.ViewColumn.Active }); return { ok: true }; }
     case 'preview': {

@@ -3513,6 +3513,7 @@
       localPos = {};
       if (adapter.onSavePositions) await adapter.onSavePositions(next);
       record('自动排列', () => adapter.onSavePositions?.(before), () => adapter.onSavePositions?.(next));
+      visualMgr.resetLayout?.();
       draw();
       animView(fitView);
     };
@@ -4044,27 +4045,31 @@
 
   // ---------------- Canvas Visual Artifacts Engine ----------------
   const VISUAL_EXT_MAP = {
-    html: { kind: 'html', badge: 'HTML', label: '交互网页 / 游戏', w: 420, h: 320 },
-    htm: { kind: 'html', badge: 'HTML', label: '交互网页 / 游戏', w: 420, h: 320 },
-    mp3: { kind: 'audio', badge: 'AUDIO', label: '音频 / 音效', w: 300, h: 112 },
-    wav: { kind: 'audio', badge: 'AUDIO', label: '音频 / 音效', w: 300, h: 112 },
-    ogg: { kind: 'audio', badge: 'AUDIO', label: '音频 / 音效', w: 300, h: 112 },
-    m4a: { kind: 'audio', badge: 'AUDIO', label: '音频 / 音效', w: 300, h: 112 },
-    flac: { kind: 'audio', badge: 'AUDIO', label: '音频 / 音效', w: 300, h: 112 },
-    aac: { kind: 'audio', badge: 'AUDIO', label: '音频 / 音效', w: 300, h: 112 },
-    opus: { kind: 'audio', badge: 'AUDIO', label: '音频 / 音效', w: 300, h: 112 },
-    png: { kind: 'image', badge: 'IMG', label: '图片预览', w: 320, h: 240 },
-    jpg: { kind: 'image', badge: 'IMG', label: '图片预览', w: 320, h: 240 },
-    jpeg: { kind: 'image', badge: 'IMG', label: '图片预览', w: 320, h: 240 },
-    gif: { kind: 'image', badge: 'GIF', label: '动图预览', w: 320, h: 240 },
-    webp: { kind: 'image', badge: 'IMG', label: '图片预览', w: 320, h: 240 },
-    bmp: { kind: 'image', badge: 'IMG', label: '图片预览', w: 320, h: 240 },
-    ico: { kind: 'image', badge: 'IMG', label: '图标预览', w: 260, h: 180 },
-    svg: { kind: 'image', badge: 'SVG', label: '矢量图', w: 320, h: 240 },
-    mp4: { kind: 'video', badge: 'VIDEO', label: '视频预览', w: 360, h: 240 },
-    webm: { kind: 'video', badge: 'VIDEO', label: '视频预览', w: 360, h: 240 },
-    mov: { kind: 'video', badge: 'VIDEO', label: '视频预览', w: 360, h: 240 },
-    pdf: { kind: 'pdf', badge: 'PDF', label: 'PDF 预览', w: 380, h: 300 }
+    html: { kind: 'html', badge: 'HTML', label: '交互网页 / 游戏', w: 340, h: 228, editable: true },
+    htm: { kind: 'html', badge: 'HTML', label: '交互网页 / 游戏', w: 340, h: 228, editable: true },
+    mp3: { kind: 'audio', badge: 'AUDIO', label: '音频 / 音效', w: 256, h: 86 },
+    wav: { kind: 'audio', badge: 'AUDIO', label: '音频 / 音效', w: 256, h: 86 },
+    ogg: { kind: 'audio', badge: 'AUDIO', label: '音频 / 音效', w: 256, h: 86 },
+    oga: { kind: 'audio', badge: 'AUDIO', label: '音频 / 音效', w: 256, h: 86 },
+    m4a: { kind: 'audio', badge: 'AUDIO', label: '音频 / 音效', w: 256, h: 86 },
+    flac: { kind: 'audio', badge: 'AUDIO', label: '音频 / 音效', w: 256, h: 86 },
+    aac: { kind: 'audio', badge: 'AUDIO', label: '音频 / 音效', w: 256, h: 86 },
+    opus: { kind: 'audio', badge: 'AUDIO', label: '音频 / 音效', w: 256, h: 86 },
+    weba: { kind: 'audio', badge: 'AUDIO', label: '音频 / 音效', w: 256, h: 86 },
+    png: { kind: 'image', badge: 'IMG', label: '图片素材', w: 216, h: 168 },
+    jpg: { kind: 'image', badge: 'IMG', label: '图片素材', w: 216, h: 168 },
+    jpeg: { kind: 'image', badge: 'IMG', label: '图片素材', w: 216, h: 168 },
+    gif: { kind: 'image', badge: 'GIF', label: '动图素材', w: 216, h: 168 },
+    webp: { kind: 'image', badge: 'IMG', label: '图片素材', w: 216, h: 168 },
+    bmp: { kind: 'image', badge: 'IMG', label: '图片素材', w: 216, h: 168 },
+    avif: { kind: 'image', badge: 'IMG', label: '图片素材', w: 216, h: 168 },
+    ico: { kind: 'image', badge: 'ICON', label: '图标素材', w: 184, h: 144 },
+    svg: { kind: 'image', badge: 'SVG', label: '矢量素材', w: 216, h: 168, editable: true },
+    mp4: { kind: 'video', badge: 'VIDEO', label: '视频素材', w: 280, h: 186 },
+    webm: { kind: 'video', badge: 'VIDEO', label: '视频素材', w: 280, h: 186 },
+    mov: { kind: 'video', badge: 'VIDEO', label: '视频素材', w: 280, h: 186 },
+    m4v: { kind: 'video', badge: 'VIDEO', label: '视频素材', w: 280, h: 186 },
+    pdf: { kind: 'pdf', badge: 'PDF', label: 'PDF 文档', w: 300, h: 220 }
   };
 
   function detectVisualKind(filePath) {
@@ -4098,18 +4103,26 @@
     const acts = el('div', null, 'vc-card-acts');
     const refreshBtn = el('button', '刷新', 'vc-card-btn');
     refreshBtn.type = 'button';
-    const openBtn = el('button', '打开源文件', 'vc-card-btn');
+    const editBtn = meta.editable && host?.read && host?.writeText ? el('button', '快速编辑', 'vc-card-btn') : null;
+    if (editBtn) editBtn.type = 'button';
+    const revealBtn = el('button', '定位文件', 'vc-card-btn');
+    revealBtn.type = 'button';
+    const openBtn = el('button', '编辑器打开', 'vc-card-btn');
     openBtn.type = 'button';
     const closeBtn = el('button', '关闭 ✕', 'vc-card-btn');
     closeBtn.type = 'button';
-    acts.append(refreshBtn, openBtn, closeBtn);
+    if (editBtn) acts.append(editBtn);
+    acts.append(refreshBtn, revealBtn, openBtn, closeBtn);
     head.append(badge, title, sub, acts);
 
     const body = el('div', null, 'vc-modal-body');
     box.append(head, body);
     modal.append(box);
 
+    let editing = false;
     const renderBody = (bust) => {
+      editing = false;
+      if (editBtn) editBtn.textContent = '快速编辑';
       body.replaceChildren();
       const R = window.AllDeRich;
       if (!R || !host) {
@@ -4117,10 +4130,48 @@
         return;
       }
       const ref = { path: item.path, updatedAt: bust || item.updatedAt || Date.now() };
-      const node = R.render(ref, host, { height: '100%' });
+      const node = R.render(ref, host, { height: '100%', headless: true, fresh: Boolean(bust) });
       body.append(node);
     };
     renderBody(item.updatedAt);
+
+    if (editBtn) {
+      editBtn.addEventListener('click', async () => {
+        if (editing) { renderBody(Date.now()); return; }
+        editing = true;
+        editBtn.textContent = '返回预览';
+        body.replaceChildren(el('div', '正在读取源码…', 'vc-empty'));
+        try {
+          const r = await host.read(item.path, 1024 * 1024);
+          const wrap = el('div', null, 'vc-quick-edit');
+          const bar = el('div', null, 'vc-quick-edit-bar');
+          const statusEl = el('span', r.truncated ? '文件较大，仅载入前段，建议用编辑器打开' : '直接修改后点击保存即可实时刷新预览', 'vc-quick-edit-hint');
+          const saveBtn = el('button', '保存并刷新预览', 'vc-card-btn is-primary');
+          saveBtn.type = 'button';
+          bar.append(statusEl, saveBtn);
+          const ta = document.createElement('textarea');
+          ta.className = 'vc-quick-edit-ta';
+          ta.spellcheck = false;
+          ta.value = String(r.text || '');
+          saveBtn.addEventListener('click', async () => {
+            saveBtn.disabled = true;
+            statusEl.textContent = '正在保存…';
+            try {
+              await host.writeText(item.path, ta.value);
+              await host.resolveFresh?.(item.path);
+              renderBody(Date.now());
+            } catch (err) {
+              saveBtn.disabled = false;
+              statusEl.textContent = '保存失败：' + String(err?.message || err);
+            }
+          });
+          wrap.append(bar, ta);
+          body.replaceChildren(wrap);
+        } catch (err) {
+          body.replaceChildren(el('div', '读取失败：' + String(err?.message || err), 'vc-empty'));
+        }
+      });
+    }
 
     const close = () => {
       document.removeEventListener('keydown', onEsc, true);
@@ -4131,6 +4182,7 @@
       if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); close(); }
     };
     refreshBtn.addEventListener('click', () => renderBody(Date.now()));
+    revealBtn.addEventListener('click', () => host?.reveal?.(item.path));
     openBtn.addEventListener('click', () => host?.open?.(item.path));
     closeBtn.addEventListener('click', close);
     modal.addEventListener('click', ev => { if (ev.target === modal) close(); });
@@ -4143,8 +4195,12 @@
     const entries = new Map();
     const layout = new Map();
     const hiddenKeys = new Set();
+    const collapsedKeys = new Set();
+    const manualKeys = new Set();
     let lastNodePos = {};
     let dragState = null;
+    const COLLAPSED_H = 30;
+    const KIND_RANK = { html: 0, image: 1, audio: 2, video: 3, pdf: 4 };
 
     const getHost = () => opts.getHost?.() || null;
     const getView = () => opts.getView?.() || { x: 0, y: 0, k: 1 };
@@ -4160,10 +4216,10 @@
       const kind = entry.meta.kind;
       const ref = { path: entry.item.path, updatedAt: bust || entry.item.updatedAt || Date.now() };
       if (kind === 'html' || kind === 'pdf') {
-        const node = R.render(ref, host, { height: '100%' });
+        const node = R.render(ref, host, { height: '100%', headless: true, fresh: Boolean(bust) });
         entry.body.append(node);
       } else {
-        const node = R.render(ref, host);
+        const node = R.render(ref, host, { headless: true, fresh: Boolean(bust) });
         entry.body.append(node);
       }
     }
@@ -4171,10 +4227,12 @@
     function applyCardGeom(entry) {
       const g = layout.get(entry.key);
       if (!g) return;
+      const isCol = collapsedKeys.has(entry.key);
+      entry.el.classList.toggle('is-collapsed', isCol);
       entry.el.style.left = Math.round(g.x) + 'px';
       entry.el.style.top = Math.round(g.y) + 'px';
       entry.el.style.width = Math.round(g.w) + 'px';
-      entry.el.style.height = Math.round(g.h) + 'px';
+      entry.el.style.height = Math.round(isCol ? COLLAPSED_H : g.h) + 'px';
     }
 
     function updateConnectors(nodePositions) {
@@ -4184,17 +4242,35 @@
       connLayer.replaceChildren();
       for (const entry of entries.values()) {
         if (entry.el.hidden) continue;
-        const np = lastNodePos[entry.item.nodeId];
         const g = layout.get(entry.key);
-        if (!np || !g) continue;
-        const x1 = np.x + NODE_W;
-        const y1 = np.y + Math.min(np.h || NODE_H, NODE_H) * 0.78;
-        const x2 = g.x;
-        const y2 = g.y + 18;
-        const dx = Math.max(36, Math.abs(x2 - x1) * 0.45);
-        const d = `M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}`;
-        const p = svg('path', { d, class: 'vc-connector' });
-        connLayer.append(p);
+        if (!g) continue;
+        const ownerIds = Array.isArray(entry.item.nodeIds) && entry.item.nodeIds.length
+          ? entry.item.nodeIds
+          : (entry.item.nodeId ? [entry.item.nodeId] : []);
+        const cardH = collapsedKeys.has(entry.key) ? COLLAPSED_H : g.h;
+        for (const nid of ownerIds) {
+          const np = lastNodePos[nid];
+          if (!np) continue;
+          const nw = np.w || NODE_W;
+          const nh = np.h || NODE_H;
+          const x1 = np.x + nw * 0.5;
+          const y1 = np.y + nh;
+          const x2 = g.x + g.w * 0.5;
+          const y2 = g.y;
+          if (y2 >= y1 - 8) {
+            const dy = Math.max(28, Math.min(110, Math.abs(y2 - y1) * 0.48));
+            const d = `M${x1},${y1} C${x1},${y1 + dy} ${x2},${y2 - dy} ${x2},${y2}`;
+            connLayer.append(svg('path', { d, class: 'vc-connector' }));
+          } else {
+            const sx1 = np.x + nw;
+            const sy1 = np.y + nh * 0.5;
+            const sx2 = g.x;
+            const sy2 = g.y + Math.min(20, cardH * 0.5);
+            const dx = Math.max(32, Math.abs(sx2 - sx1) * 0.42);
+            const d = `M${sx1},${sy1} C${sx1 + dx},${sy1} ${sx2 - dx},${sy2} ${sx2},${sy2}`;
+            connLayer.append(svg('path', { d, class: 'vc-connector' }));
+          }
+        }
       }
     }
 
@@ -4211,32 +4287,53 @@
       const badge = el('span', meta.badge, 'vc-card-badge is-' + meta.kind);
       const title = el('span', item.title || basenameOf(item.path), 'vc-card-title');
       title.title = item.path;
+      const ownerTag = el('span', '', 'vc-card-owners');
+      ownerTag.hidden = true;
       const acts = el('div', null, 'vc-card-acts');
       const btnRefresh = el('button', '↻', 'vc-card-btn');
       btnRefresh.type = 'button';
       btnRefresh.title = '刷新预览';
       const btnExpand = el('button', '⛶', 'vc-card-btn');
       btnExpand.type = 'button';
-      btnExpand.title = '大屏交互预览';
-      const btnOpen = el('button', '↗', 'vc-card-btn');
+      btnExpand.title = meta.editable ? '大屏预览与快速编辑' : '大屏预览';
+      const btnOpen = el('button', '✎', 'vc-card-btn');
       btnOpen.type = 'button';
-      btnOpen.title = '打开源文件';
+      btnOpen.title = '在编辑器中打开编辑';
+      const btnReveal = el('button', '⌕', 'vc-card-btn');
+      btnReveal.type = 'button';
+      btnReveal.title = '在文件夹中定位素材';
+      const btnFold = el('button', '−', 'vc-card-btn');
+      btnFold.type = 'button';
+      btnFold.title = '折叠 / 展开预览';
       const btnHide = el('button', '✕', 'vc-card-btn');
       btnHide.type = 'button';
       btnHide.title = '暂时收起画布卡片（点节点上的「可视化」可重新展开）';
-      acts.append(btnRefresh, btnExpand, btnOpen, btnHide);
-      head.append(badge, title, acts);
+      acts.append(btnRefresh, btnExpand, btnOpen, btnReveal, btnFold, btnHide);
+      head.append(badge, title, ownerTag, acts);
 
       const body = el('div', null, 'vc-card-body');
       const resize = el('div', null, 'vc-card-resize');
       resize.title = '拖动缩放预览卡片';
       card.append(head, body, resize);
 
-      const entry = { key, item, meta, el: card, title, body, rev: item.updatedAt || 0 };
+      const entry = { key, item, meta, el: card, title, ownerTag, btnFold, body, rev: item.updatedAt || 0 };
 
       btnRefresh.addEventListener('click', ev => { ev.stopPropagation(); renderCardBody(entry, Date.now()); });
       btnExpand.addEventListener('click', ev => { ev.stopPropagation(); openVisualModal(entry.item, getHost()); });
       btnOpen.addEventListener('click', ev => { ev.stopPropagation(); getHost()?.open?.(entry.item.path); });
+      btnReveal.addEventListener('click', ev => { ev.stopPropagation(); getHost()?.reveal?.(entry.item.path); });
+      btnFold.addEventListener('click', ev => {
+        ev.stopPropagation();
+        if (collapsedKeys.has(key)) {
+          collapsedKeys.delete(key);
+          btnFold.textContent = '−';
+        } else {
+          collapsedKeys.add(key);
+          btnFold.textContent = '+';
+        }
+        applyCardGeom(entry);
+        updateConnectors();
+      });
       btnHide.addEventListener('click', ev => {
         ev.stopPropagation();
         hiddenKeys.add(key);
@@ -4250,6 +4347,7 @@
         ev.stopPropagation();
         const g = layout.get(key);
         if (!g) return;
+        manualKeys.add(key);
         dragState = { mode: 'move', key, sx: ev.clientX, sy: ev.clientY, orig: { ...g } };
         card.classList.add('is-dragging');
         try { head.setPointerCapture(ev.pointerId); } catch {}
@@ -4277,6 +4375,7 @@
         ev.stopPropagation();
         const g = layout.get(key);
         if (!g) return;
+        manualKeys.add(key);
         dragState = { mode: 'resize', key, sx: ev.clientX, sy: ev.clientY, orig: { ...g } };
         card.classList.add('is-dragging');
         try { resize.setPointerCapture(ev.pointerId); } catch {}
@@ -4301,32 +4400,79 @@
     function sync(items, nodePositions) {
       if (nodePositions) lastNodePos = nodePositions;
       const list = Array.isArray(items) ? items : [];
-      const seen = new Set();
-      const stackByNode = new Map();
 
+      // 按真实文件路径去重：同一文件被多个节点编辑时只展示 1 张预览卡，连线指向所有相关节点
+      const byPath = new Map();
       for (const item of list) {
         const meta = detectVisualKind(item.path);
         if (!meta) continue;
-        const key = item.key || `${item.nodeId || 'canvas'}::${item.path}`;
-        const normalized = { ...item, key };
-        seen.add(key);
-
-        if (!layout.has(key)) {
-          const np = lastNodePos[normalized.nodeId] || { x: 80, y: 80, h: NODE_H };
-          const yOff = stackByNode.get(normalized.nodeId) || 0;
-          layout.set(key, {
-            x: Math.round(np.x + NODE_W + 48),
-            y: Math.round(np.y + yOff),
-            w: meta.w,
-            h: meta.h
+        const normKey = String(item.path || '').trim().replace(/\\/g, '/').toLowerCase();
+        if (!normKey) continue;
+        const existing = byPath.get(normKey);
+        const itemNodeIds = Array.isArray(item.nodeIds) && item.nodeIds.length ? item.nodeIds : (item.nodeId ? [item.nodeId] : []);
+        const itemNodeNames = Array.isArray(item.nodeNames) && item.nodeNames.length ? item.nodeNames : (item.nodeName ? [item.nodeName] : []);
+        if (!existing) {
+          byPath.set(normKey, {
+            item: {
+              ...item,
+              key: normKey,
+              nodeIds: [...new Set(itemNodeIds)],
+              nodeNames: [...new Set(itemNodeNames)]
+            },
+            meta
           });
-          stackByNode.set(normalized.nodeId, yOff + meta.h + 16);
         } else {
-          const g = layout.get(key);
-          const prev = stackByNode.get(normalized.nodeId) || 0;
-          stackByNode.set(normalized.nodeId, Math.max(prev, (g.y - (lastNodePos[normalized.nodeId]?.y || 0)) + g.h + 16));
+          for (const nid of itemNodeIds) if (!existing.item.nodeIds.includes(nid)) existing.item.nodeIds.push(nid);
+          for (const nm of itemNodeNames) if (!existing.item.nodeNames.includes(nm)) existing.item.nodeNames.push(nm);
+          if ((item.updatedAt || 0) >= (existing.item.updatedAt || 0)) {
+            existing.item.updatedAt = item.updatedAt || existing.item.updatedAt;
+            if (item.nodeId) existing.item.nodeId = item.nodeId;
+            if (item.nodeName) existing.item.nodeName = item.nodeName;
+          }
         }
+      }
 
+      // 计算所有主节点的底边与左边界，将产物卡统一排布在主流程下方专属预览带，永不遮挡节点
+      const posVals = Object.values(lastNodePos || {});
+      let minNodeX = 40;
+      let maxNodeBottom = 200;
+      if (posVals.length) {
+        minNodeX = Math.min(...posVals.map(p => p.x || 0));
+        maxNodeBottom = Math.max(...posVals.map(p => (p.y || 0) + (p.h || NODE_H)));
+      }
+      const shelfTop = Math.round(maxNodeBottom + 64);
+      const GAP_X = 16;
+      const GAP_Y = 16;
+      const MAX_ROW_W = 1120;
+
+      const ordered = [...byPath.values()].sort((a, b) => {
+        const ax = lastNodePos[a.item.nodeId]?.x ?? minNodeX;
+        const bx = lastNodePos[b.item.nodeId]?.x ?? minNodeX;
+        if (ax !== bx) return ax - bx;
+        return (KIND_RANK[a.meta.kind] ?? 9) - (KIND_RANK[b.meta.kind] ?? 9);
+      });
+
+      let curX = Math.round(minNodeX);
+      let curY = shelfTop;
+      let rowMaxH = 0;
+      const seen = new Set();
+
+      for (const { item: normalized, meta } of ordered) {
+        const key = normalized.key;
+        seen.add(key);
+        const prevGeom = layout.get(key);
+        const cardW = prevGeom && manualKeys.has(key) ? prevGeom.w : meta.w;
+        const cardH = prevGeom && manualKeys.has(key) ? prevGeom.h : meta.h;
+        if (!manualKeys.has(key)) {
+          if (curX > minNodeX && (curX - minNodeX) + cardW > MAX_ROW_W) {
+            curX = Math.round(minNodeX);
+            curY += rowMaxH + GAP_Y;
+            rowMaxH = 0;
+          }
+          layout.set(key, { x: curX, y: curY, w: cardW, h: cardH });
+          curX += cardW + GAP_X;
+          rowMaxH = Math.max(rowMaxH, collapsedKeys.has(key) ? COLLAPSED_H : cardH);
+        }
         let entry = entries.get(key);
         if (!entry) {
           entry = createEntry(normalized, meta);
@@ -4340,6 +4486,16 @@
             renderCardBody(entry, nextRev);
           }
         }
+        if (entry.ownerTag) {
+          const nNames = normalized.nodeNames || [];
+          if (nNames.length > 1) {
+            entry.ownerTag.textContent = `${nNames.length}节点`;
+            entry.ownerTag.title = `关联节点：${nNames.join('、')}`;
+            entry.ownerTag.hidden = false;
+          } else {
+            entry.ownerTag.hidden = true;
+          }
+        }
         entry.el.hidden = hiddenKeys.has(key);
         applyCardGeom(entry);
       }
@@ -4348,33 +4504,48 @@
         if (!seen.has(key)) {
           entry.el.remove();
           entries.delete(key);
+          layout.delete(key);
+          manualKeys.delete(key);
         }
       }
       updateConnectors();
     }
 
     function focus(key) {
-      const entry = entries.get(key);
+      const normKey = String(key || '').includes('::')
+        ? String(key).split('::').slice(1).join('::').replace(/\\/g, '/').toLowerCase()
+        : String(key || '').replace(/\\/g, '/').toLowerCase();
+      const entry = entries.get(normKey) || entries.get(key);
       if (!entry) return null;
-      hiddenKeys.delete(key);
+      hiddenKeys.delete(entry.key);
+      collapsedKeys.delete(entry.key);
+      if (entry.btnFold) entry.btnFold.textContent = '−';
       entry.el.hidden = false;
+      applyCardGeom(entry);
       updateConnectors();
       entry.el.classList.remove('is-flash');
       void entry.el.offsetWidth;
       entry.el.classList.add('is-flash');
-      return layout.get(key) || null;
+      return layout.get(entry.key) || null;
     }
 
     return {
       sync,
       focus,
       updateConnectors,
+      resetLayout() {
+        manualKeys.clear();
+      },
       unhideNode(nodeId) {
         let changed = false;
         for (const entry of entries.values()) {
-          if (entry.item.nodeId === nodeId && hiddenKeys.has(entry.key)) {
+          const owns = entry.item.nodeId === nodeId || (Array.isArray(entry.item.nodeIds) && entry.item.nodeIds.includes(nodeId));
+          if (owns && (hiddenKeys.has(entry.key) || collapsedKeys.has(entry.key))) {
             hiddenKeys.delete(entry.key);
+            collapsedKeys.delete(entry.key);
+            if (entry.btnFold) entry.btnFold.textContent = '−';
             entry.el.hidden = false;
+            applyCardGeom(entry);
             changed = true;
           }
         }

@@ -2126,7 +2126,10 @@ export function createBlueprint({
     const liveTools = new Map();
     const roundFiles = new Map();
     let proposalCreatedInTurn = false;
-    const VISUAL_FILE_RE = /(?:^|[\s"'`([<：:=])((?:[a-zA-Z]:[\\/]|[\w.\-@/\\]+?[\\/])?[\w.\-@/\\]+?\.(?:html?|svg|png|jpe?g|gif|webp|bmp|ico|mp3|wav|ogg|m4a|flac|aac|opus|mp4|webm|mov|pdf))(?=$|[\s"'`),，。；;:）\]>])/gi;
+    const runStartedAt = Date.now();
+    const VISUAL_EXT_RE = /\.(?:html?|svg|png|jpe?g|gif|webp|bmp|ico|avif|mp3|wav|ogg|oga|m4a|flac|aac|opus|weba|mp4|webm|mov|m4v|pdf)$/i;
+    const MEDIA_ASSET_EXT_RE = /\.(?:svg|png|jpe?g|gif|webp|bmp|ico|avif|mp3|wav|ogg|oga|m4a|flac|aac|opus|weba|mp4|webm|mov|m4v)$/i;
+    const VISUAL_FILE_RE = /(?:^|[\s"'`([<：:=])((?:[a-zA-Z]:[\\/]|[^\s"'`<>|*?()（）]+?[\\/])?[^\s"'`<>|*?()（）]+?\.(?:html?|svg|png|jpe?g|gif|webp|bmp|ico|avif|mp3|wav|ogg|oga|m4a|flac|aac|opus|weba|mp4|webm|mov|m4v|pdf))(?=$|[\s"'`),，。；;:）\]>])/gi;
 
     const syncLiveFiles = () => {
       if (!roundFiles.size) return;
@@ -2171,6 +2174,57 @@ export function createBlueprint({
             hits++;
           }
         } catch {}
+      }
+    };
+
+    const discoverHtmlAndSiblingAssets = () => {
+      const checkedDirs = new Set();
+      const htmlFiles = [...roundFiles.keys()].filter(fp => /\.html?$/i.test(fp));
+      const assetRefRe = /(?:src|href)\s*=\s*["']([^"'#?]+)["']|url\(\s*["']?([^"')#?]+)["']?\s*\)|["']([^"'#?]+\.(?:svg|png|jpe?g|gif|webp|bmp|ico|avif|mp3|wav|ogg|m4a|flac|aac|opus|mp4|webm|mov))["']/gi;
+      for (const hf of htmlFiles.slice(0, 6)) {
+        const dir = path.dirname(hf);
+        checkedDirs.add(dir);
+        try {
+          const st = fs.statSync(hf);
+          if (!st.isFile() || st.size > 1024 * 1024) continue;
+          const content = fs.readFileSync(hf, 'utf8');
+          assetRefRe.lastIndex = 0;
+          let m;
+          let refCount = 0;
+          while ((m = assetRefRe.exec(content)) && refCount < 24) {
+            const rawRef = (m[1] || m[2] || m[3] || '').trim();
+            if (!rawRef || /^(?:https?:|data:|blob:|mailto:|javascript:|\/\/)/i.test(rawRef)) continue;
+            const absRef = path.resolve(dir, rawRef);
+            if (VISUAL_EXT_RE.test(absRef) && !roundFiles.has(absRef) && fs.existsSync(absRef) && fs.statSync(absRef).isFile()) {
+              recordFile(absRef, '素材');
+              refCount++;
+            }
+          }
+        } catch {}
+      }
+      const mediaSubdirs = ['', 'assets', 'img', 'images', 'sprites', 'audio', 'sfx', 'sound', 'sounds', 'music', 'media'];
+      if (p.root) checkedDirs.add(p.root);
+      let added = 0;
+      for (const baseDir of checkedDirs) {
+        for (const sub of mediaSubdirs) {
+          if (added >= 16) break;
+          const dir = sub ? path.join(baseDir, sub) : baseDir;
+          let entries;
+          try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { continue; }
+          for (const ent of entries) {
+            if (added >= 16) break;
+            if (!ent.isFile() || !MEDIA_ASSET_EXT_RE.test(ent.name)) continue;
+            const abs = path.join(dir, ent.name);
+            if (roundFiles.has(abs)) continue;
+            try {
+              const st = fs.statSync(abs);
+              if (st.mtimeMs >= runStartedAt - 10000) {
+                recordFile(abs, '素材');
+                added++;
+              }
+            } catch {}
+          }
+        }
       }
     };
 
@@ -2333,6 +2387,7 @@ export function createBlueprint({
         for (const t of liveTools.values()) t.running = false;
         n.tools = [...liveTools.values()].slice(-24).map(({ name: nm, detail: dt, running, error: errFlag, errorMessage, ms }) => ({ name: nm, ...(dt ? { detail: dt } : {}), running, error: errFlag, ...(errorMessage ? { errorMessage } : {}), ms }));
         if (typeof answer === 'string' && answer) scanOutputVisualFiles(answer);
+        discoverHtmlAndSiblingAssets();
         syncLiveFiles();
         delete n.currentActivity;
 

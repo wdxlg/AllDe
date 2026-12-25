@@ -131,6 +131,7 @@ function wrapHost(rich) {
     resolve: (path, fresh) => { const k = String(path || '').toLowerCase(); if (fresh) cache.delete(k); if (!cache.has(k)) { const p = rich('resolve', { path }).then(bustUrl).catch((e) => ({ ok: false, error: String(e.message || e) })); cache.set(k, p); p.then((r) => { if (!r || !r.ok) setTimeout(() => cache.delete(k), 4000); }); if (cache.size > 300) cache.delete(cache.keys().next().value); } return cache.get(k); },
     resolveFresh: (path) => host.resolve(path, true),
     read: (path, max) => rich('read', { path, max }),
+    writeText: (path, text) => rich('writeText', { path, text }),
     open: (path) => rich('open', { path }).catch(note),
     preview: (path, list) => rich('preview', { path, list }).catch(note),
     reveal: (path) => rich('reveal', { path }).catch(note),
@@ -171,7 +172,12 @@ function frame(d, host, opts) {
   }
   head.append(acts);
   const body = el('div', 'rx-body');
-  box.append(head, body);
+  if (opts && opts.headless) {
+    box.classList.add('is-headless');
+    box.append(body);
+  } else {
+    box.append(head, body);
+  }
   box._meta = meta; box._d = d;
   return { box, body, meta };
 }
@@ -272,20 +278,34 @@ function renderTextual(d, host, opts) {
 function renderHtml(d, host, opts) {
   const f = frame(d, host, opts);
   const ifr = document.createElement('iframe'); ifr.className = 'rx-html rx-noz'; ifr.title = d.name || 'HTML';
-  ifr.style.height = (opts.htmlHeight || 320) + 'px';
+  if (opts && opts.height === '100%') {
+    ifr.style.height = '100%';
+    ifr.style.flex = '1';
+  } else {
+    ifr.style.height = (opts.htmlHeight || 320) + 'px';
+  }
   if (d.inline) {
     // 内联 HTML 继承本页的内容安全策略：脚本不会运行，只做静态预览
     ifr.setAttribute('sandbox', ''); ifr.srcdoc = String(d.text || '');
     f.body.append(ifr, el('div', 'rx-muted small', '静态预览（脚本不运行）'));
   } else {
-    // 本地 HTML：独立沙箱（可运行脚本、表单，不能访问本页），相对路径资源从文件所在目录加载
+    // 本地 HTML：优先走扩展宿主 127.0.0.1 回环预览服务（完整支持脚本、Canvas、WebAudio 与相对路径素材）
     ifr.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-pointer-lock allow-downloads');
     ifr.setAttribute('allow', 'autoplay; fullscreen; clipboard-read; clipboard-write; encrypted-media');
-    f.body.append(ifr);
-    const tb = el('div', 'rx-tb');
-    tb.append(btn('刷新', 'refresh', () => { ifr.src = 'about:blank'; host.resolveFresh(d.path).then((r) => { if (r?.ok) ifr.src = r.url; }).catch(() => {}); }), btn('在内置浏览器中打开', 'browser', () => host.rich('browserFile', { path: d.path }).catch(note)));
-    f.body.append(tb);
-    (opts.fresh ? host.resolveFresh(d.path) : srcFor(d, host)).then((r) => { if (r?.ok || r?.url) ifr.src = r.url; else throw new Error((r && r.error) || '文件不存在'); }).catch((e) => missing(f, e, opts));
+    const loadTip = el('div', 'rx-muted small', '正在加载 HTML 预览…');
+    loadTip.style.padding = '8px 10px';
+    ifr.addEventListener('load', () => { loadTip.remove(); });
+    f.body.append(loadTip, ifr);
+    if (!opts || !opts.headless) {
+      const tb = el('div', 'rx-tb');
+      tb.append(btn('刷新', 'refresh', () => { ifr.src = 'about:blank'; host.resolveFresh(d.path).then((r) => { if (r?.ok) ifr.src = r.previewUrl || r.url; }).catch(() => {}); }), btn('在内置浏览器中打开', 'browser', () => host.rich('browserFile', { path: d.path }).catch(note)));
+      f.body.append(tb);
+    }
+    (opts.fresh ? host.resolveFresh(d.path) : srcFor(d, host)).then((r) => {
+      const targetUrl = r?.previewUrl || r?.url;
+      if (targetUrl) ifr.src = targetUrl;
+      else throw new Error((r && r.error) || '文件不存在');
+    }).catch((e) => { loadTip.remove(); missing(f, e, opts); });
   }
   return f.box;
 }

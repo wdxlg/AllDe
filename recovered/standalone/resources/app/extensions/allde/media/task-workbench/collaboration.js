@@ -2461,7 +2461,17 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     collabVisualMgr = UC.createVisualCardsManager(layer, {
       getHost: () => rxvHost,
       getView: () => CV.view?.() || { x: 0, y: 0, k: 1 },
-      getConnectLayer: () => null
+      getConnectLayer: () => {
+        const svgRoot = document.querySelector('#cv-world svg');
+        if (!svgRoot) return null;
+        let g = svgRoot.querySelector('#cv-visual-links');
+        if (!g) {
+          g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+          g.id = 'cv-visual-links';
+          svgRoot.append(g);
+        }
+        return g;
+      }
     });
     return collabVisualMgr;
   };
