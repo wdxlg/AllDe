@@ -23,6 +23,8 @@ import { buildModelToProviderGroupMap } from "./module-2188.mjs";
 import { ocPickerModelEntries } from "./module-2192.mjs";
 import { IInstantiationService } from "./module-0077.mjs";
 import { IEditorService } from "./module-0934.mjs";
+import { IEditorGroupsService } from "./module-0933.mjs";
+import { IWorkbenchLayoutService } from "./module-1118.mjs";
 import { EditorExtensions, EditorResourceAccessor } from "./module-0925.mjs";
 import { EditorInput } from "./module-0928.mjs";
 import { EditorPane } from "./module-1089.mjs";
@@ -1544,6 +1546,113 @@ CommandsRegistry.registerCommand("allde.chat.flushBeforeUpdateQuit", async acces
   } catch {}
   return true;
 });
+// update-lossless-20261226: capture & restore workbench layout, active chat session, unsent draft, scroll position, and active editor across source updates.
+CommandsRegistry.registerCommand("allde.chat.captureUpdateUiSnapshot", accessor => {
+  const layoutService = accessor.get(IWorkbenchLayoutService);
+  const widgetService = accessor.get(IChatWidgetService);
+  const editorService = accessor.get(IEditorService);
+  const editorGroupsService = accessor.get(IEditorGroupsService);
+  const layout = {};
+  for (const partId of ["workbench.parts.sidebar", "workbench.parts.auxiliarybar", "workbench.parts.panel"]) {
+    try { layout[partId] = layoutService.isVisible(partId); } catch {}
+  }
+  const activeEditor = (() => {
+    try {
+      const ed = editorService.activeEditor;
+      if (!ed) return null;
+      const res = EditorResourceAccessor.getOriginalUri(ed) || ed.resource;
+      return {
+        typeId: String(ed.typeId || ""),
+        name: String(ed.getName?.() || ""),
+        resource: res ? res.toString() : "",
+        isWebview: /webview/i.test(String(ed.typeId || "")),
+        groupIndex: editorGroupsService.groups?.indexOf?.(editorGroupsService.activeGroup) ?? 0
+      };
+    } catch { return null; }
+  })();
+  const lastFocused = widgetService.lastFocusedWidget;
+  const widgets = [];
+  for (const w of widgetService.getAllWidgets?.() ?? []) {
+    try {
+      const sr = w?.viewModel?.sessionResource?.toString?.() || "";
+      if (!sr) continue;
+      const input = w.inputPart ?? w.input;
+      const draft = String(input?.inputEditor?.getValue?.() || "");
+      const modelId = String(w?.viewModel?.model?.inputModel?.state?.get?.()?.selectedModel?.identifier || "");
+      const list = w.tree ?? w.list;
+      const scrollTop = typeof list?.scrollTop === "number" && Number.isFinite(list.scrollTop) ? Math.round(list.scrollTop) : void 0;
+      const scrollHeight = typeof list?.scrollHeight === "number" && Number.isFinite(list.scrollHeight) ? Math.round(list.scrollHeight) : void 0;
+      const renderHeight = typeof list?.renderHeight === "number" && Number.isFinite(list.renderHeight) ? Math.round(list.renderHeight) : void 0;
+      const atBottom = scrollTop !== void 0 && scrollHeight !== void 0 && renderHeight !== void 0
+        ? (scrollHeight - (scrollTop + renderHeight)) <= 48
+        : true;
+      const isEditorWidget = Boolean(w?.domNode?.closest?.(".editor-instance, .editor-container"));
+      const visible = Boolean(w?.visible === true && w?.domNode?.isConnected && w.domNode.getClientRects?.().length > 0);
+      widgets.push({
+        sessionResource: sr,
+        isEditor: isEditorWidget,
+        visible,
+        isLastFocused: w === lastFocused,
+        draft: draft.slice(0, 16000),
+        modelId,
+        scrollTop,
+        atBottom
+      });
+    } catch {}
+  }
+  return { version: 1, layout, activeEditor, widgets, savedAt: Date.now() };
+});
+CommandsRegistry.registerCommand("allde.chat.restoreUpdateUiSnapshot", async (accessor, snap) => {
+  if (!snap || typeof snap !== "object") return false;
+  const layoutService = accessor.get(IWorkbenchLayoutService);
+  const widgetService = accessor.get(IChatWidgetService);
+  const editorService = accessor.get(IEditorService);
+  if (snap.layout && typeof snap.layout === "object") {
+    for (const partId of ["workbench.parts.sidebar", "workbench.parts.auxiliarybar", "workbench.parts.panel"]) {
+      if (typeof snap.layout[partId] !== "boolean") continue;
+      try {
+        if (layoutService.isVisible(partId) !== snap.layout[partId]) {
+          layoutService.setPartHidden(!snap.layout[partId], partId);
+        }
+      } catch {}
+    }
+  }
+  const widgets = Array.isArray(snap.widgets) ? snap.widgets : [];
+  const sidebarEntry = widgets.find((w) => !w.isEditor && w.visible) || widgets.find((w) => !w.isEditor);
+  if (sidebarEntry?.sessionResource) {
+    try {
+      const uri = URI.parse(sidebarEntry.sessionResource);
+      const w = await widgetService.openSession(uri, ChatViewPaneTarget, { preserveFocus: !sidebarEntry.isLastFocused });
+      if (w) {
+        const input = w.inputPart ?? w.input;
+        if (sidebarEntry.draft && input && !String(input.inputEditor?.getValue?.() || "").trim()) {
+          try { input.setValue?.(sidebarEntry.draft, false); } catch {}
+        }
+        setTimeout(() => {
+          try {
+            const list = w.tree ?? w.list;
+            if (!list) return;
+            if (sidebarEntry.atBottom) {
+              list.scrollTop = Math.max(0, (list.scrollHeight || 0) - (list.renderHeight || 0));
+            } else if (typeof sidebarEntry.scrollTop === "number" && Number.isFinite(sidebarEntry.scrollTop)) {
+              list.scrollTop = Math.max(0, sidebarEntry.scrollTop);
+            }
+          } catch {}
+        }, 350);
+      }
+    } catch {}
+  }
+  // Restore non-webview active file editor focus if user was focused on a file tab before update
+  if (snap.activeEditor && !snap.activeEditor.isWebview && snap.activeEditor.resource && !sidebarEntry?.isLastFocused) {
+    try {
+      const uri = URI.parse(snap.activeEditor.resource);
+      if (uri.scheme === "file" || uri.scheme === "untitled") {
+        await editorService.openEditor({ resource: uri, options: { preserveFocus: false } });
+      }
+    } catch {}
+  }
+  return true;
+});
 CommandsRegistry.registerCommand("allde.chat.cancelRemainingForUpdate", async accessor => {
   globalThis.__ocSourceUpdateActive = true;
   const chatService = accessor.get(IChatService);
@@ -1671,7 +1780,8 @@ CommandsRegistry.registerCommand("allde.chat.resumeAfterUpdate", async (accessor
   const alreadyShownWidget = widgetService.getWidgetBySessionResource?.(existing.sessionResource);
   const focusedModel = widgetService.lastFocusedWidget?.viewModel?.model;
   const sidebarBusy = Boolean(focusedModel && focusedModel !== existing && (focusedModel.requestInProgress?.get?.() || focusedModel.hasActiveRequest?.get?.()));
-  if (!alreadyShownWidget && !sidebarBusy) {
+  // update-lossless-20261226: when preserveLayout is true, resume background sessions without hijacking the user's current sidebar/page.
+  if (!alreadyShownWidget && !sidebarBusy && a.preserveLayout !== true) {
     try {
       await widgetService.openSession(existing.sessionResource, ChatViewPaneTarget);
     } catch {}

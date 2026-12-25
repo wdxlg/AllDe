@@ -1379,14 +1379,37 @@ var ChatResponseModel = class extends Disposable {
       this._response.clear();
     } else {
       this._response.finalizeReasoningDuration();
-      for (const part of this._response.value) {
+      const partsArr = this._response.value;
+      for (let pi = 0; pi < partsArr.length; pi += 1) {
+        const part = partsArr[pi];
         if (!part || typeof part !== "object") continue;
         if (part.kind === "thinking") {
           if (!Number.isFinite(part.reasoningDurationMs)) {
             const at = Number(part.metadata?.ocStartedAt);
-            const start = at > 0 && at <= part.ocAppearedAt ? at : (part.ocAppearedAt ?? this._timestamp);
-            const endRef = this.completedAt ?? Date.now();
-            part.reasoningDurationMs = Math.max(0, endRef - start);
+            const start = at > 0 && (!part.ocAppearedAt || at <= part.ocAppearedAt) ? at : (part.ocAppearedAt ?? this._timestamp);
+            // update-lossless-20261226: use the paired done marker or the next adjacent part's timestamp, never the entire turn's completion time for earlier steps.
+            let pairedMs;
+            let nextAt;
+            for (let nj = pi + 1; nj < partsArr.length; nj += 1) {
+              const nxt = partsArr[nj];
+              if (!nxt || typeof nxt !== "object") continue;
+              if (nxt.kind === "thinking" && Number.isFinite(nxt.reasoningDurationMs) && (!part.id || !nxt.id || nxt.id === part.id) && (nxt.value === "" || nxt.metadata?.vscodeReasoningDone)) {
+                pairedMs = nxt.reasoningDurationMs;
+                break;
+              }
+              if (typeof nxt.ocAppearedAt === "number" && nxt.ocAppearedAt > start) {
+                nextAt = nxt.ocAppearedAt;
+                break;
+              }
+            }
+            if (Number.isFinite(pairedMs)) {
+              part.reasoningDurationMs = Math.max(0, pairedMs);
+            } else if (Number.isFinite(nextAt)) {
+              part.reasoningDurationMs = Math.max(0, nextAt - start);
+            } else if (pi === partsArr.length - 1) {
+              const endRef = this.completedAt ?? Date.now();
+              part.reasoningDurationMs = Math.max(0, endRef - start);
+            }
           }
           part.metadata = { ...part.metadata, vscodeReasoningDone: true };
         } else if (part.kind === "toolInvocation" && part instanceof ChatToolInvocation) {

@@ -1599,6 +1599,47 @@ var BridgeTaskStore = class {
       this.ownerChatSessions.set(owner, cleanSession);
     }
     const task = this.tasks.get(this.currentByOwner.get(owner) ?? "");
+    // update-lossless-20261226: when resuming the same requestId (e.g. after update_restart), revive the active card instead of leaving it interrupted.
+    let resumedTask = task && task.owner === owner ? task : void 0;
+    if (!resumedTask || (Array.isArray(resumedTask.chatRequestIds) && !resumedTask.chatRequestIds.includes(requestId))) {
+      for (const candidate of this.tasks.values()) {
+        if (candidate.owner !== owner || candidate.displayDeleted) continue;
+        if (Array.isArray(candidate.chatRequestIds) && candidate.chatRequestIds.includes(requestId)) {
+          if (!resumedTask || (candidate.creationSequence ?? 0) > (resumedTask.creationSequence ?? 0)) resumedTask = candidate;
+        }
+      }
+    }
+    if (resumedTask && resumedTask.owner === owner && Array.isArray(resumedTask.chatRequestIds) && resumedTask.chatRequestIds.includes(requestId)) {
+      const canRevive = isActive(resumedTask.state) || (resumedTask.state === "interrupted" && (resumedTask.interruptReason === "allde_restart" || resumedTask.interruptReason === "turn_interrupted" || resumedTask.interruptReason === "update_restart"));
+      if (canRevive) {
+        let revivedDirty = false;
+        if (resumedTask.state === "interrupted") {
+          resumedTask.state = resumedTask.todos.length > 0 ? "running" : "waiting_plan";
+          revivedDirty = true;
+        }
+        if (resumedTask.executionUnverified) {
+          resumedTask.executionUnverified = false;
+          revivedDirty = true;
+        }
+        if (resumedTask.interruptReason === "allde_restart" || resumedTask.interruptReason === "turn_interrupted" || resumedTask.interruptReason === "update_restart") {
+          delete resumedTask.interruptReason;
+          revivedDirty = true;
+        }
+        if (cleanSession && resumedTask.chatSessionKey !== cleanSession) {
+          resumedTask.chatSessionKey = cleanSession;
+          revivedDirty = true;
+        }
+        if (this.currentByOwner.get(owner) !== resumedTask.id) {
+          this.currentByOwner.set(owner, resumedTask.id);
+          revivedDirty = true;
+        }
+        resumedTask.updatedAt = this.now();
+        if (revivedDirty) {
+          this.bumpSnapshot();
+          this.persist([resumedTask]);
+        }
+      }
+    }
     if (!task || task.owner !== owner) return true;
     if (task.state !== "waiting_plan" || task.todos.length > 0) return true;
     let dirty = false;
@@ -1686,6 +1727,9 @@ var BridgeTaskStore = class {
     return ids.length ? [ids[ids.length - 1]] : void 0;
   }
   settleChatRequestTasks(requestId, options = {}) {
+    if (!options?.forceDuringUpdate && (globalThis.__ocUpdatingShutdown === true || globalThis.__ocSourceUpdateDraining === true)) {
+      return 0;
+    }
     const reqId = typeof requestId === "string" ? requestId.trim() : "";
     const explicitTaskId = typeof options?.taskId === "string" ? options.taskId.trim() : "";
     const owner = typeof options?.owner === "string" ? options.owner : "";
@@ -1767,9 +1811,81 @@ var BridgeTaskStore = class {
     return changed;
   }
   finishNativeChat(owner, taskId, _revision, succeeded, requestId) {
+    if (globalThis.__ocUpdatingShutdown === true || globalThis.__ocSourceUpdateDraining === true) return false;
     const task = taskId ? this.tasks.get(taskId) : void 0;
     const activeReqId = (typeof requestId === "string" && requestId) || this.activeChatTurns?.get?.(owner)?.requestId || (Array.isArray(task?.chatRequestIds) && task.chatRequestIds.length ? task.chatRequestIds[task.chatRequestIds.length - 1] : "");
     return this.settleChatRequestTasks(activeReqId, { owner, taskId, succeeded }) > 0;
+  }
+  /** update-lossless-20261226: snapshot active task cards before source-update restart and flush them cleanly to disk. */
+  preserveForUpdateRestart() {
+    const at = this.now();
+    const activeTaskIds = [];
+    const ownerTasks = [];
+    const dirtyTasks = [];
+    for (const task of this.tasks.values()) {
+      if (task.displayDeleted) continue;
+      if (!isActive(task.state) && !isAwaitingUser(task)) continue;
+      activeTaskIds.push(task.id);
+      ownerTasks.push({
+        id: task.id,
+        owner: task.owner,
+        state: task.state,
+        chatRequestIds: Array.isArray(task.chatRequestIds) ? task.chatRequestIds.slice(-4) : [],
+        chatSessionKey: task.chatSessionKey || task.dutyChatSessionKey || ""
+      });
+      task.updatedAt = at;
+      if (task.executionUnverified) task.executionUnverified = false;
+      if (task.interruptReason === "allde_restart" || task.interruptReason === "turn_interrupted" || task.interruptReason === "update_restart") {
+        delete task.interruptReason;
+      }
+      dirtyTasks.push(task);
+    }
+    if (dirtyTasks.length) {
+      this.bumpSnapshot();
+      try { this.persist(dirtyTasks); } catch {}
+    }
+    return { activeTaskIds, ownerTasks, savedAt: at };
+  }
+  /** update-lossless-20261226: restore task cards that were running right before source-update restart so they stay running seamlessly. */
+  restoreAfterUpdateRestart(snapshot, resumedTurns = []) {
+    const ids = new Set(Array.isArray(snapshot) ? snapshot : Array.isArray(snapshot?.activeTaskIds) ? snapshot.activeTaskIds : []);
+    const reqIds = new Set();
+    const owners = new Set();
+    for (const entry of Array.isArray(snapshot?.ownerTasks) ? snapshot.ownerTasks : []) {
+      if (entry?.id) ids.add(entry.id);
+      if (entry?.owner) owners.add(entry.owner);
+      for (const rid of Array.isArray(entry?.chatRequestIds) ? entry.chatRequestIds : []) if (rid) reqIds.add(rid);
+    }
+    for (const turn of Array.isArray(resumedTurns) ? resumedTurns : []) {
+      if (turn?.requestId) reqIds.add(String(turn.requestId));
+      if (turn?.dutyTaskId) ids.add(String(turn.dutyTaskId));
+    }
+    if (!ids.size && !reqIds.size) return 0;
+    const at = this.now();
+    const revived = [];
+    for (const task of this.tasks.values()) {
+      if (task.displayDeleted) continue;
+      const taskReqs = Array.isArray(task.chatRequestIds) ? task.chatRequestIds : [];
+      const matched = ids.has(task.id) || taskReqs.some((rid) => reqIds.has(rid));
+      if (!matched) continue;
+      if (isTerminal(task.state)) continue;
+      const canRevive = isActive(task.state) || isAwaitingUser(task) || (task.state === "interrupted" && (!task.interruptReason || task.interruptReason === "allde_restart" || task.interruptReason === "turn_interrupted" || task.interruptReason === "update_restart"));
+      if (!canRevive) continue;
+      if (task.state === "interrupted") {
+        task.state = task.todos.length > 0 ? "running" : "waiting_plan";
+      }
+      task.executionUnverified = false;
+      delete task.interruptReason;
+      task.updatedAt = at;
+      if (task.owner) this.currentByOwner.set(task.owner, task.id);
+      if (task.progress && typeof task.progress === "object") task.progress.at = at;
+      revived.push(task);
+    }
+    if (revived.length) {
+      this.bumpSnapshot();
+      try { this.persist(revived); } catch {}
+    }
+    return revived.length;
   }
 };
 export { splitCardRef, cardAckPrefix, TASK_TARGET_REQUIRED_MESSAGE, import_node_crypto20, BRIDGE_TASK_STALE_MS, BRIDGE_TASK_AWAITING_SYNC_MS, BRIDGE_TASK_CLEANUP_BATCH_LIMIT, copyTodos, record2, isTerminal, isActive, BridgeTaskStore };

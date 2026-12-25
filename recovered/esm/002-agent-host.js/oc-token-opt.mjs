@@ -331,31 +331,46 @@ function ocDropStaleToolResults(messages, uptoIndex, options = {}) {
     if (turnOf[index] >= boundary) break;
     const message = messages[index];
     if (message?.role !== "tool" || typeof message.content !== "string") continue;
+    if (message.content.startsWith(OC_STALE_PREFIX) || message.content.startsWith(OC_COMPACTED_TOOL_PREFIX)) continue;
     const call = calls.get(message.tool_call_id);
-    if (call?.name !== "read_files" || message.content.startsWith(OC_STALE_PREFIX)) continue;
-    const blocks = ocParseReadBlocks(message.content).filter((block) => block.status === "success" && block.path);
-    if (!blocks.length) continue;
-    const reasons = [];
-    const allSuperseded = blocks.every((block) => {
-      const key = ocKey(root, block.path);
-      const edit = lastTouch.get(key);
-      if (edit && edit.index > index) {
-        reasons.push(`${block.path} edited at turn ${edit.turn}`);
-        return true;
-      }
-      const read = lastTouch.get(`read:${key}`);
-      if (read && read.index > index && read.start !== void 0 && block.start !== void 0 && read.start <= block.start && read.end >= block.end) {
-        reasons.push(`${block.path} re-read at turn ${read.turn}`);
-        return true;
-      }
-      return false;
-    });
-    if (allSuperseded) candidates.push({ message, reasons, turn: turnOf[index] });
+    if (call?.name === "read_files") {
+      const blocks = ocParseReadBlocks(message.content).filter((block) => block.status === "success" && block.path);
+      if (!blocks.length) continue;
+      const reasons = [];
+      const allSuperseded = blocks.every((block) => {
+        const key = ocKey(root, block.path);
+        const edit = lastTouch.get(key);
+        if (edit && edit.index > index) {
+          reasons.push(`${block.path} edited at turn ${edit.turn}`);
+          return true;
+        }
+        const read = lastTouch.get(`read:${key}`);
+        if (read && read.index > index && read.start !== void 0 && block.start !== void 0 && read.start <= block.start && read.end >= block.end) {
+          reasons.push(`${block.path} re-read at turn ${read.turn}`);
+          return true;
+        }
+        return false;
+      });
+      if (allSuperseded) candidates.push({ kind: "read_files", message, reasons, turn: turnOf[index] });
+      continue;
+    }
+    // microcompact-20261226: fold oversized old run_command / search_files / find_files outputs before boundary to prevent 100K+ shell-noise bloat while preserving prefix cache stability.
+    if ((call?.name === "run_command" || call?.name === "allde_run_command" || call?.name === "search_files" || call?.name === "find_files") && message.content.length >= 2400) {
+      candidates.push({ kind: "fold", toolName: call.name, message, turn: turnOf[index] });
+    }
   }
   if (!candidates.length) return { count: 0, freed: 0 };
   let freed = 0;
-  const replaced = candidates.map(({ message, reasons, turn: t }) => {
-    const next = `${OC_STALE_PREFIX} read_files from turn ${t}; ${reasons.slice(0, 4).join("; ")}. Re-read the file if you need it.]`;
+  const replaced = candidates.map((entry) => {
+    const { message, turn: t } = entry;
+    let next;
+    if (entry.kind === "read_files") {
+      next = `${OC_STALE_PREFIX} read_files from turn ${t}; ${entry.reasons.slice(0, 4).join("; ")}. Re-read the file if you need it.]`;
+    } else {
+      const head = message.content.slice(0, 280).trimEnd();
+      const tail = message.content.slice(-180).trimStart();
+      next = `${OC_COMPACTED_TOOL_PREFIX} ${entry.toolName} from turn ${t}, originally ${message.content.length} chars; head/tail preserved]\n${head}\n...\n${tail}`;
+    }
     freed += Math.max(0, estimate(message.content) - estimate(next));
     return { message, next };
   });

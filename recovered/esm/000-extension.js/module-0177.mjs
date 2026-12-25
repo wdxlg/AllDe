@@ -4864,7 +4864,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     let chatTask;
     const chatTaskPolicyEnabled = !bpTurn && !ocIsFloatBallTemp && shouldCreateChatTask(toolRoot, branchPlan?.kind === "merge") && !codeWorktree && !backgroundRun && !token.isCancellationRequested && allowedTools.includes("set_todos");
     const finishChatPlaceholder = (succeeded) => {
-      if (bpTurn || ocIsFloatBallTemp || codeWorktree || backgroundRun || textMerge) return;
+      if (bpTurn || ocIsFloatBallTemp || codeWorktree || backgroundRun || textMerge || draining || globalThis.__ocUpdatingShutdown === true || globalThis.__ocSourceUpdateDraining === true) return;
       try {
         const reqId = typeof request?.id === "string" && request.id ? request.id : void 0;
         chatTaskBridge.finishNativeChatTask(chatTaskOwnerId, chatTask?.id, chatTask?.revision, succeeded, reqId);
@@ -5796,7 +5796,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
                 vendor: selectedVendor || '', modelId: effectiveModel, providerModelId: selectedProviderModelId || '',
                 workspaceRoot: workspaceRoot3, savedAt: Date.now() };
               updateStops.set(ocThisSessionRes, stop);
-              finishChatPlaceholder(false);
+              // update-lossless-20261226: keep task card alive across update_restart instead of marking it interrupted.
               stream.progress('已保留会话执行状态，正在切换新版并自动续接。');
               return { metadata: { allde: true, [CHAT_TASK_OWNER_METADATA_KEY]: chatTaskOwnerId, ...branchMetadata(), ...serializedToolHistory(),
                 alldeUpdateDutyTask: dStop.taskId, [ALLDE_CHECKPOINT_REASON_METADATA_KEY]: 'update_restart' } };
@@ -5817,7 +5817,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
               else await recordUpdateStopFallback();
             }
             const resumable = Boolean(verifiedStop || (ocThisSessionRes && updateStops.get(ocThisSessionRes)?.requestId));
-            finishChatPlaceholder(false);
+            if (!safe && !resumable) finishChatPlaceholder(false);
             if (safe || resumable) stream.progress(stop.pendingQuestionCount ? '已保存待答问题，更新后在本对话继续提问。若更新取消，请发送“继续”。' : '已保存执行进度，正在切换新版并自动续接。');
             return { ...(!safe && !resumable ? { errorDetails: { message: '无法验证最新检查点。已暂停，请先核对最后一次操作。' } } : {}),
               metadata: { allde: true, [CHAT_TASK_OWNER_METADATA_KEY]: chatTaskOwnerId, ...branchMetadata(), ...serializedToolHistory(),
@@ -5926,7 +5926,9 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       }
       if (result?.checkpoint && typeof result.checkpoint === "object") persistCheckpoint(result.checkpoint);
       await drainCheckpointWrites();
-      finishChatPlaceholder(!token.isCancellationRequested && result?.status === "completed");
+      if (!(globalThis.__ocUpdatingShutdown === true || draining)) {
+        finishChatPlaceholder(!token.isCancellationRequested && result?.status === "completed");
+      }
       if (codeWorktree && (token.isCancellationRequested || result?.status === "interrupted")) void removeBranchWorktree(codeWorktree);
       if (branchPlan?.kind === "merge" && !token.isCancellationRequested) {
         branchStore.setMerged(branchPlan.groupId, requestVariantId());
@@ -6085,9 +6087,11 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       };
     } catch (error2) {
       await drainCheckpointWrites();
-      finishChatPlaceholder(false);
-      if (codeWorktree) void removeBranchWorktree(codeWorktree);
       const isUpdateSuspendErr = /UPDATE_SUSPEND/.test(String(error2?.message || error2));
+      if (!(globalThis.__ocUpdatingShutdown === true || draining || isUpdateSuspendErr)) {
+        finishChatPlaceholder(false);
+      }
+      if (codeWorktree) void removeBranchWorktree(codeWorktree);
       if (token.isCancellationRequested || globalThis.__ocUpdatingShutdown === true || isUpdateSuspendErr || (draining && ocDutyTurn && dutyUpdateMap.has(ocThisSessionRes))) {
         if (globalThis.__ocUpdatingShutdown === true || draining || isUpdateSuspendErr) {
           const dStop = ocDutyTurn ? dutyUpdateMap.get(ocThisSessionRes) : null;

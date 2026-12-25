@@ -111,11 +111,34 @@ var OC_READONLY_CMD_RE = /^\s*(?:(?:set\s+-[a-z]+|[a-z_][a-z0-9_]*=[^\s;&|]+)\s*
 var OC_SHELL_SEARCH_CMD_RE = /\b(?:grep|rg|sed\s+-n|awk|cat|head|tail|find|Select-String|Get-Content|Get-ChildItem)\b|\bnode\s+-e\b/i;
 var OC_REAL_SHELL_MUTATION_RE = /\b(?:git\s+(?:add|commit|tag|apply|merge|cherry-pick|rebase|push|checkout|switch|reset|stash|mv|rm)|npm\s+(?:run|test|install|ci|build|pack|publish)|pnpm\s+(?:run|test|install|build)|yarn\s+(?:run|test|build)|npx\b|tsc\b|esbuild\b|vite\b|webpack\b|jest\b|vitest\b|pytest\b|cargo\s+(?:build|test|run|check)|go\s+(?:build|test|run)|dotnet\s+(?:build|test|run)|make\b|cmake\b|pip\s+install|node\s+(?:--test|scripts\/|\S+\.(?:c?m?js|ts))|rm\s|mv\s|cp\s|mkdir\b|touch\b|chmod\b|chown\b|tee\b|sed\s+-i|perl\s+-i|Set-Content\b|Out-File\b|Add-Content\b|Remove-Item\b|Move-Item\b|Copy-Item\b|New-Item\b|fs\.(?:writeFile|appendFile|rm|unlink|mkdir|rename|copyFile)|writeFileSync|appendFileSync|apply_patch)\b/i;
 var OC_REDUNDANT_GIT_CMD_RE = /\bgit\s+(?:status|diff|log|rev-parse)\b|\.edit-locks/i;
+function ocStripShellQuotes(cmd) {
+  const s = String(cmd ?? "");
+  let out = "";
+  let quote = "";
+  for (let i = 0; i < s.length; i += 1) {
+    const ch = s[i];
+    if (quote) {
+      if (quote === '"' && ch === "\\" && i + 1 < s.length) {
+        i += 1;
+        continue;
+      }
+      if (ch === quote) quote = "";
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      out += " ";
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
 function ocShellHasFileRedirect(cmd) {
-  const cleaned = String(cmd ?? "")
+  const cleaned = ocStripShellQuotes(cmd)
     .replace(/\b[012]?>&\s*[012]\b/g, " ")
     .replace(/\b[012]?>\s*(?:\/dev\/null|nul|NUL)\b/g, " ")
-    .replace(/=>/g, " ")
+    .replace(/=>|->/g, " ")
     .replace(/[=!<>]=/g, " ");
   return /(?:^|[^0-9&>])>>?(?!=)/.test(cleaned);
 }
@@ -1046,6 +1069,7 @@ function createAgentCheckpoint(input2, messages, nextStep, toolNames, retryState
     ...retryState ? { retryTotal: retryState.retryTotal, cardNudges: retryState.cardNudges } : {},
     ...retryState?.lastPromptCompleted >= 0 ? { lastPromptCompleted: retryState.lastPromptCompleted } : {},
     ...retryState?.cardStop ? { cardStop: retryState.cardStop } : {},
+    ...retryState?.spinState && typeof retryState.spinState === "object" ? { spinState: retryState.spinState } : {},
     ...Number.isFinite(retryState?.elapsedMs) && retryState.elapsedMs > 0 ? { elapsedMs: Math.round(retryState.elapsedMs) } : {},
     createdAt: (/* @__PURE__ */ new Date()).toISOString()
   };
@@ -2350,16 +2374,19 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     const ocRepeatFail = /* @__PURE__ */ new Map();
     const ocToolErrStreak = /* @__PURE__ */ new Map();
     const ocFullAutoLoops = /* @__PURE__ */ new Map();
-    let ocListSkillsHits = 0;
-    let ocInspectSpinSteps = 0;
-    let ocInspectRedundantHits = 0;
-    let ocInspectSpinWarned = false;
-    let ocPureExploreWarned = false;
-    let ocShellSearchStreak = 0;
+    const ocRestoredSpin = restoredCheckpoint?.spinState && typeof restoredCheckpoint.spinState === "object" ? restoredCheckpoint.spinState : {};
+    let ocListSkillsHits = boundedInteger(ocRestoredSpin.listSkillsHits, 0, 0, 1e4);
+    let ocInspectSpinSteps = boundedInteger(ocRestoredSpin.inspectSpinSteps, 0, 0, 1e4);
+    let ocInspectRedundantHits = boundedInteger(ocRestoredSpin.inspectRedundantHits, 0, 0, 1e4);
+    let ocInspectSpinWarned = ocRestoredSpin.inspectSpinWarned === true;
+    let ocPureExploreWarned = ocRestoredSpin.pureExploreWarned === true;
+    let ocShellSearchStreak = boundedInteger(ocRestoredSpin.shellSearchStreak, 0, 0, 1e4);
     let ocLastStepThinking = "";
-    let ocThinkRepeatStreak = 0;
-    let ocThinkRepeatNudges = 0;
-    let ocInspectLastCompleted = -1;
+    let ocThinkRepeatStreak = boundedInteger(ocRestoredSpin.thinkRepeatStreak, 0, 0, 1e4);
+    let ocThinkRepeatNudges = boundedInteger(ocRestoredSpin.thinkRepeatNudges, 0, 0, 1e4);
+    let ocLongThinkNoEditStreak = boundedInteger(ocRestoredSpin.longThinkNoEditStreak, 0, 0, 1e4);
+    let ocLongThinkWarned = ocRestoredSpin.longThinkWarned === true;
+    let ocInspectLastCompleted = Number.isInteger(ocRestoredSpin.inspectLastCompleted) ? ocRestoredSpin.inspectLastCompleted : -1;
     let ocGlobRules; // glob-rules-20261210: 本轮读一次规则目录
     let ocPitfalls; // tool-pitfalls-20261210: 失败→成功参数差分避坑记忆
     let ocStopHookBlocks = 0;
@@ -2435,6 +2462,19 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     const ocCheckpoint = (step) => createAgentCheckpoint(input2, messages, step, checkpointTools, {
       retryTotal: ocRetryStats.total, cardNudges: ocProgressNudges, lastPromptCompleted: ocLastPromptCompleted,
       elapsedMs: ocPriorElapsedMs + Math.max(0, Date.now() - ocTurnStartedAt),
+      spinState: {
+        listSkillsHits: ocListSkillsHits,
+        inspectSpinSteps: ocInspectSpinSteps,
+        inspectRedundantHits: ocInspectRedundantHits,
+        inspectSpinWarned: ocInspectSpinWarned,
+        pureExploreWarned: ocPureExploreWarned,
+        shellSearchStreak: ocShellSearchStreak,
+        thinkRepeatStreak: ocThinkRepeatStreak,
+        thinkRepeatNudges: ocThinkRepeatNudges,
+        longThinkNoEditStreak: ocLongThinkNoEditStreak,
+        longThinkWarned: ocLongThinkWarned,
+        inspectLastCompleted: ocInspectLastCompleted
+      },
       ...ocCardStopped() ? { cardStop: ocTurnCard.lifecycle } : {}
     });
     // hark-retry-dedup-20261206: 回复中途断开后重试——断开前已经显示给用户的文本（重试成功后并入这一步的回复），
@@ -3960,13 +4000,24 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
             ocShellSearchStreak = 0;
             ocThinkRepeatStreak = 0;
             ocThinkRepeatNudges = 0;
+            ocLongThinkNoEditStreak = 0;
+            ocLongThinkWarned = false;
             if (ocTurnCard && Number.isInteger(ocTurnCard.completed)) ocInspectLastCompleted = ocTurnCard.completed;
           } else {
             ocInspectSpinSteps += 1;
             ocInspectRedundantHits += spinSig.redundantSignals;
+            if (stepThink.length >= 6000) {
+              ocLongThinkNoEditStreak += 1;
+              if (!ocLongThinkWarned && ocLongThinkNoEditStreak >= 3) {
+                ocLongThinkWarned = true;
+                messages.push({ role: "user", content: `<system-reminder>\nYou have spent ${ocLongThinkNoEditStreak} consecutive steps writing very long reasoning (6,000+ chars each) with zero file edits. Stop re-summarizing the user's request from scratch: keep your reasoning to a few short sentences and immediately apply the edit via \`apply_patch\` or reply with your concise answer/plan now.\n</system-reminder>` });
+              }
+            } else {
+              ocLongThinkNoEditStreak = 0;
+            }
             if (spinSig.hasShellSearch && (availableToolNames.has("search_files") || availableToolNames.has("read_files"))) {
               ocShellSearchStreak += 1;
-              if (ocShellSearchStreak === 5 || ocShellSearchStreak === 12) {
+              if (ocShellSearchStreak === 4 || ocShellSearchStreak === 8) {
                 messages.push({ role: "user", content: `<system-reminder>\nYou ran read-only shell search/read commands (grep/sed/cat/awk/node -e) ${ocShellSearchStreak} steps in a row. Stop scanning code one command at a time via \`run_command\`—use \`search_files\`, \`find_files\`, and batched \`read_files\` (up to 20 files per call), or proceed immediately to editing/answering.\n</system-reminder>` });
               }
             } else {
@@ -3985,14 +4036,17 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
               messages.push({ role: "user", content: `<system-reminder>\nYou have spent ${ocInspectSpinSteps} consecutive steps on read-only exploration with zero file edits or final reply. Stop gathering extra context—immediately execute your planned change or give the user a clear answer/plan right now.\n</system-reminder>` });
             }
             const hitRedundantStop = ocInspectSpinSteps >= 35 && ocInspectRedundantHits >= 22;
-            const hitPureExploreStop = ocInspectSpinSteps >= 25 || (ocThinkRepeatNudges >= 2 && ocInspectSpinSteps >= 12);
+            const hitLongThinkStop = ocLongThinkNoEditStreak >= 6;
+            const hitPureExploreStop = ocInspectSpinSteps >= 25 || (ocThinkRepeatNudges >= 2 && ocInspectSpinSteps >= 12) || hitLongThinkStop;
             if (hitRedundantStop || hitPureExploreStop) {
               let allowMore = false;
               const reasonBrief = hitRedundantStop
                 ? `连续 ${ocInspectSpinSteps} 步重复执行状态/技能/任务卡核查（累计 ${ocInspectRedundantHits} 次重复核查）`
-                : ocThinkRepeatNudges >= 2
-                  ? `连续 ${ocInspectSpinSteps} 步只读探索且多次复读相同分析，未动手修改或给出回复`
-                  : `连续 ${ocInspectSpinSteps} 步只读探索（0 次代码修改 / 尚未回复）`;
+                : hitLongThinkStop
+                  ? `连续 ${ocLongThinkNoEditStreak} 步超长思考（每步超 6000 字）却零代码修改`
+                  : ocThinkRepeatNudges >= 2
+                    ? `连续 ${ocInspectSpinSteps} 步只读探索且多次复读相同分析，未动手修改或给出回复`
+                    : `连续 ${ocInspectSpinSteps} 步只读探索（0 次代码修改 / 尚未回复）`;
               if (!ocFullAuto && typeof input2.askLoopGuard === "function") {
                 try {
                   const recentNames = completedCalls.map((c) => c.toolName).slice(-4).join(", ");
@@ -4008,6 +4062,8 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
                     ocPureExploreWarned = false;
                     ocThinkRepeatStreak = 0;
                     ocThinkRepeatNudges = 0;
+                    ocLongThinkNoEditStreak = 0;
+                    ocLongThinkWarned = false;
                     messages.push({ role: "user", content: `<system-reminder>\nThe user allowed you to continue briefly after ${reasonBrief}. Do NOT keep spinning—converge immediately, apply your edit or deliver your concise answer/plan.\n</system-reminder>` });
                   }
                 } catch (error2) {

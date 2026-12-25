@@ -2713,7 +2713,8 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
     const viewType='allde.collaboration.conv.'+crypto.randomBytes(6).toString('hex');
     const directory=vscode.Uri.joinPath(context.extensionUri,'media','task-workbench');
     const codicons=richCodiconDir();
-    const panel=vscode.window.createWebviewPanel(viewType,title,vscode.ViewColumn.Active,{enableScripts:true,retainContextWhenHidden:true,localResourceRoots:[directory,context.globalStorageUri,...(codicons?[codicons]:[]),pdfjsDir(context),...richLocalRoots(context)]});
+    const colOpt=Number.isInteger(spec.viewColumn)?spec.viewColumn:vscode.ViewColumn.Active;
+    const panel=vscode.window.createWebviewPanel(viewType,title,spec.preserveFocus?{viewColumn:colOpt,preserveFocus:true}:colOpt,{enableScripts:true,retainContextWhenHidden:true,localResourceRoots:[directory,context.globalStorageUri,...(codicons?[codicons]:[]),pdfjsDir(context),...richLocalRoots(context)]});
     panel.iconPath=new vscode.ThemeIcon('comment-discussion');
     const entry={key,viewType,panel,teamId:tid,channel:ch,title};
     standaloneCollabPanels.set(key,entry);
@@ -2735,11 +2736,13 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
     syncCollabSurfaceStatus();
     return {ok:true,reused:false};
   }
-  async function open(page){
+  async function open(page,opts={}){
     if(page==='rules')void syncRecentWorkspaces();
-    const screen=screens[page];if(!screen)return;const existing=panels.get(page);if(existing){existing.reveal();post(page);if(page==='collaboration')syncCollabSurfaceStatus();return;}
+    const screen=screens[page];if(!screen)return;const existing=panels.get(page);if(existing){existing.reveal(opts.viewColumn,opts.preserveFocus===true);post(page);if(page==='collaboration')syncCollabSurfaceStatus();return;}
     const directory=vscode.Uri.joinPath(context.extensionUri,'media','task-workbench');
-    const codicons=page==='collaboration'?richCodiconDir():null;const panel=vscode.window.createWebviewPanel(screen.viewType,screen.title,vscode.ViewColumn.Active,{enableScripts:true,retainContextWhenHidden:true,localResourceRoots:page==='collaboration'?[directory,context.globalStorageUri,...(codicons?[codicons]:[]),pdfjsDir(context),...richLocalRoots(context)]:[directory,context.globalStorageUri]});
+    const codicons=page==='collaboration'?richCodiconDir():null;
+    const showCol=Number.isInteger(opts.viewColumn)?{viewColumn:opts.viewColumn,preserveFocus:opts.preserveFocus===true}:opts.preserveFocus?{viewColumn:vscode.ViewColumn.Active,preserveFocus:true}:vscode.ViewColumn.Active;
+    const panel=vscode.window.createWebviewPanel(screen.viewType,screen.title,showCol,{enableScripts:true,retainContextWhenHidden:true,localResourceRoots:page==='collaboration'?[directory,context.globalStorageUri,...(codicons?[codicons]:[]),pdfjsDir(context),...richLocalRoots(context)]:[directory,context.globalStorageUri]});
     if(page==='collaboration')panel.iconPath=new vscode.ThemeIcon('organization');
     panels.set(page,panel);
     if(page==='collaboration'){
@@ -3313,8 +3316,39 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
       return { ok: true, targetName: targetLabel, reply };
     }
   };
+  const autoWorkbenchUpdateState = {
+    capture() {
+      const openPages = [];
+      for (const [page, p] of panels.entries()) {
+        const view = page === 'collaboration' ? (collabPanelViews.get('allde.collaboration') || null) : null;
+        openPages.push({ page, viewType: screens[page]?.viewType || '', viewColumn: p?.viewColumn, active: p?.active === true, visible: p?.visible === true, ...(view ? { collabView: { teamId: view.teamId, page: view.page, channel: view.channel } } : {}) });
+      }
+      const standalone = [];
+      for (const entry of standaloneCollabPanels.values()) {
+        standalone.push({ teamId: entry.teamId, channel: entry.channel, title: entry.title, viewColumn: entry.panel?.viewColumn, active: entry.panel?.active === true, visible: entry.panel?.visible === true });
+      }
+      return { openPages, standalone, selectedCollaboration: selected.collaboration || '' };
+    },
+    async restore(saved) {
+      if (!saved || typeof saved !== 'object') return;
+      if (typeof saved.selectedCollaboration === 'string' && saved.selectedCollaboration) {
+        try { teamSelect(saved.selectedCollaboration); } catch {}
+      }
+      for (const item of Array.isArray(saved.openPages) ? saved.openPages : []) {
+        if (item?.page && screens[item.page]) {
+          try { await open(item.page, { viewColumn: item.viewColumn, preserveFocus: !item.active }); } catch {}
+        }
+      }
+      for (const item of Array.isArray(saved.standalone) ? saved.standalone : []) {
+        if (item?.teamId) {
+          try { openStandaloneCollab({ teamId: item.teamId, channel: item.channel, title: item.title, viewColumn: item.viewColumn, preserveFocus: !item.active }); } catch {}
+        }
+      }
+    }
+  };
+  globalThis.__ocAutomationWorkbenchUpdateState = autoWorkbenchUpdateState;
   globalThis.__ocCollabBusApi = collabBusApi;
-  context.subscriptions.push({ dispose() { if (globalThis.__ocCollabBusApi === collabBusApi) delete globalThis.__ocCollabBusApi; } });
+  context.subscriptions.push({ dispose() { if (globalThis.__ocCollabBusApi === collabBusApi) delete globalThis.__ocCollabBusApi; if (globalThis.__ocAutomationWorkbenchUpdateState === autoWorkbenchUpdateState) delete globalThis.__ocAutomationWorkbenchUpdateState; } });
   context.subscriptions.push(memoryScopeStatus,toggleScopeCmd,scopeConfigListener,scopeFolderListener,vscode.commands.registerCommand('allde.collaboration.getStatus',()=>getCollabSurfaceStatus()),vscode.window.onDidChangeWindowState(()=>syncCollabSurfaceStatus()),vscode.commands.registerCommand('allde.collaboration.mergeTaskFiles',arg=>mergeTaskFilesCommand(arg)),vscode.commands.registerCommand('allde.collaboration.cleanupWorktrees',()=>cleanupCollaborationWorktreesCommand()),vscode.commands.registerCommand('allde.rules.open',()=>open('rules')),vscode.commands.registerCommand('allde.persona.manage',id=>showPersonaManager(typeof id==='string'?id:'')),vscode.workspace.onDidChangeConfiguration(e=>{if(e.affectsConfiguration('allde.bridge.tunnelProvider'))postAll();}),vscode.commands.registerCommand('allde.persona.state',()=>personaState()),vscode.commands.registerCommand('allde.persona.pick',surface=>pickPersona(surface)),vscode.commands.registerCommand('allde.persona.select',async(surface,id)=>{/* session-cfg-20261127: 直接设外部（新对话）人设，不弹选择框 */const key=['chat','mcp','collab'].includes(surface)?surface:'chat',state=personaState(),pid=typeof id==='string'?id:'';if(pid&&!state.library.some(x=>x.id===pid))throw Error('人设不存在。');if(pid!==state[key].id){await service.setSurfacePersona(key,pid,state.version,key==='mcp'?state.tunnel:undefined);postAll();}return personaState();}),vscode.commands.registerCommand('allde.collaboration.open',()=>open('collaboration')),{dispose(){if(postAllTimer){clearTimeout(postAllTimer);postAllTimer=null;}delete globalThis.__ocMarkCollabSurfaceSeen;if(globalThis.__ocOnCanvasTouch)globalThis.__ocOnCanvasTouch=prevCanvasTouchHook;try{unsubDuty?.();}catch{}unsubscribe();workers.dispose();for(const panel of panels.values())panel.dispose();panels.clear();for(const entry of standaloneCollabPanels.values())entry.panel.dispose();standaloneCollabPanels.clear();}});
 }
 

@@ -1111,6 +1111,7 @@ var AllDeChatTaskbarBadge = class extends Disposable {
     globalThis.__ocBridgeTasksForTurn = (sessKey, requestId, agentLabel, isLatestActive) => this._matchBridgeTaskForTurn(sessKey, requestId, agentLabel, isLatestActive);
     globalThis.__ocBridgeTaskListForTurn = (sessKey, requestId) => this._matchBridgeTaskListForTurn(sessKey, requestId);
     globalThis.__ocSettleCompletedReplyTask = (requestId, succeeded) => {
+      if (globalThis.__ocSourceUpdateActive === true) return;
       if (!requestId || typeof requestId !== "string" || this._settledReplyRequests.has(requestId)) return;
       this._settledReplyRequests.add(requestId);
       if (this._settledReplyRequests.size > 512) this._settledReplyRequests.delete(this._settledReplyRequests.values().next().value);

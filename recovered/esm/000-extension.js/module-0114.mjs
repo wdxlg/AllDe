@@ -644,7 +644,10 @@ var BridgeManager = class {
       globalThis.__ocBridgeWs = { summary: () => ({ mode: this.readWorkspaceScope(), list: this.ocWsList() }), guard: (paths, isolated, mode) => this.ocWsWriteGuard(paths, isolated, mode), fileScope: (entry) => this.ocEntryFileScope(entry), manage: () => this.ocWsManage() };
       context.subscriptions.push(vscode9.commands.registerCommand("allde.bridge.workspace.manage", () => this.ocWsManage()));
       context.subscriptions.push(vscode9.commands.registerCommand("allde.bridge.workspace.action", (action, value) => this.ocWsAction(action, value))); // hark-ws-ui-20261127
-      context.subscriptions.push(vscode9.commands.registerCommand("allde.bridge.settleChatTurn", (input) => this.dispatcher?.taskStore?.settleChatRequestTasks?.(input?.requestId, { succeeded: input?.succeeded !== false, cancelled: input?.cancelled === true })));
+      context.subscriptions.push(vscode9.commands.registerCommand("allde.bridge.settleChatTurn", (input) => {
+        if (globalThis.__ocUpdatingShutdown === true || globalThis.__ocSourceUpdateDraining === true) return 0;
+        return this.dispatcher?.taskStore?.settleChatRequestTasks?.(input?.requestId, { succeeded: input?.succeeded !== false, cancelled: input?.cancelled === true });
+      }));
       context.subscriptions.push(vscode9.workspace.onDidChangeWorkspaceFolders(() => { this.revision += 1; try { globalThis.__ocBridgeWsChanged?.(); } catch {} }));
       setTimeout(() => { try { globalThis.__ocBridgeWsChanged?.(); } catch {} }, 1500);
       globalThis.__ocAskInDutyChat = async (liveChat, args, signal) => {

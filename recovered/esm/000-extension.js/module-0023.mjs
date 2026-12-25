@@ -122,13 +122,105 @@ function ocPatchWebviewHtml(webview, panel) {
   }
   try { Object.defineProperty(webview, "__ocNarrow", { value: true }); } catch {}
 }
+function ocTrackWebviewPanel(panel, viewType, title) {
+  try {
+    if (!panel || typeof viewType !== "string" || !viewType) return;
+    if (!(globalThis.__ocTrackedWebviewPanels instanceof Map)) {
+      globalThis.__ocTrackedWebviewPanels = /* @__PURE__ */ new Map();
+      globalThis.__ocTrackedWebviewSeq = 0;
+    }
+    const map = globalThis.__ocTrackedWebviewPanels;
+    const entry = {
+      viewType,
+      title: String(title || panel.title || ""),
+      viewColumn: Number.isInteger(panel.viewColumn) ? panel.viewColumn : 1,
+      active: panel.active === true,
+      visible: panel.visible === true,
+      order: ++globalThis.__ocTrackedWebviewSeq
+    };
+    map.set(panel, entry);
+    panel.onDidChangeViewState?.((e) => {
+      const cur = map.get(panel);
+      if (!cur) return;
+      if (Number.isInteger(e.webviewPanel?.viewColumn)) cur.viewColumn = e.webviewPanel.viewColumn;
+      cur.active = e.webviewPanel?.active === true;
+      cur.visible = e.webviewPanel?.visible === true;
+      if (cur.active) cur.order = ++globalThis.__ocTrackedWebviewSeq;
+    });
+    panel.onDidDispose?.(() => { map.delete(panel); });
+  } catch {}
+}
+const OC_UPDATE_SIMPLE_PANEL_COMMANDS = {
+  "allde.providers": "allde.manageProviders",
+  "allde.tools": "allde.manageTools",
+  "allde.commands": "allde.manageCommands",
+  "allde.skills": "allde.manageSkills",
+  "allde.plugins": "allde.managePlugins",
+  "allde.market": "allde.openMarket",
+  "allde.memory": "allde.openMemory",
+  "allde.themes": "allde.manageThemes",
+  "allde.subagents": "allde.manageSubagents",
+  "allde.software": "allde.manageSoftware",
+  "allde.usage": "allde.usage.show"
+};
+function ocCaptureOpenPanelsForUpdate() {
+  const simplePanels = [];
+  let activeViewType = "";
+  let activeOrder = -1;
+  const map = globalThis.__ocTrackedWebviewPanels instanceof Map ? globalThis.__ocTrackedWebviewPanels : null;
+  if (map) {
+    const entries = [...map.values()].sort((a, b) => (a.order || 0) - (b.order || 0));
+    for (const e of entries) {
+      if (e.active && (e.order || 0) >= activeOrder) {
+        activeViewType = e.viewType;
+        activeOrder = e.order || 0;
+      }
+      if (OC_UPDATE_SIMPLE_PANEL_COMMANDS[e.viewType]) {
+        simplePanels.push({ viewType: e.viewType, viewColumn: e.viewColumn, active: e.active === true, order: e.order || 0 });
+      }
+    }
+  }
+  let automationWorkbench = null;
+  let workAutomation = null;
+  try { automationWorkbench = globalThis.__ocAutomationWorkbenchUpdateState?.capture?.() || null; } catch {}
+  try { workAutomation = globalThis.__ocWorkAutomationUpdateState?.capture?.() || null; } catch {}
+  return { simplePanels, automationWorkbench, workAutomation, activeViewType };
+}
+async function ocRestoreOpenPanelsAfterUpdate(vs, savedUi, outputLog) {
+  if (!savedUi || typeof savedUi !== "object") return;
+  const panels = savedUi.panels && typeof savedUi.panels === "object" ? savedUi.panels : null;
+  if (panels) {
+    try { await globalThis.__ocAutomationWorkbenchUpdateState?.restore?.(panels.automationWorkbench); } catch (e) { outputLog?.appendLine?.('[extension] restore automation-workbench panels failed: ' + (e?.message || e)); }
+    try { await globalThis.__ocWorkAutomationUpdateState?.restore?.(panels.workAutomation); } catch (e) { outputLog?.appendLine?.('[extension] restore work-automation panels failed: ' + (e?.message || e)); }
+    for (const item of Array.isArray(panels.simplePanels) ? panels.simplePanels : []) {
+      const cmd = OC_UPDATE_SIMPLE_PANEL_COMMANDS[item?.viewType];
+      if (!cmd) continue;
+      try { await vs.commands.executeCommand(cmd); } catch {}
+    }
+    if (panels.activeViewType && globalThis.__ocTrackedWebviewPanels instanceof Map) {
+      for (const [panel, meta] of globalThis.__ocTrackedWebviewPanels.entries()) {
+        if (meta.viewType === panels.activeViewType) {
+          try { panel.reveal(meta.viewColumn, false); } catch {}
+          break;
+        }
+      }
+    }
+  }
+  if (savedUi.workbench && typeof savedUi.workbench === "object") {
+    try {
+      await vs.commands.executeCommand("allde.chat.restoreUpdateUiSnapshot", savedUi.workbench);
+    } catch (e) {
+      outputLog?.appendLine?.('[extension] restore workbench UI snapshot failed: ' + (e?.message || e));
+    }
+  }
+}
 function ocInstallNarrowWebviewCss(vs) {
   const w = vs.window;
   if (!w || w.__ocNarrowInstalled) return;
   const create = w.createWebviewPanel.bind(w);
-  w.createWebviewPanel = (...args) => { const p = create(...args); try { ocPatchWebviewHtml(p.webview, p); } catch {} return p; };
+  w.createWebviewPanel = (...args) => { const p = create(...args); try { ocPatchWebviewHtml(p.webview, p); ocTrackWebviewPanel(p, args[0], args[1]); } catch {} return p; };
   const reg = w.registerWebviewPanelSerializer?.bind(w);
-  if (reg) w.registerWebviewPanelSerializer = (viewType, ser) => reg(viewType, { ...ser, deserializeWebviewPanel: (panel, state) => { try { ocPatchWebviewHtml(panel.webview, panel); } catch {} return ser.deserializeWebviewPanel(panel, state); } });
+  if (reg) w.registerWebviewPanelSerializer = (viewType, ser) => reg(viewType, { ...ser, deserializeWebviewPanel: (panel, state) => { try { ocPatchWebviewHtml(panel.webview, panel); ocTrackWebviewPanel(panel, viewType, panel.title); } catch {} return ser.deserializeWebviewPanel(panel, state); } });
   try { Object.defineProperty(w, "__ocNarrowInstalled", { value: true }); } catch {}
 }
 
@@ -1044,6 +1136,11 @@ async function activate(context) {
               await updateDelay(50);
             }
           }
+          const uiWorkbench = await Promise.resolve(vscode22.commands.executeCommand('allde.chat.captureUpdateUiSnapshot')).catch(() => null);
+          const uiPanels = ocCaptureOpenPanelsForUpdate();
+          const preservedTasks = (() => {
+            try { return bridge.dispatcher?.taskStore?.preserveForUpdateRestart?.() || null; } catch { return null; }
+          })();
           await Promise.resolve(vscode22.commands.executeCommand('allde.chat.flushBeforeUpdateQuit')).catch(() => {});
           const turns = await chat.prepareForUpdate({ allowFallback: true });
           if (token.isCancellationRequested) return false;
@@ -1051,7 +1148,9 @@ async function activate(context) {
           const savedAt = Date.now();
           const id = cryptoSync.randomUUID();
           const payload = { version: 2, id, scope, savedAt, packageId: release.packageId, sourceCommit: release.sourceCommit,
-            bridge: bridgeStateForUpdate(savedAt), chat: { turns, savedAt } };
+            bridge: bridgeStateForUpdate(savedAt), chat: { turns, savedAt },
+            ...(preservedTasks ? { tasks: preservedTasks } : {}),
+            ui: { panels: uiPanels, workbench: uiWorkbench, savedAt } };
           fsSync.mkdirSync(pathSync.dirname(resumeFile), { recursive: true });
           const tmp = resumeFile + '.' + cryptoSync.randomUUID();
           try {
@@ -1649,6 +1748,27 @@ async function activate(context) {
     return false;
   }).catch(() => { output2.appendLine('[extension] Bridge initialization unavailable'); return false; });
   const resumeChat = diskResume?.chat;
+  // update-lossless-20261226: revive active task cards immediately after update restart so they never appear stopped/interrupted.
+  if (diskResume && (diskResume.tasks || resumeChat?.turns?.length)) {
+    void bridgeReady.then(() => {
+      try {
+        const revivedCount = bridge.dispatcher?.taskStore?.restoreAfterUpdateRestart?.(diskResume.tasks, resumeChat?.turns);
+        if (revivedCount > 0) output2.appendLine(`[extension] restored ${revivedCount} active task card(s) across source update`);
+      } catch (err) {
+        output2.appendLine('[extension] task card restore after update failed: ' + (err?.message || err));
+      }
+    }).catch(() => {});
+  }
+  // update-lossless-20261226: restore previously open AllDe panels, active tab, sidebar/panel visibility, chat session, draft & scroll position.
+  const hasSavedUpdateUi = Boolean(diskResume?.ui && typeof diskResume.ui === "object" && (Date.now() - Number(diskResume.ui.savedAt || diskResume.savedAt || 0) < 10 * 60 * 1e3));
+  if (hasSavedUpdateUi) {
+    void (async () => {
+      await Promise.race([bridgeReady, updateDelay(800)]);
+      await updateDelay(250);
+      if (globalThis.__ocUpdatingShutdown) return;
+      await ocRestoreOpenPanelsAfterUpdate(vscode22, diskResume.ui, output2);
+    })().catch((err) => output2.appendLine('[extension] update UI restore failed: ' + (err?.message || err)));
+  }
   if (resumeChat && Array.isArray(resumeChat.turns) && resumeChat.turns.length) {
     if (Date.now() - Number(resumeChat.savedAt || 0) < 10 * 60 * 1e3) {
       output2.appendLine(`[extension] auto-resuming ${resumeChat.turns.length} active chat turn(s) after source update`);
@@ -1706,6 +1826,7 @@ async function activate(context) {
               const res = await vscode22.commands.executeCommand('allde.chat.resumeAfterUpdate', {
                 sessionResource: sr, requestId: turn.requestId, checkpointId: turn.checkpointId,
                 ...(turn.dutyTaskId ? { dutyTaskId: turn.dutyTaskId } : {}), seamless: true, verifiedUpdateHandoff: true,
+                ...(hasSavedUpdateUi ? { preserveLayout: true } : {}),
                 model: { vendor: turn.vendor, id: turn.providerModelId || turn.modelId }
               });
               if (res?.dispatched || res?.alreadyRunning || ticket.claimed) {

@@ -100,8 +100,18 @@ export function usageReportHtml(options = {}) {
 export function registerUsageCommand() {
   if (globalThis.__ocUsageCommand) return;
   globalThis.__ocUsageCommand = true;
-  // perf-first-chat step02: 用量页只在用户执行命令时打开；重启时编辑器恢复出来的旧用量页直接关掉。
-  try { vscodeU.window.registerWebviewPanelSerializer?.("allde.usage", { async deserializeWebviewPanel(panel) { panel.dispose(); } }); } catch {}
+  // update-lossless-20261226: preserve usage panel across restarts instead of disposing it.
+  try {
+    vscodeU.window.registerWebviewPanelSerializer?.("allde.usage", {
+      async deserializeWebviewPanel(panel) {
+        panel.iconPath = new vscodeU.ThemeIcon("graph");
+        let lastHtml = "";
+        const render = () => { const next = usageReportHtml(); if (next === lastHtml) return; lastHtml = next; panel.webview.html = next; };
+        render();
+        panel.onDidChangeViewState((e) => { if (e.webviewPanel.visible) render(); });
+      }
+    });
+  } catch {}
   vscodeU.commands.registerCommand("allde.usage.show", async () => {
     const panel = vscodeU.window.createWebviewPanel("allde.usage", "模型用量", vscodeU.ViewColumn.Active, { enableScripts: false, retainContextWhenHidden: false });
     panel.iconPath = new vscodeU.ThemeIcon("graph");
