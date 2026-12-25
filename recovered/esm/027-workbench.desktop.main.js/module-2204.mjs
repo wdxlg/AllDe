@@ -2562,24 +2562,26 @@ var ChatInputPart = class extends Disposable {
     );
     this.contextUsageWidgetContainer.appendChild(this.contextUsageWidget.domNode);
     // hark-quota-chip-20261214: 当前模型提供商的额度（有限额 → 进度条，纯充值 → 余额，模型助手 → 号池；没有额度信息时隐藏），悬停详情同上下文指示
-    try {
-      installAllDeQuotaChipCommands(OcQuotaCommandsRegistry);
-      const ocQuotaServices = this.instantiationService.invokeFunction((accessor) => ({ hoverService: accessor.get(OcQuotaHoverService), commandService: accessor.get(OcQuotaCommandService) }));
-      this.alldeQuotaChip = this._register(new AllDeQuotaChip(ocQuotaServices));
-      // hark-quota-ui-20261214: 额度在左、上下文在右
-      this.contextUsageWidgetContainer.insertBefore(this.alldeQuotaChip.domNode, this.contextUsageWidget.domNode);
-      const goalChip = createGoalChip(this.contextUsageWidgetContainer, ocQuotaServices.commandService, OcQuotaCommandsRegistry, ocQuotaServices.hoverService);
-      this._register(goalChip);
-      // 跟随输入框会话；新建、切换历史、删除最后一轮均会重新计算。
-      this._register(autorun((reader) => {
-        const model = this._currentSessionModelObservable.read(reader);
-        const request = model?.lastRequestObs.read(reader);
-        const resource = model?.sessionResource || this._currentSessionResourceObservable.read(reader);
-        goalChip.bind(resource?.toString());
-        this.alldeQuotaChip.setModel(this._currentLanguageModel.read(reader), request?.id || "", request ? resource?.toString() || "" : "");
-      }));
-    } catch (error) {
-      onUnexpectedError(error);
+    if (!this.inline) {
+      try {
+        installAllDeQuotaChipCommands(OcQuotaCommandsRegistry);
+        const ocQuotaServices = this.instantiationService.invokeFunction((accessor) => ({ hoverService: accessor.get(OcQuotaHoverService), commandService: accessor.get(OcQuotaCommandService) }));
+        this.alldeQuotaChip = this._register(new AllDeQuotaChip(ocQuotaServices));
+        // hark-quota-ui-20261214: 额度在左、上下文在右
+        this.contextUsageWidgetContainer.insertBefore(this.alldeQuotaChip.domNode, this.contextUsageWidget.domNode);
+        const goalChip = createGoalChip(this.contextUsageWidgetContainer, ocQuotaServices.commandService, OcQuotaCommandsRegistry, ocQuotaServices.hoverService);
+        this._register(goalChip);
+        // 跟随输入框会话；新建、切换历史、删除最后一轮均会重新计算。
+        this._register(autorun((reader) => {
+          const model = this._currentSessionModelObservable.read(reader);
+          const request = model?.lastRequestObs.read(reader);
+          const resource = model?.sessionResource || this._currentSessionResourceObservable.read(reader);
+          goalChip.bind(resource?.toString());
+          this.alldeQuotaChip.setModel(this._currentLanguageModel.read(reader), request?.id || "", request ? resource?.toString() || "" : "");
+        }));
+      } catch (error) {
+        onUnexpectedError(error);
+      }
     }
     if (this.options.enableImplicitContext && !this._implicitContext) {
       this._implicitContext = this._register(
@@ -2872,6 +2874,16 @@ var ChatInputPart = class extends Disposable {
         getOverflowAction: (action, getAnchor) => getOverflowAction(action, MenuId.ChatInput, inputOverflowPickerHandlers, getAnchor, toolbarsContainer)
       },
       actionViewItemProvider: (action, options4) => {
+        if (this.inline && action instanceof MenuItemAction && (
+          action.id === OpenModelPickerAction.ID ||
+          action.id === OpenModePickerAction.ID ||
+          action.id === OpenSessionTargetPickerAction.ID ||
+          action.id === OpenDelegationPickerAction.ID ||
+          action.id === ChatSessionPrimaryPickerAction.ID ||
+          action.id === OcSubagentOptionsAction.ID
+        )) {
+          return new HiddenActionViewItem(action);
+        }
         if (this.chatPhoneInputPresenter.enabled.get()) {
           if (action.id === OpenModelPickerAction.ID && action instanceof MenuItemAction) {
             if (!this._currentLanguageModel.get()) {

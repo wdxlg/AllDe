@@ -1627,7 +1627,7 @@ var ChatWidget = class extends Disposable {
       } else {
         this.inputPart.element.classList.add("editing");
       }
-      if (currentElement.modelId) {
+      if (isInput && currentElement.modelId) {
         void this.input.requestModelByIdentifier(currentElement.modelId);
       }
       this.inputPart.toggleChatInputOverlay(!isInput);
@@ -2429,11 +2429,11 @@ var ChatWidget = class extends Disposable {
     const isEditing = this.viewModel?.editing;
     const submittedFromEditing = shouldUnlockChatPetRequestRevision(isEditing !== void 0, isUserQuery);
     const isInlineEdit = isEditing && this.configurationService.getValue("chat.editRequests") !== "input";
-    const editedModelRequestOptions = isInlineEdit ? this.getSelectedModelRequestOptions() : void 0;
-    const editedModeKind = isInlineEdit ? this.input.currentModeKind : void 0;
-    const editedModeInfo = isInlineEdit ? this.input.currentModeInfo : void 0;
-    const editedModeRequestOptions = isInlineEdit ? this.getModeRequestOptions() : void 0;
-    const editedInstructionRouting = isInlineEdit ? this._getInstructionRouting() : void 0;
+    const editedModelRequestOptions = void 0;
+    const editedModeKind = void 0;
+    const editedModeInfo = void 0;
+    const editedModeRequestOptions = void 0;
+    const editedInstructionRouting = void 0;
     let cancelledCurrentRequest = false;
     if (isEditing) {
       this.inputPart?.clearToolConfirmationCarousel();

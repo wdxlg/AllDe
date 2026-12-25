@@ -2793,6 +2793,15 @@ var ChatInputPart = class extends Disposable {
         getOverflowAction: (action, getAnchor) => getOverflowAction(action, MenuId.ChatInput, inputOverflowPickerHandlers, getAnchor, toolbarsContainer)
       },
       actionViewItemProvider: (action, options4) => {
+        if (this.inline && action instanceof MenuItemAction && (
+          action.id === OpenModelPickerAction.ID ||
+          action.id === OpenModePickerAction.ID ||
+          action.id === OpenSessionTargetPickerAction.ID ||
+          action.id === OpenDelegationPickerAction.ID ||
+          action.id === ChatSessionPrimaryPickerAction.ID
+        )) {
+          return new HiddenActionViewItem(action);
+        }
         if (this.chatPhoneInputPresenter.enabled.get()) {
           if (action.id === OpenModelPickerAction.ID && action instanceof MenuItemAction) {
             if (!this._currentLanguageModel.get()) {

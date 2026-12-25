@@ -446,6 +446,9 @@ export function ocEnsureReplyEnhanceStyles(doc) {
     & > .chat-request-timestamp-container, & > .checkpoint-restore-container { grid-column: 1 / -1; }
   }
 }
+.interactive-item-container.interactive-request.editing > .chat-request-timestamp-container {
+  display: none !important;
+}
 /* === Antigravity-style Callouts (default + custom, on-demand) === */
 .interactive-session .rendered-markdown blockquote[data-severity],
 .rendered-markdown blockquote[data-severity] {
