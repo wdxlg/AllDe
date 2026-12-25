@@ -1,4 +1,4 @@
-import { buildMcpConnectionPrompt, buildTaskHandoffPrompt } from "./task-handoff-prompts.mjs";
+import { buildMcpConnectionPrompt, buildTaskHandoffPrompt, isLegacyTaskMcpPrompt } from "./task-handoff-prompts.mjs";
 import { createLocalAssistantSourceLink } from './assistant-source-local.mjs';
 import { createAutomationService } from './automation-store.mjs';
 import { registerAutomationWorkbench } from './automation-workbench.mjs';
@@ -1367,7 +1367,8 @@ async function activate(context) {
       if (input.includeMcp) {
         if (status.state !== "running" || !status.publicUrl) throw new Error("Bridge 未运行，无法复制有效连接地址；可复制不含地址的接班提示词。");
         const custom = vscode22.workspace.getConfiguration("allde").get("bridge.copyPromptText", "");
-        text = buildMcpConnectionPrompt(String(status.publicUrl).trim(), typeof custom === "string" && custom.trim() ? custom.trim() : void 0) + "\n\n" + handoff;
+        const trimmedCustom = typeof custom === "string" ? custom.trim() : "";
+        text = buildMcpConnectionPrompt(String(status.publicUrl).trim(), trimmedCustom && !isLegacyTaskMcpPrompt(trimmedCustom) ? trimmedCustom : void 0) + "\n\n" + handoff;
       }
       await vscode22.env.clipboard.writeText(text);
       if (fork) {

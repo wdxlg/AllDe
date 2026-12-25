@@ -826,7 +826,7 @@ var BridgeToolDispatcher = class {
     try {
       const raw = String(rawToolName || "");
       if (raw.startsWith("ext__") && !this.findCustomToolSafe(raw)) return false;
-      const own = [SET_TODOS_TOOL, UPDATE_PLAN_TOOL, REPORT_PROGRESS_TOOL, SEND_NOTIFICATION_TOOL, BRIDGE_BATCH_TOOL, CONFIGURE_MCP_TOOL, SHADOW_CHECKPOINT_TOOL, SPEC_MODE_TOOL, CLAIM_FILES_TOOL];
+      const own = [SET_TODOS_TOOL, REPORT_PROGRESS_TOOL, SEND_NOTIFICATION_TOOL, BRIDGE_BATCH_TOOL, CONFIGURE_MCP_TOOL, SHADOW_CHECKPOINT_TOOL, SPEC_MODE_TOOL, CLAIM_FILES_TOOL];
       let found = false;
       for (const name of new Set([raw, this.guardToolName(raw)])) {
         const def = own.find((tool) => tool?.name === name) ?? BRIDGE_TOOL_DEFINITIONS.find((tool) => tool.name === name) ?? getIdeToolDefinition(name) ?? this.findCustomToolSafe(name) ?? this.deps.nativeRea?.definition?.(name);
@@ -840,7 +840,7 @@ var BridgeToolDispatcher = class {
   }
   /** Canonical tool name for the guards; never throws. */
   guardToolName(rawToolName) {
-    try { return normalizeFileToolName(resolveBridgeToolName(String(rawToolName || ""), (name) => BRIDGE_TOOL_DEFINITIONS.some((tool) => tool.name === name) || isFileToolName(name) || name === SET_TODOS_TOOL.name || name === UPDATE_PLAN_TOOL.name || name === REPORT_PROGRESS_TOOL.name)); } catch { return String(rawToolName || ""); }
+    try { return normalizeFileToolName(resolveBridgeToolName(String(rawToolName || ""), (name) => BRIDGE_TOOL_DEFINITIONS.some((tool) => tool.name === name) || isFileToolName(name) || name === SET_TODOS_TOOL.name || name === REPORT_PROGRESS_TOOL.name)); } catch { return String(rawToolName || ""); }
   }
   /** Timeout class for one call: write / search / read / rea / external / other. */
   guardCategory(rawToolName, name) {
@@ -1743,17 +1743,17 @@ var BridgeToolDispatcher = class {
     return { title: pub.title, state: pub.state };
   }
   async handleToolCallTracked(rawToolName, args, extra) {
-    const resolvedToolName = resolveBridgeToolName(rawToolName, (name) => BRIDGE_TOOL_DEFINITIONS.some(tool => tool.name === name) || name === SET_TODOS_TOOL.name || name === UPDATE_PLAN_TOOL.name || name === REPORT_PROGRESS_TOOL.name || isFileToolName(name) || isFileToolCompatibilityAlias(name) || !BRIDGE_EXCLUDED_TOOL_NAMES.has(name) && getIdeToolDefinition(name) !== void 0 || name === CONFIGURE_MCP_TOOL.name || name === SHADOW_CHECKPOINT_TOOL.name || name === SPEC_MODE_TOOL.name || name === CLAIM_FILES_TOOL.name || this.findCustomToolSafe(name) !== void 0 || this.deps.externalMcp?.hasBinding(name) === true || this.deps.nativeRea?.hasBinding(name) === true);
+    const resolvedToolName = resolveBridgeToolName(rawToolName, (name) => BRIDGE_TOOL_DEFINITIONS.some(tool => tool.name === name) || name === SET_TODOS_TOOL.name || name === REPORT_PROGRESS_TOOL.name || isFileToolName(name) || isFileToolCompatibilityAlias(name) || !BRIDGE_EXCLUDED_TOOL_NAMES.has(name) && getIdeToolDefinition(name) !== void 0 || name === CONFIGURE_MCP_TOOL.name || name === SHADOW_CHECKPOINT_TOOL.name || name === SPEC_MODE_TOOL.name || name === CLAIM_FILES_TOOL.name || this.findCustomToolSafe(name) !== void 0 || this.deps.externalMcp?.hasBinding(name) === true || this.deps.nativeRea?.hasBinding(name) === true);
     const toolName = rawToolName.startsWith("ext__") && !this.findCustomToolSafe(rawToolName) && !this.deps.externalMcp?.hasBinding(rawToolName) ? rawToolName : normalizeFileToolName(resolvedToolName);
     const taskOwnerId = extra.taskOwnerId ?? extra.commandOwnerId;
-    if (this.taskStore.isOwnerHandedOff?.(taskOwnerId) && !new Set([SET_TODOS_TOOL.name, UPDATE_PLAN_TOOL.name, REPORT_PROGRESS_TOOL.name, "start", "bridge_get_effective_rules", "bridge_acknowledge_rules", "cancel_command"]).has(toolName)) {
+    if (this.taskStore.isOwnerHandedOff?.(taskOwnerId) && !new Set([SET_TODOS_TOOL.name, REPORT_PROGRESS_TOOL.name, "start", "cancel_command"]).has(toolName)) {
       return { isError: true, content: [{ type: "text", text: "TASK_HANDED_OFF: 此对话的任务已被新对话接班，本对话的执行已中断。请停止继续操作并向用户说明；新工作用 set_todos new_task=true 开始。" }], structuredContent: { error: { code: "TASK_HANDED_OFF", message: "TASK_HANDED_OFF: 此对话的任务已被新对话接班，本对话的执行已中断。请停止继续操作并向用户说明；新工作用 set_todos new_task=true 开始。" } } };
     }
     const waiting = this.taskStore.outstandingForOwner(taskOwnerId);
     // Owner-scoped, server-side fail-closed gate. Only checking user answers,
     // communicating wait status, reading rules and cancelling unsafe commands remain available.
     const waitingExceptions = new Set(["bridge_ask_user", "report_progress", SEND_NOTIFICATION_TOOL_NAME,
-      "start", "bridge_get_effective_rules", "bridge_acknowledge_rules", "cancel_command"]);
+      "start", "cancel_command"]);
     // A pending task-board question must not lock out its owner's duty reconnect/check/leave.
     const dutyControl = toolName === "duty" ? (args?.action || args?.status || (args?.task_id ? "check" : "wait"))
       : toolName === "duty_report" ? args?.status : toolName === "duty_wait" ? "wait" : toolName === "duty_leave" ? "leave" : "";
@@ -1784,7 +1784,7 @@ var BridgeToolDispatcher = class {
     if (toolName === "handoff" && args?.action === "takeover") {
       return this.handleHandoffTakeover(args, extra, taskOwnerId);
     }
-    if (toolName === SET_TODOS_TOOL.name || toolName === UPDATE_PLAN_TOOL.name || toolName === REPORT_PROGRESS_TOOL.name || toolName === "bridge_ask_user") {
+    if (toolName === SET_TODOS_TOOL.name || toolName === REPORT_PROGRESS_TOOL.name || toolName === "bridge_ask_user") {
       if (toolName === "bridge_ask_user" && args && typeof args === "object" && args.mode !== "check") {
         const normOpt = (o, idx) => {
           if (!o || typeof o !== "object") return { id: "opt_" + (idx + 1), label: String(o ?? "选项 " + (idx + 1)) };
@@ -2304,7 +2304,7 @@ var BridgeToolDispatcher = class {
       if (toolName === "tool_search" || toolName === "tool_describe" || toolName === "tool_call") {
         const searchable = [
           ...BRIDGE_TOOL_DEFINITIONS,
-          ...[SET_TODOS_TOOL, UPDATE_PLAN_TOOL, REPORT_PROGRESS_TOOL, SHADOW_CHECKPOINT_TOOL, SPEC_MODE_TOOL, CLAIM_FILES_TOOL, SEND_NOTIFICATION_TOOL].filter((t) => t && !BRIDGE_TOOL_DEFINITIONS.some((b) => b.name === t.name))
+          ...[SET_TODOS_TOOL, REPORT_PROGRESS_TOOL, SHADOW_CHECKPOINT_TOOL, SPEC_MODE_TOOL, CLAIM_FILES_TOOL, SEND_NOTIFICATION_TOOL].filter((t) => t && !BRIDGE_TOOL_DEFINITIONS.some((b) => b.name === t.name))
         ];
         if (toolName === "tool_search") {
           const hits = searchLazyBridgeTools(searchable, args?.query, args?.limit);
@@ -2366,7 +2366,7 @@ var BridgeToolDispatcher = class {
     const calls = Array.isArray(value?.calls) ? value.calls : [];
     const continueOnError = value?.continue_on_error === true;
     const parallelReadonly = value?.parallel_readonly !== false;
-    const readonlyBatchable = new Set(["read_files", "read_file", "read_image", "find_files", "search_files", "list_directory", "get_diagnostics", "list_skills", "bridge_get_effective_rules"]);
+    const readonlyBatchable = new Set(["read_files", "read_file", "read_image", "find_files", "search_files", "list_directory", "get_diagnostics", "list_skills"]);
     for (let i = 0; i < calls.length; i++) {
       const item = calls[i];
       const rawSub = typeof item?.tool === "string" ? item.tool.trim() : "";

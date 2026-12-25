@@ -7,7 +7,6 @@ export const LAZY_BRIDGE_CORE_TOOLS = new Set([
   "start",
   "handoff",
   "set_todos",
-  "update_plan",
   "report_progress",
   "bridge_ask_user",
   "bridge_batch",
@@ -19,10 +18,14 @@ export const LAZY_BRIDGE_CORE_TOOLS = new Set([
   "list_directory",
   "run_command",
   "get_command_output",
+  "cancel_command",
+  "lsp",
+  "get_diagnostics",
+  "list_skills",
+  "bridge_memory_recall",
+  "allde_control",
+  "allde_ai_chat",
   "duty",
-  "chat_send",
-  "chat_read",
-  "chat_wait",
   "wait_result"
 ]);
 
@@ -116,16 +119,32 @@ export function filterLazyBridgeTools(allTools) {
   return [...kept, ...metas];
 }
 
+function lazyToolGroup(name) {
+  if (/^bridge_memory_/.test(name)) return "记忆";
+  if (/^(?:see_now|visible_browser|desktop_|read_image)/.test(name)) return "桌面/视觉";
+  if (/^(?:send_command_input|list_commands|wait|present_files|bridge_checkpoints|claim_files|spec_mode|bridge_list_workspaces|bridge_use_workspace)/.test(name)) return "终端/文件";
+  if (/^(?:chat_|duty)/.test(name)) return "群聊/值守";
+  if (/^(?:automation_|workflow_|work_|bridge_search_sessions|list_workspace_tasks)/.test(name)) return "自动化/记录";
+  return "其他";
+}
+
 export function buildLazyBridgeInstructions(allTools) {
   const unlisted = (Array.isArray(allTools) ? allTools : []).filter(
     (t) => t && typeof t.name === "string" && !LAZY_BRIDGE_CORE_TOOLS.has(t.name) && !LAZY_BRIDGE_META_NAMES.has(t.name)
   );
   const lines = [
-    "## 工具按需加载（Lazy Mode）",
-    "tools/list 仅直列核心工具；其余工具先用 `tool_search` / `tool_describe(names=[...])` 查参数，再用 `tool_call(name, arguments)`（或按原名直调）。"
+    "## 按需工具（Lazy Mode）",
+    "tools/list 仅直列核心工具；其余工具先 `tool_search` / `tool_describe(names=[...])` 查参数，再用 `tool_call(name, arguments)`（或直接按名调用）。"
   ];
   if (unlisted.length) {
-    lines.push("按需工具目录：" + unlisted.slice(0, 60).map((t) => `${t.name}（${oneSentenceToolSummary(t).slice(0, 36)}）`).join("；") + (unlisted.length > 60 ? ` 等共 ${unlisted.length} 个（用 tool_search 查看全部）` : ""));
+    const groups = new Map();
+    for (const t of unlisted.slice(0, 80)) {
+      const g = lazyToolGroup(t.name);
+      if (!groups.has(g)) groups.set(g, []);
+      groups.get(g).push(t.name);
+    }
+    for (const [g, names] of groups) lines.push(`- [${g}] ${names.join(", ")}`);
+    if (unlisted.length > 80) lines.push(`- （其余 ${unlisted.length - 80} 个用 tool_search 查看）`);
   }
   return lines.join("\n");
 }

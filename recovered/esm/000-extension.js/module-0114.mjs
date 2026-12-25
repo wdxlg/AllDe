@@ -611,6 +611,7 @@ var BridgeManager = class {
       recordAssistantConnection: binding => this.assistantSources.recordConnection(binding).catch(() => this.output.appendLine('[bridge] Connection receipt unavailable; no inferred reconnect reminder.')),
       bindAssistantSource: (owner,binding) => this.assistantSources.bindOwner(owner,binding),
       dispatchToolCall: (name, args, extra) => this.ocWsToolCall(name, args) ?? this.dispatcher.dispatch(name, args, extra), // hark-ws-v2-20261127
+      readEffectiveRules: (ownerId) => this.automation ? this.automation.getRules(ownerId) : null,
       // 建议11：bridge_ask_user 同时走 MCP elicitation（默认关闭）。
       elicitationEnabled: () => vscode9.workspace.getConfiguration("allde").get("bridge.elicitation", false) === true,
       beginRemoteConversation: (ownerId) => this.dispatcher.beginRemoteConversation(ownerId),
@@ -621,7 +622,7 @@ var BridgeManager = class {
       // duty-watch-20261210: early return (call_id + wait_result) and watch keep-alive; 0 turns early return off, no maximum.
       longCall: () => { const c = vscode9.workspace.getConfiguration("allde"); return { returnAfterMs: Number(c.get("bridge.longCallReturnSeconds", 85)) * 1e3, orphanMs: Number(c.get("bridge.longCallOrphanSeconds", 30)) * 1e3, keepAliveMs: Number(c.get("bridge.watchKeepAliveSeconds", 15)) * 1e3, watch: c.get("bridge.dutyWatch", true) !== false }; },
       compactToolList: () => vscode9.workspace.getConfiguration("allde").get("bridge.compactToolList", true) !== false,
-      lazyToolMode: () => vscode9.workspace.getConfiguration("allde").get("bridge.lazyToolMode", false) === true,
+      lazyToolMode: () => vscode9.workspace.getConfiguration("allde").get("bridge.lazyToolMode", true) !== false,
       autoClampWebWait: () => vscode9.workspace.getConfiguration("allde").get("bridge.autoClampWebWait", true) !== false,
       slimToolSchemas: () => { /*meow:slimdep*/ const c = vscode9.workspace.getConfiguration("allde"); const budget = Number(c.get("bridge.slimToolSchemasBudget", 6e3)); return { enabled: c.get("bridge.slimToolSchemas", true) !== false, budgetTokens: Number.isFinite(budget) && budget >= 1e3 ? budget : 6e3 }; },
       log: (message2) => this.output.appendLine(message2),
@@ -1313,7 +1314,7 @@ var BridgeManager = class {
     // 建议7 + 改前单文件留底 + 文件预占：任一检查点开关启用时提供 bridge_checkpoints；文件占用未关闭时提供 claim_files。
     const tools = [...BRIDGE_TOOL_DEFINITIONS, ...(this.stepCheckpointsEnabled() || this.checkpointsEnabled()) ? [SHADOW_CHECKPOINT_TOOL] : [], ...(this.fileClaimsMode() !== "off" ? [CLAIM_FILES_TOOL] : []), ...this.specModeEnabled() ? [SPEC_MODE_TOOL] : [], ...this.nativeRea.definitionsForHost()];
     try { return this.automation ? this.automation.filterAvailableTools(tools) : tools; }
-    catch { return tools.filter(tool => !this.automation?.hasTool(tool.name) || ['start','bridge_get_effective_rules','bridge_acknowledge_rules'].includes(tool.name)); }
+    catch { return tools.filter(tool => !this.automation?.hasTool(tool.name) || tool.name === 'start'); }
   }
   async nativeWorkerToolDefinitions() {
     const builtins = this.availableBuiltinToolDefinitions();
@@ -1546,7 +1547,7 @@ var BridgeManager = class {
     const cfg = vscode9.workspace.getConfiguration("allde");
     const compact = Boolean(opts?.compact) && cfg.get("bridge.compactHandshake", true) !== false;
     const custom = this.automation ? this.automation.describe(ownerId, { compact }) : this.readCustomInstructions();
-    const lazyNote = cfg.get("bridge.lazyToolMode", false) === true ? `\n\n${buildLazyBridgeInstructions(this.availableBuiltinToolDefinitions())}` : "";
+    const lazyNote = cfg.get("bridge.lazyToolMode", true) !== false ? `\n\n${buildLazyBridgeInstructions(this.availableBuiltinToolDefinitions())}` : "";
     const builtIn = `${compact ? BRIDGE_SERVER_INSTRUCTIONS_COMPACT : BRIDGE_SERVER_INSTRUCTIONS}${lazyNote}
 
 ${bridgeWorkspaceScopeInstructions(this.readWorkspaceScope())}`;

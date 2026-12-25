@@ -14,7 +14,7 @@ import { listAiSkills, skillSources, setAiSkillsEnabled, setAiSkillEnabled, crea
 init_define_ALLDE_BUILD_INFO();
 // AllDe memory-step01: 记忆库窗口用到的记忆与接班提示词工具
 import { getMemoryDir, ensureMemoryDir, brief, searchMemory, appendNote, appendPin, appendRequirement, appendDecision, appendLog, updateRequirementStatus, forget, promoteMemory, withMemoryLock, listTaskMemories, searchMemorySources } from "./project-memory.mjs";
-import { buildTaskHandoffPrompt, buildMcpConnectionPrompt } from "./task-handoff-prompts.mjs";
+import { buildTaskHandoffPrompt, buildMcpConnectionPrompt, isLegacyTaskMcpPrompt } from "./task-handoff-prompts.mjs";
 import { ensureNativeHelperSync } from "./native-helper.mjs";
 import { OC_PARAM_WEBVIEW_CSS, OC_PARAM_WEBVIEW_JS, ocNormalizeParamGroups, ocParamItemsFromDeclared } from "./model-param-config.mjs";
 import { getSharedSoftwareManager, DEFAULT_REMOTE_MANIFEST_URLS } from "./software-manager.mjs";

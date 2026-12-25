@@ -328,7 +328,7 @@ const DEFAULT_TEMPLATES = {
 - 按需深挖：遇到具体历史模块、决策或上下文缺失时，优先调用 \`bridge_memory_recall\` 或 \`bridge_memory_search\` 按关键词精确召回。
 - 随手记更新：发现重要结论、新需求、架构变更或排障经验，及时用 \`bridge_memory_append\`（note/req/decide/log）写入；过时结论用 \`bridge_memory_forget\` 标记 \`[已作废]\`，不物理删改历史。
 - 严格隔离：项目记忆仅存于当前工作区 \`.allde-project/\`，临时/整机 MCP 记忆存于 \`scratch-memory\`；严禁读写 \`.codex-project\`。
-- 换班交接：任务完成、受阻或对话过长前，调用 \`bridge_memory_handoff\` 更新 \`HANDOFF.md\` 的「下一步（接班必看）」，确保零断层续接。
+- 换班交接：任务完成、受阻或对话过长前，调用 \`handoff(action="save")\` 更新交接卡与 \`HANDOFF.md\` 的「下一步（接班必看）」，确保零断层续接。
 - 固定在场：身份、硬约束、当前承诺用 \`bridge_memory_append\` kind=pin 钉入 PINNED.md（上限 25 条，每次开工随 brief 首段注入），过时用 kind=unpin 作废。
 - 检索范围：\`bridge_memory_search\` / \`bridge_memory_recall\` 默认 scope=workspace（只读合并本工作区项目记忆与其他执行者最新检查点/交接，逐条标注来源），scope=task 只查本槽位，scope=all 再加全部临时桶；配置 ALLDE_MEMORY_EMBED_URL/MODEL（密钥仅用环境变量 ALLDE_MEMORY_EMBED_KEY）后自动启用语义混合检索（mode=hybrid），未配置或超时回退 lexical。
 - 自动待确认：交接与任务卡归档会把决策、约束、需求状态变化提取为 \`[自动·待确认]\` 随手记；核实后用 \`bridge_memory_append\` kind=confirm（text=关键词）确认，错误的用 \`bridge_memory_forget\` 作废。
@@ -1074,7 +1074,7 @@ export function brief(memoryDir, maxLines = 230, options = {}) {
     `- STATE ${observation.state_readable ? `rev ${observation.memory_revision}` : '无法可靠读取（请检查原文件）'} · HANDOFF 文件时间 ${shortIso(observation.handoff_modified_at)} · 其后 ${observation.later_record_count} 条记录（只观察记忆文件，未核验 Git/源码/测试；未提示过期不等于最新）`
   ];
   if (gap.stale) {
-    obsLines.push(`- ⚠ 交接单可能过期：HANDOFF.md 之后已有 ${gap.postEntries.length} 条新记录（距上次更新 ${gap.ageMinutes} 分钟），见「断层补充」并适时调用 bridge_memory_handoff。`);
+    obsLines.push(`- ⚠ 交接单可能过期：HANDOFF.md 之后已有 ${gap.postEntries.length} 条新记录（距上次更新 ${gap.ageMinutes} 分钟），见「断层补充」并适时调用 handoff(action="save")。`);
   }
   add('现在看到的（本次读取的记忆状态）', obsLines, obsLines.length, obsLines.length);
 
@@ -4007,22 +4007,13 @@ const makeMemTool = (name, title, description, inputSchema, readOnly = false) =>
 });
 
 export const READ_ONLY_MEMORY_TOOL_NAMES = new Set([
-  'bridge_memory_brief',
   'bridge_memory_recall',
   'bridge_memory_search',
   'bridge_memory_status',
-  'bridge_memory_digest',
-  'bridge_memory_selftest'
+  'bridge_memory_digest'
 ]);
 
 export const MEMORY_TOOL_DEFINITIONS = [
-  makeMemTool(
-    'bridge_memory_brief',
-    '读取开工记忆',
-    '读取当前项目（.allde-project）或临时记忆桶的开工精简简报（<=230 行，含 PINNED、交接下一步、活跃需求、待确认与近期随手记）。',
-    objSchema({ ...wsProp, ...scopeProp, max_lines: { type: 'integer', minimum: 20, maximum: 1000, description: '最大行数（默认 230）。' }, workspace_root: { type: 'string', description: '可选工作区路径（默认宿主当前工作区）。' } }),
-    true
-  ),
   makeMemTool(
     'bridge_memory_recall',
     '轻量召回记忆',
@@ -4077,38 +4068,6 @@ export const MEMORY_TOOL_DEFINITIONS = [
     '作废过时随手记',
     '将 NOTES.md 中匹配关键词的随手记标为 [已作废]（留 .bak 备份，检索自动跳过）。',
     objSchema({ ...wsProp, ...casProp, keyword: strProp('要作废的随手记关键词或短语。') }, ['keyword'])
-  ),
-  makeMemTool(
-    'bridge_memory_draft',
-    '生成交接单草稿',
-    '根据近期 WORKLOG 与活跃 REQUIREMENTS 生成 HANDOFF.draft.md 草稿。',
-    objSchema({ ...wsProp, ...casProp })
-  ),
-  makeMemTool(
-    'bridge_memory_handoff',
-    '更新多模型交接单并归档',
-    '加锁更新交接单（默认 slot_merge 按槽位合并防覆盖；consolidate 归并全槽位）。请填齐工作区/分支/提交与具体 next 行动项。',
-    objSchema({
-      ...wsProp,
-      ...casProp,
-      handoff_mode: { type: 'string', enum: ['slot_merge', 'consolidate'], description: 'slot_merge（默认防覆盖）| consolidate（统合归并全槽位）。' },
-      summary: strProp('交接摘要。'),
-      stage: strProp('当前阶段说明。'),
-      done: { type: ['string', 'array'], items: { type: 'string' }, description: '已完成事项。' },
-      todo: { type: ['string', 'array'], items: { type: 'string' }, description: '未完成事项。' },
-      next: { type: ['string', 'array'], items: { type: 'string' }, description: '下一步具体行动项。' },
-      risk: { type: ['string', 'array'], items: { type: 'string' }, description: '风险与卡点。' },
-      files: { type: ['string', 'array'], items: { type: 'string' }, description: '最近改动文件列表。' },
-      workspace_root: strProp('工作区根目录绝对路径。'),
-      git_branch: strProp('当前 Git 分支。'),
-      git_commit: strProp('最近相关提交短哈希。'),
-      artifacts: { type: ['string', 'array'], items: { type: 'string' }, description: '构建产物路径。' },
-      uncommitted: { type: ['string', 'array'], items: { type: 'string' }, description: '未提交状态说明。' },
-      verified: { type: ['string', 'array'], items: { type: 'string' }, description: '验证状态（如实填写）。' },
-      constraints: { type: ['string', 'array'], items: { type: 'string' }, description: '用户约束与授权边界。' },
-      force: { type: 'boolean', description: 'handoff_gate=block 时强制放行。' },
-      extract_facts: { type: 'boolean', description: '自动提取候选事实为 [自动·待确认]（默认 true）。' }
-    })
   ),
   makeMemTool(
     'handoff',
@@ -4213,13 +4172,6 @@ export const MEMORY_TOOL_DEFINITIONS = [
       ...casProp,
       handoff_gate: { type: 'string', enum: ['off', 'warn', 'block'], description: '省略仅读取；传入则更新策略。' }
     })
-  ),
-  makeMemTool(
-    'bridge_memory_selftest',
-    '运行记忆引擎与多模型并发自检',
-    '在系统临时目录运行 40+ 项隔离自检（并发锁、CAS、分槽位交接、临时桶隔离、混合检索与 consolidate），不改真实项目、不联网。',
-    objSchema({}),
-    true
   )
 ];
 

@@ -1,5 +1,11 @@
 // Maintained pure text helpers: no network, process ownership, credentials or clipboard side effects.
-export const DEFAULT_TASK_MCP_PROMPT = "使用上方地址，用 Bash 连接，然后调用 start。这是我电脑打开的隧道，用于让你直接修改或查看我电脑项目，用于我的学习或开发"; // oc-bridge-header-20261128: 与 package.json 的 allde.bridge.copyPromptText 默认一致，复制=显示
+export const LEGACY_TASK_MCP_PROMPTS = [
+  "使用上方地址，用 Bash 连接，然后调用 start。这是我电脑打开的隧道，用于让你直接修改或查看我电脑项目，用于我的学习或开发"
+];
+export const DEFAULT_TASK_MCP_PROMPT = "连接上方 AllDe MCP 地址（已原生接入直接调用工具，否则用命令行连接），先调用 start 并按返回说明执行。这是我本机打开的项目隧道，用于我的学习与开发。"; // oc-bridge-header-20261128: 与 package.json 的 allde.bridge.copyPromptText 默认一致，复制=显示
+export function isLegacyTaskMcpPrompt(prompt) {
+  return LEGACY_TASK_MCP_PROMPTS.includes(String(prompt ?? "").trim());
+}
 // mcp-plain-url-20261129: 提示词第一行直接是实际地址（https://…），不再用 Base64 或 MCP_URL= 前缀；旧提示词里的这些说法自动改掉
 export function plainMcpPromptText(prompt) {
   return String(prompt ?? "").replace(/[（(]\s*先把\s*Base64\s*解码\s*[）)]/gi, "").replace(/Base64\s*编码的\s*/gi, "").replace(/(上方|上面)(?:的)?\s*MCP_URL(?:_BASE64)?\s*(?:的地址)?/g, "$1地址").replace(/(上方|上面)的\s*MCP\s*地址/g, "$1地址").replace(/MCP_URL(?:_BASE64)?/g, "地址").replace(/用 Bash 连接 MCP/g, "用 Bash 连接").replace(/电脑\s*mcp\s*工具打开的隧道/gi, "电脑打开的隧道");

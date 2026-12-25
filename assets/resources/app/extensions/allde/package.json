@@ -823,7 +823,7 @@
         "displayName": "AllDe: List Directory",
         "toolReferenceName": "listDirectory",
         "canBeReferencedInPrompt": true,
-        "modelDescription": "Task planning comes first: before workspace tools, create or update the visible task card. For multi-step work, publish a concise plan of actionable outcomes before investigation or edits; keep stable steps and at most one in_progress. Update the card after each meaningful completed step or change in direction, then mark the next step in_progress. Simple requests do not need an artificial multi-step plan; use a lightweight task status without padding steps or listing individual tool calls. Before the final answer reconcile the card: completed only when the requested work and validation are done; otherwise report blocked or cancelled truthfully. Use Bridge set_todos or Bridge update_plan; a client-local plan does not update this card. List one or two levels of a known workspace directory. Prefer this over recursive file search when you simply need to see what a directory contains. With AllDe Bridge MCP, call Bridge set_todos (or Bridge update_plan) before other tools: new_task=true for new work, acknowledged task_id/revision only for the same unfinished job. Ended cards are sealed; blocked/interrupted cards may only update existing steps. A client-local plan or report_progress is not durable; send a completed/blocked snapshot before the final answer. If both writers fail, continue without repeated task-card retries and say the AllDe task card was not synchronized; never claim unacknowledged updates. All task-card titles, steps, phase labels, progress updates and explanations shown to users must use Simplified Chinese; keep protocol names/enums English.",
+        "modelDescription": "List one or two levels of a known workspace directory. Prefer this over recursive file search when inspecting a folder's immediate contents.",
         "userDescription": "List the contents of a workspace directory.",
         "inputSchema": {
           "type": "object",
@@ -863,7 +863,7 @@
         "displayName": "AllDe: Run Command",
         "toolReferenceName": "runCommand",
         "canBeReferencedInPrompt": true,
-        "modelDescription": "Task planning comes first: before workspace tools, create or update the visible task card. For multi-step work, publish a concise plan of actionable outcomes before investigation or edits; keep stable steps and at most one in_progress. Update the card after each meaningful completed step or change in direction, then mark the next step in_progress. Simple requests do not need an artificial multi-step plan; use a lightweight task status without padding steps or listing individual tool calls. Before the final answer reconcile the card: completed only when the requested work and validation are done; otherwise report blocked or cancelled truthfully. Use Bridge set_todos or Bridge update_plan; a client-local plan does not update this card. Run native bash source directly in a AllDe-managed independent Bash PTY on Linux, macOS and Windows, not the user's configured terminal profile; do not add a bash -lc wrapper around ordinary commands. Do not infer PowerShell, CMD or zsh from the host OS. On macOS /bin/bash is 3.2; Windows uses product-bundled PortableGit Bash. Idle owner-scoped terminals with the same cwd are reused and close automatically after two hours; concurrent or busy commands may use additional terminals. background defaults to false; use true only for long-running servers/watchers. Commands require user confirmation when invoked from Chat. Terminal reuse: reuse an idle terminal belonging to the same command owner and matching an explicit cwd. Omit cwd to continue in that owner's most recently used idle shell; a new shell starts at the first workspace root. Windows native drive paths and equivalent MSYS paths identify the same cwd. Managed terminals stay in the terminal panel; terminal_id identifies a shell session, not an application window. Pool limit: 8 managed terminals. TERMINAL_POOL_LIMIT means all slots are busy: inspect existing command_id handles with get_command_output, wait for completion, or cancel only an authorized command. Do not retry in a tight loop or change client identity to bypass the limit. Use read_files/search_files and apply_patch for supported file work; batch independent reads. PowerShell from Bash: protect a powershell.exe -Command script with Bash single quotes, or use a short .ps1 file for complex quoting. Bash double quotes still expand $variables, $(), and backticks before PowerShell sees them; this includes $_. Avoid large -EncodedCommand payloads: use file tools for data and a small script for execution. With AllDe Bridge MCP, call Bridge set_todos (or Bridge update_plan) before other tools: new_task=true for new work, acknowledged task_id/revision only for the same unfinished job. Ended cards are sealed; blocked/interrupted cards may only update existing steps. A client-local plan or report_progress is not durable; send a completed/blocked snapshot before the final answer. If both writers fail, continue without repeated task-card retries and say the AllDe task card was not synchronized; never claim unacknowledged updates. All task-card titles, steps, phase labels, progress updates and explanations shown to users must use Simplified Chinese; keep protocol names/enums English.",
+        "modelDescription": "Run native Bash source directly in an AllDe-managed persistent Bash PTY (never wrap in `bash -lc`; not PowerShell/CMD). On Windows, runs bundled PortableGit Bash (wrap `powershell.exe -Command '...'` in single quotes when needed). Idle owner-scoped shells matching `cwd` are reused (closing after 2h); `background=true` only for servers/watchers.",
         "userDescription": "Run a command in a AllDe-managed integrated terminal.",
         "inputSchema": {
           "type": "object",
@@ -1740,7 +1740,7 @@
         },
         "allde.bridge.copyPromptText": {
           "type": "string",
-          "default": "使用上方地址，用 Bash 连接，然后调用 start。这是我电脑打开的隧道，用于让你直接修改或查看我电脑项目，用于我的学习或开发",
+          "default": "连接上方 AllDe MCP 地址（已原生接入直接调用工具，否则用命令行连接），先调用 start 并按返回说明执行。这是我本机打开的项目隧道，用于我的学习与开发。",
           "scope": "application",
           "markdownDescription": "Text the Bridge page's **Copy prompt** button places after the MCP address. The address is always taken from the running Bridge and is never read from this setting, so editing it cannot produce a stale or wrong endpoint. Leave empty to use the built-in default."
         },
@@ -2117,8 +2117,8 @@
         },
         "allde.bridge.lazyToolMode": {
           "type": "boolean",
-          "default": false,
-          "description": "Bridge MCP 按需加载工具模式（Lazy）：开启后 tools/list 只下发高频核心工具与 tool_search / tool_describe / tool_call 三个元工具，其余工具在握手说明列一句话目录并按需查询调用，大幅减小每次连接的上下文开销。"
+          "default": true,
+          "description": "Bridge MCP 按需加载工具模式（Lazy，默认开启）：开启后 tools/list 只下发高频核心工具与 tool_search / tool_describe / tool_call 三个元工具，其余工具在握手说明列分组索引并按需查询调用，大幅减小每次连接的上下文开销。"
         },
         "allde.bridge.autoClampWebWait": {
           "type": "boolean",

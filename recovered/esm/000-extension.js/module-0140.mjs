@@ -389,13 +389,12 @@ var BRIDGE_TOOL_DEFINITIONS = [
   ...IDE_TOOL_DEFINITIONS.filter((tool) => !BRIDGE_EXCLUDED_TOOL_NAMES.has(tool.name)),
   SET_TODOS_TOOL,
   BRIDGE_ASK_USER_TOOL,
-  UPDATE_PLAN_TOOL,
   REPORT_PROGRESS_TOOL,
-  LIST_WORKSPACE_TASKS_TOOL,
   SEND_NOTIFICATION_TOOL,
   LIST_SKILLS_TOOL,
   CONFIGURE_MCP_TOOL,
   SESSION_SEARCH_TOOL,
+  LIST_WORKSPACE_TASKS_TOOL,
   ALLDE_CONTROL_TOOL_DEFINITION,
   ALLDE_AI_CHAT_TOOL_DEFINITION,
   ...AUTOMATION_TOOL_DEFINITIONS.filter((tool) => tool.name !== "start")
@@ -408,13 +407,12 @@ var CHAT_BRIDGE_CONTROL_TOOL_NAMES = /* @__PURE__ */ new Set([
   "bridge_batch",
   "set_todos",
   "bridge_ask_user",
-  "update_plan",
   "report_progress",
-  "list_workspace_tasks",
   SEND_NOTIFICATION_TOOL_NAME,
   "list_skills",
   "configure_mcp",
   "bridge_search_sessions",
+  "list_workspace_tasks",
   ...AUTOMATION_TOOL_DEFINITIONS.map(tool => tool.name),
   // hark-winctl-chat v2: 桌面控制工具在编辑器原生对话里经扩展分发（agent-host 自身没有这些工具）
   "desktop_see", "desktop_inspect", "desktop_guide", "desktop_prompt", "desktop_wait", "desktop_act", "desktop_uia", "desktop_send_text", "desktop_app"
@@ -431,14 +429,14 @@ var OC_PERMISSION_CATEGORY_TOOL_NAMES = {
   screen: ["see_now", "desktop_see", "desktop_inspect", "desktop_guide", "desktop_prompt", "desktop_wait"],
   // hark-winctl v2: 原生桌面控制（Skydive 复合操控、UIA、安全发送、应用窗口）；查看与引导工具归入 screen
   desktop: ["visible_browser", "desktop_act", "desktop_uia", "desktop_send_text", "desktop_app"],
-  memoryWrite: ["bridge_memory_append", "bridge_memory_forget", "bridge_memory_draft", "bridge_memory_handoff", "bridge_memory_archive", "bridge_memory_promote", "bridge_memory_scratch", "bridge_memory_consolidate", "bridge_memory_policy"],
-  collab: ["start", "bridge_get_effective_rules", "bridge_acknowledge_rules", "bridge_join_collaboration", "bridge_leave_collaboration", "bridge_get_collaboration", "bridge_create_task", "bridge_claim_task", "bridge_update_task", "bridge_get_execution", "bridge_send_message", "bridge_list_messages", "bridge_ack_message", "bridge_checkpoint_task", "bridge_resume_task", "bridge_wait_messages", "bridge_get_tool_gates"],
+  memoryWrite: ["bridge_memory_append", "bridge_memory_forget", "bridge_memory_archive", "bridge_memory_promote", "bridge_memory_scratch", "bridge_memory_consolidate", "bridge_memory_policy"],
+  collab: ["start", "bridge_join_collaboration", "bridge_leave_collaboration", "bridge_get_collaboration", "bridge_create_task", "bridge_claim_task", "bridge_update_task", "bridge_get_execution", "bridge_send_message", "bridge_list_messages", "bridge_ack_message", "bridge_checkpoint_task", "bridge_resume_task", "bridge_wait_messages", "bridge_get_tool_gates"],
   mcpConfig: ["configure_mcp"]
 };
 // 不设权限的辅助工具：读取已运行命令的输出、等待、向用户提问；
 // 以及三种模式下本来就都是允许、无副作用的内部工具（读取文件、搜索与列目录、诊断与 LSP、读取记忆与技能、任务卡与计划）——
 // 这些类别已从「权限」›「更多」移除，始终允许，已保存的旧类别 / 单工具设置被忽略。
-var OC_PERMISSION_FREE_TOOL_NAMES = ["read_files", "read_image", "present_files", "find_files", "search_files", "list_directory", "get_diagnostics", "lsp", "bridge_memory_brief", "bridge_memory_recall", "bridge_memory_search", "bridge_memory_status", "bridge_memory_digest", "bridge_memory_selftest", "list_skills", "bridge_search_sessions", "set_todos", "update_plan", "report_progress", "list_workspace_tasks", SEND_NOTIFICATION_TOOL_NAME];
+var OC_PERMISSION_FREE_TOOL_NAMES = ["read_files", "read_image", "present_files", "find_files", "search_files", "list_directory", "get_diagnostics", "lsp", "bridge_memory_recall", "bridge_memory_search", "bridge_memory_status", "bridge_memory_digest", "list_skills", "bridge_search_sessions", "list_workspace_tasks", "set_todos", "report_progress", SEND_NOTIFICATION_TOOL_NAME];
 var OC_PERMISSION_ALWAYS_ALLOWED = /* @__PURE__ */ new Set(["get_command_output", "wait", "bridge_ask_user", ALLDE_CONTROL_TOOL_NAME, ALLDE_AI_CHAT_TOOL_NAME, ...OC_PERMISSION_FREE_TOOL_NAMES]);
 // 各模式下「跟随模式」的默认决策；"own" = 按自定义工具定义文件自己的 confirm 设置
 var OC_PERMISSION_MODE_DEFAULTS = {

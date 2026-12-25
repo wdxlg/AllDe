@@ -7,7 +7,7 @@ import { BridgeRejoin, claimToolCalls, fallbackHandshakeOf, handshakeOf, routeSc
 import { bridgeManagedCommandOwnerId } from "./module-0138.mjs";
 import { createBridgeHttpRoutes, handleBridgeHttpRequest, writeBridgeJsonError, writeBridgeJsonRpcError } from "./module-0132.mjs";
 import { ocSlimToolList } from './oc-tool-slim.mjs';
-import { EXTERNAL_HIDDEN_TOOLS } from './automation-store.mjs';
+import { DELETED_LEGACY_TOOLS, EXTERNAL_HIDDEN_TOOLS } from './automation-store.mjs';
 import { BRIDGE_SERVER_INSTRUCTIONS, BRIDGE_TOOL_DEFINITIONS, MAX_REQUEST_BYTES, MAX_SESSIONS, SESSION_EVENT_STORE_LIMIT, SESSION_IDLE_TIMEOUT_MS, SESSION_KEEPALIVE_INTERVAL_MS, SESSION_PRUNE_INTERVAL_MS, SESSION_RETRY_INTERVAL_MS } from "./module-0140.mjs";
 import { isInitializeRequest2 } from "./module-0122.mjs";
 import { handleModernPost, isModernRequest } from "./module-0129.mjs";
@@ -797,15 +797,15 @@ var BridgeMcpTransport = class {
     server.setRequestHandler("prompts/list", async () => ({ prompts: [{ name: "allde-start", title: "开始使用 AllDe", description: "接入说明：先调用 start；实际执行任务时再建立任务卡并按需读取 Skills。" }] }));
     server.setRequestHandler("prompts/get", async (request) => observe(async (commandOwnerId) => {
       if (request.params?.name !== "allde-start") throw new Error(`Unknown prompt: ${request.params?.name}`);
-      const text = `${this.deps.serverInstructions?.(commandOwnerId) ?? BRIDGE_SERVER_INSTRUCTIONS}\n\n现在先调用 start，再按其返回的 next_steps 继续。`;
+      const text = `${this.deps.serverInstructions?.(commandOwnerId, { compact: true }) ?? BRIDGE_SERVER_INSTRUCTIONS}\n\n现在先调用 start，再按其返回的规则与 next_steps 继续。`;
       return { description: "AllDe 接入说明", messages: [{ role: "user", content: { type: "text", text } }] };
     }));
     server.setRequestHandler("resources/list", async () => ({ resources: [{ uri: "allde://rules/effective", name: "effective-rules", title: "当前有效规则", description: "当前工作区的完整有效规则（JSON）。读取不等于确认；确认请调用 start。", mimeType: "application/json" }] }));
     server.setRequestHandler("resources/read", async (request, extra) => observe(async (commandOwnerId, resolvedTaskOwner) => {
       const uri = request.params?.uri;
       if (uri !== "allde://rules/effective") throw new Error(`Unknown resource: ${uri}`);
-      const result = await this.deps.dispatchToolCall("bridge_get_effective_rules", {}, { signal: extra?.signal, commandOwnerId, taskOwnerId: resolvedTaskOwner });
-      const text = (result?.content || []).filter((item) => item?.type === "text").map((item) => item.text).join("\n");
+      const rulesPayload = this.deps.readEffectiveRules ? await this.deps.readEffectiveRules(commandOwnerId) : null;
+      const text = rulesPayload != null ? JSON.stringify(rulesPayload, null, 2) : "{}";
       return { contents: [{ uri, mimeType: "application/json", text }] };
     }));
     server.setRequestHandler("tools/call", async (request, extra) => observe(async (commandOwnerId,resolvedTaskOwner) => {
@@ -835,7 +835,17 @@ var BridgeMcpTransport = class {
         toolName = target;
         args = args?.arguments && typeof args.arguments === "object" && !Array.isArray(args.arguments) ? args.arguments : {};
       }
-      if (EXTERNAL_HIDDEN_TOOLS.has(toolName)) return { isError: true, content: [{ type: "text", text: `${toolName} 已删除。` }] }; // hark-trim
+      if (EXTERNAL_HIDDEN_TOOLS.has(toolName)) {
+        const replacement = DELETED_LEGACY_TOOLS.has(toolName) ? ({
+          bridge_get_effective_rules: "start",
+          bridge_acknowledge_rules: "start",
+          bridge_memory_brief: 'handoff(action="start")',
+          bridge_memory_handoff: 'handoff(action="save")',
+          bridge_memory_draft: 'handoff(action="save")',
+          update_plan: "set_todos"
+        }[toolName] || "") : "";
+        return { isError: true, content: [{ type: "text", text: replacement ? `${toolName} 已删除，请改用 ${replacement}。` : `${toolName} 已删除。` }] };
+      } // hark-trim
       const reqCtx = bridgeRequestContext.getStore();
       const clientName = (() => { try { return (server.getClientVersion?.() ?? server.server?.getClientVersion?.())?.name || ""; } catch { return ""; } })();
       const shortDeadline = this.autoClampWebWaitMode() && isShortDeadlineClient({ clientName, userAgent: reqCtx?.clientUa || "" });
@@ -921,7 +931,7 @@ var BridgeMcpTransport = class {
     return true;
   }
   lazyToolMode() {
-    try { return this.deps.lazyToolMode?.() === true; } catch { return false; }
+    try { return this.deps.lazyToolMode ? this.deps.lazyToolMode() !== false : true; } catch { return true; }
   }
   autoClampWebWaitMode() {
     try { const value = this.deps.autoClampWebWait?.(); if (typeof value === "boolean") return value; } catch {}

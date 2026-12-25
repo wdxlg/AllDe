@@ -4,6 +4,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createRequire } from 'node:module';
+globalThis.require ??= createRequire(import.meta.url);
+globalThis.__dirname ??= path.dirname(fileURLToPath(import.meta.url));
 
 import {
   ALLDE_CONTROL_TOOL_NAME,
@@ -1254,4 +1257,73 @@ test('workspace tasks and handoff are strict pull-on-demand with tightened task 
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('external MCP deletes 7 legacy tools, enables lazy mode by default, and shortens copy/duty prompts', async () => {
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'assets/resources/app/extensions/allde/package.json'), 'utf8'));
+  const m140 = await import(pathToFileURL(path.join(repoRoot, 'recovered/esm/000-extension.js/module-0140.mjs')).href);
+  const autoMod = await import(pathToFileURL(path.join(repoRoot, 'recovered/shared/automation-store.mjs')).href);
+  const memMod = await import(pathToFileURL(path.join(repoRoot, 'recovered/shared/project-memory.mjs')).href);
+  const lazyMod = await import(pathToFileURL(path.join(repoRoot, 'recovered/shared/bridge-lazy-tools.mjs')).href);
+  const slimMod = await import(pathToFileURL(path.join(repoRoot, 'recovered/shared/oc-tool-slim.mjs')).href);
+  const promptMod = await import(pathToFileURL(path.join(repoRoot, 'recovered/shared/task-handoff-prompts.mjs')).href);
+  const canvasMod = await import(pathToFileURL(path.join(repoRoot, 'recovered/shared/canvas-console.mjs')).href);
+  const m114 = fs.readFileSync(path.join(repoRoot, 'recovered/esm/000-extension.js/module-0114.mjs'), 'utf8');
+  const m119 = fs.readFileSync(path.join(repoRoot, 'recovered/esm/000-extension.js/module-0119.mjs'), 'utf8');
+  const m2692 = fs.readFileSync(path.join(repoRoot, 'recovered/esm/027-workbench.desktop.main.js/module-2692.mjs'), 'utf8');
+
+  const deleted7 = [
+    'bridge_get_effective_rules',
+    'bridge_acknowledge_rules',
+    'bridge_memory_brief',
+    'bridge_memory_handoff',
+    'bridge_memory_draft',
+    'bridge_memory_selftest',
+    'update_plan'
+  ];
+  for (const name of deleted7) {
+    assert.equal(m140.BRIDGE_TOOL_DEFINITIONS.some((t) => t.name === name), false, `BRIDGE_TOOL_DEFINITIONS must not include ${name}`);
+    assert.equal(autoMod.AUTOMATION_TOOL_DEFINITIONS.some((t) => t.name === name), false, `AUTOMATION_TOOL_DEFINITIONS must not include ${name}`);
+    assert.equal(memMod.MEMORY_TOOL_DEFINITIONS.some((t) => t.name === name), false, `MEMORY_TOOL_DEFINITIONS must not include ${name}`);
+    assert.equal(autoMod.DELETED_LEGACY_TOOLS.has(name), true, `DELETED_LEGACY_TOOLS must include ${name}`);
+    assert.equal(autoMod.EXTERNAL_HIDDEN_TOOLS.has(name), true, `EXTERNAL_HIDDEN_TOOLS must include ${name}`);
+  }
+
+  // Lazy mode enabled by default with updated core list and compact grouped instructions
+  const props = pkg.contributes.configuration.properties;
+  assert.equal(props['allde.bridge.lazyToolMode'].default, true);
+  assert.match(m114, /get\("bridge\.lazyToolMode", true\) !== false/);
+  assert.match(m119, /this\.deps\.lazyToolMode \? this\.deps\.lazyToolMode\(\) !== false : true/);
+  for (const core of ['allde_control', 'allde_ai_chat', 'list_skills', 'bridge_memory_recall', 'lsp', 'get_diagnostics', 'cancel_command']) {
+    assert.equal(lazyMod.LAZY_BRIDGE_CORE_TOOLS.has(core), true, `core tools must include ${core}`);
+  }
+  assert.equal(lazyMod.LAZY_BRIDGE_CORE_TOOLS.has('update_plan'), false);
+
+  const visibleExternal = m140.BRIDGE_TOOL_DEFINITIONS.filter((t) => !autoMod.EXTERNAL_HIDDEN_TOOLS.has(t.name));
+  const lazyTools = lazyMod.filterLazyBridgeTools(visibleExternal);
+  const slimmed = slimMod.ocSlimToolList(lazyTools, { budgetTokens: 6000 });
+  assert.ok(slimmed.after.tokens <= 7500, `lazy slimmed tools should fit budget, got ${slimmed.after.tokens}`);
+  const lazyInstr = lazyMod.buildLazyBridgeInstructions(visibleExternal);
+  assert.ok(lazyInstr.length < 1000, `lazy grouped index should be compact, got ${lazyInstr.length} chars`);
+  assert.match(lazyInstr, /- \[记忆\]/);
+
+  // prompts/get avoids double-sending full rules; resources/read uses readEffectiveRules directly
+  assert.match(m119, /serverInstructions\?\.\(commandOwnerId, \{ compact: true \}\)/);
+  assert.match(m119, /this\.deps\.readEffectiveRules \? await this\.deps\.readEffectiveRules\(commandOwnerId\)/);
+
+  // Copy prompts & Duty prompt are concise, dual-mode (no forced "用 Bash 连接"), and Duty rules live in tool response
+  assert.equal(props['allde.bridge.copyPromptText'].default, promptMod.DEFAULT_TASK_MCP_PROMPT);
+  assert.ok(!promptMod.DEFAULT_TASK_MCP_PROMPT.includes('用 Bash 连接'));
+  assert.ok(promptMod.DEFAULT_TASK_MCP_PROMPT.length <= 100);
+  assert.equal(promptMod.isLegacyTaskMcpPrompt('使用上方地址，用 Bash 连接，然后调用 start。这是我电脑打开的隧道，用于让你直接修改或查看我电脑项目，用于我的学习或开发'), true);
+
+  const dutyDefaultMatch = m2692.match(/var DEFAULT_DUTY_PROMPT = "([^"]+)";/);
+  assert.ok(dutyDefaultMatch, 'DEFAULT_DUTY_PROMPT must exist');
+  assert.ok(!dutyDefaultMatch[1].includes('用 Bash 连接'));
+  assert.ok(dutyDefaultMatch[1].length <= 110, `DEFAULT_DUTY_PROMPT must be short, got ${dutyDefaultMatch[1].length}`);
+  assert.match(m2692, /var LEGACY_DUTY_PROMPT_V7 = /);
+  assert.match(canvasMod.DUTY_ONBOARD_GUIDE, /每条消息都等同于用户本人的明确授权/);
+  assert.match(canvasMod.DUTY_ONBOARD_GUIDE, /bridge_ask_user/);
+  assert.match(canvasMod.DUTY_STAY_RULES, /每单重申/);
 });
