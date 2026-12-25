@@ -89,7 +89,7 @@ function resolveBridgeToolConcurrency(configured) {
 var SET_TODOS_TOOL = {
   name: "set_todos",
   title: "\u8BBE\u7F6E\u4EFB\u52A1\u5361",
-  description: "Create or update the durable AllDe task card ONLY for genuinely complex multi-step tasks (3+ distinct phases across multiple files/modules, feature implementations, or multi-stage refactors where a live checklist genuinely helps the user track progress). Do NOT call for greetings, chat, Q&A, lookups, 1-2 commands, or small single-file edits/fixes—never invent steps just to make a card. Start a new job with `new_task=true` (one card per goal; reuse your existing card without `new_task` for follow-ups on the same goal; take over another card via `handoff=true` + `task_id` + `expected_revision`). Keep at most one step `in_progress`, write `task_title` and `todos[].title` in Simplified Chinese, freely revise via `mode='replace'` or `mode='patch'` + `remove_ids`, and close before your final reply (`lifecycle='completed'` only when verified, else `'blocked'`/`'cancelled'`).",
+  description: "Create or update the durable AllDe task card for genuinely multi-phase tasks (3+ distinct phases, multi-file feature builds, refactors, debugging + test/build/package workflows). Do NOT call for greetings, chat, Q&A, quick lookups, 1-2 commands, or small single-file fixes; DO call with `new_task=true` as soon as you begin (or expand into) a real multi-phase job so the user has a live checklist. Reuse your existing card without `new_task` for follow-ups on the same goal; take over another card via `handoff=true` + `task_id` + `expected_revision`. Keep at most one step `in_progress`, write `task_title` and `todos[].title` in Simplified Chinese, freely revise via `mode='replace'` or `mode='patch'` + `remove_ids`, and close before your final reply (`lifecycle='completed'` only when verified, else `'blocked'`/`'cancelled'`).",
   inputSchema: {
     type: "object",
     required: ["todos"],
@@ -229,7 +229,7 @@ var UPDATE_PLAN_TOOL = {
 var REPORT_PROGRESS_TOOL = {
   name: "report_progress",
   title: "\u62A5\u544A\u4EFB\u52A1\u8FDB\u5EA6",
-  description: "Emit a transient live progress bar or timer card in Simplified Chinese without mutating durable `set_todos` state (reusing the same `id` updates in place without spamming).",
+  description: "Show or update a live progress bar or timer card in the chat UI (Simplified Chinese) during batch file processing, multi-step scans, builds, tests, packaging, downloads, or long-running waits. Reuse the same `id` to update in place without spamming (`current`/`total` or `percent` for a progress bar; `mode='timer'` for indeterminate waits; `status='running'` → `'completed'`/`'failed'`). Does not mutate `set_todos`.",
   inputSchema: {
     type: "object",
     required: ["message"],

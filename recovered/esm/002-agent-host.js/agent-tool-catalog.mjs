@@ -16,7 +16,7 @@ var TOOL_SEARCH_TOOL_NAME = "tool_search";
 var CORE_TOOL_NAMES = /* @__PURE__ */ new Set([
   "list_directory", "find_files", "search_files", "read_files", "read_image", "apply_patch", "write_files",
   "run_command", "get_command_output", "send_command_input", "cancel_command", "list_commands", "wait",
-  "get_diagnostics", "lsp", "subagent", "subagent_fork", "send_message", "list_agents", "wait_agent", "interrupt_agent", "list_subagent_models", "set_todos", "web_fetch", "web_search",
+  "get_diagnostics", "lsp", "subagent", "subagent_fork", "send_message", "list_agents", "wait_agent", "interrupt_agent", "list_subagent_models", "set_todos", "report_progress", "web_fetch", "web_search",
   // present-files: 交付产物的工具必须带完整定义发给模型，否则模型只看到 tool_search 里的名字，几乎不会用
   "present_files",
   // cache-all-20261218: 将高频批处理/提问/技能/看图/交接工具纳入固定核心集，避免对话中途调 tool_search 改动 tools 前缀击穿上游 KV 缓存
@@ -27,7 +27,7 @@ var CORE_TOOL_NAMES = /* @__PURE__ */ new Set([
 var LIGHTWEIGHT_DEFERRED_CORE_NAMES = /* @__PURE__ */ new Set([
   "apply_patch", "write_files", "present_files", "get_diagnostics", "lsp",
   "get_command_output", "send_command_input", "cancel_command", "list_commands",
-  "bridge_batch", "handoff", "set_todos", "list_skills", "skill"
+  "bridge_batch", "handoff", "set_todos", "report_progress", "list_skills", "skill"
 ]);
 // tool_search 支持中英文能力关键词和 desktop_* 前缀，用户消息明显要用某类能力（看屏幕、操作桌面、记忆、协作、工作流…）时本轮直接加载并提示一句。
 // 组按顺序匹配，第一个命中的生效（screen 在 desktop 前面）；intent 只放意思明确的词，避免普通开发消息误触发。

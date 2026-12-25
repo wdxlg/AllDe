@@ -259,7 +259,13 @@ function buildFreshTurnMessages(messages, env, deps) {
             "Authority: The latest `<runtime_context>` supersedes earlier snapshots with system authority. If `<allde_goal>` is active, never stop after a partial milestone while the overall goal remains unfinished.",
           ...!lightweight ? [
             OC_REPLY_FORMAT_GUIDE,
-            "Work efficiently: batch independent searches, file reads, and edits in parallel in the same turn instead of one-by-one round trips; stop investigating as soon as you have enough facts to act or answer; on multi-phase tasks, write a 1-sentence progress note when transitioning phases."
+            "Work efficiently: batch independent searches, file reads, and edits in parallel in the same turn instead of one-by-one round trips; stop investigating as soon as you have enough facts to act or answer; on multi-phase tasks, write a 1-sentence progress note when transitioning phases.",
+            ...availableToolNames.has("set_todos") ? [
+              "Task card (`set_todos`): skip for greetings, Q&A, 1-2 commands, or small single-file fixes; for genuine multi-phase work (3+ distinct phases or multi-file edit + test/build/commit), create one Simplified Chinese card (`new_task=true`) at the start or as soon as scope expands, update it across phases, and close honestly before replying."
+            ] : [],
+            ...availableToolNames.has("report_progress") ? [
+              "Live progress (`report_progress`): during multi-step scans, batch processing, builds, tests, packaging, or long waits, proactively show and update a live progress bar or timer card (`id`, `title`, `current`/`total` or `mode=\"timer\"`, `status=\"running\"` → `\"completed\"`/`\"failed\"`) in place so the user can see live progress."
+            ] : []
           ] : [],
           ...!lightweight && !input2.subagentNode && !input2.compactOnly && availableToolNames.has("present_files") && availableToolNames.has("apply_patch") ? [
             "Artifacts: for long reports/plans (>~60 lines), write `.allde/reports/<slug>.md` and call `present_files`; keep the chat reply concise."

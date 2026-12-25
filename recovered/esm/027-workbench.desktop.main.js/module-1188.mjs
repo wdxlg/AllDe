@@ -77,6 +77,6 @@ function currentSessionStats(model, reader) {
       removed: reduceResult.removed
     };
   }
-  return void 0;
+  return recordedSessionStats(model);
 }
 export { checkModeOption, migrateLegacyTerminalToolSpecificData, awaitStatsForSession, currentSessionStats };

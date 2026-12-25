@@ -1063,6 +1063,52 @@ function ocCreateTurnChangeTracker(output2) {
   }
   const normKey = (fsP) => String(fsP || "").replace(/\\/g, "/").toLowerCase();
   return {
+    exportSnapshot() {
+      const baseList = [];
+      for (const [k, v] of baselines.entries()) {
+        baseList.push([k, {
+          repoRoot: v.repoRoot,
+          head: v.head,
+          preMeta: [...v.preMeta.entries()].slice(0, 250)
+        }]);
+      }
+      return {
+        version: 1,
+        writeReported: Boolean(writeReported),
+        receipts: [...receipts.entries()].slice(-200),
+        reportedFsPaths: [...reportedFsPaths].slice(-400),
+        baselines: baseList.slice(0, 4)
+      };
+    },
+    importSnapshot(snap) {
+      if (!snap || typeof snap !== "object") return;
+      if (snap.writeReported === true) writeReported = true;
+      if (Array.isArray(snap.receipts)) {
+        for (const entry of snap.receipts) {
+          if (!Array.isArray(entry) || typeof entry[0] !== "string" || !Array.isArray(entry[1]) || receipts.has(entry[0])) continue;
+          const rows = entry[1].filter((r) => r && Number.isSafeInteger(r.files) && Number.isSafeInteger(r.added) && Number.isSafeInteger(r.removed) && r.files > 0 && r.added + r.removed > 0);
+          if (rows.length) receipts.set(entry[0], rows);
+        }
+      }
+      if (Array.isArray(snap.reportedFsPaths)) {
+        for (const p of snap.reportedFsPaths) if (typeof p === "string" && p) reportedFsPaths.add(p);
+      }
+      if (Array.isArray(snap.baselines)) {
+        for (const entry of snap.baselines) {
+          if (!Array.isArray(entry) || typeof entry[0] !== "string" || !entry[1] || typeof entry[1] !== "object") continue;
+          if (baselines.has(entry[0]) || baselines.size >= 4) continue;
+          const b = entry[1];
+          if (typeof b.repoRoot !== "string" || !b.repoRoot) continue;
+          const preMeta = /* @__PURE__ */ new Map();
+          if (Array.isArray(b.preMeta)) {
+            for (const item of b.preMeta) {
+              if (Array.isArray(item) && typeof item[0] === "string" && item[1] && typeof item[1] === "object") preMeta.set(item[0], item[1]);
+            }
+          }
+          baselines.set(entry[0], { repoRoot: b.repoRoot, head: typeof b.head === "string" ? b.head : "", preMeta });
+        }
+      }
+    },
     ensureBaseline(candidatePath) {
       const repoRoot = ocFindEnclosingGitRoot(candidatePath);
       if (!repoRoot) return "";
@@ -3110,7 +3156,7 @@ async function ocEnrichArenaTurnUsage(stats, runtime, requestId, effectiveModel,
   }
 }
 function ocLiveTurnSnapshot(live) {
-  let stats = collectTurnUsageStats(live.items) ?? { steps: 0, reportedSteps: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0, reasoning: 0, total: 0, llmMs: 0, toolMs: 0, ttftMsTotal: 0, ttftCount: 0, speedTokens: 0, speedMs: 0, models: [] };
+  let stats = ocMergeTurnUsageStats(live.priorUsage, collectTurnUsageStats(live.items)) ?? { steps: 0, reportedSteps: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0, reasoning: 0, total: 0, llmMs: 0, toolMs: 0, ttftMsTotal: 0, ttftCount: 0, speedTokens: 0, speedMs: 0, models: [] };
   for (const item of live.items) if (item.type === "tool_result" && stats.steps === 0) stats.toolMs += usageCount(item.data?.duration_ms);
   let meta = {};
   try {
@@ -3760,6 +3806,43 @@ function collectTurnUsageStats(trace) {
   }
   if (stats.reportedSteps && stats.reportedSteps < stats.steps) stats.partial = true;
   return stats.steps > 0 ? stats : void 0;
+}
+function ocMergeTurnUsageStats(prior, current) {
+  const hasPrior = Boolean(prior && typeof prior === "object" && (usageCount(prior.steps) > 0 || usageCount(prior.total) > 0));
+  const hasCurrent = Boolean(current && typeof current === "object" && (usageCount(current.steps) > 0 || usageCount(current.total) > 0));
+  if (!hasPrior) return hasCurrent ? { ...current, models: Array.isArray(current.models) ? [...current.models] : [] } : void 0;
+  if (!hasCurrent) return { ...prior, models: Array.isArray(prior.models) ? [...prior.models] : [] };
+  const merged = {
+    steps: usageCount(prior.steps) + usageCount(current.steps),
+    reportedSteps: usageCount(prior.reportedSteps) + usageCount(current.reportedSteps),
+    input: usageCount(prior.input) + usageCount(current.input),
+    cacheRead: usageCount(prior.cacheRead) + usageCount(current.cacheRead),
+    cacheWrite: usageCount(prior.cacheWrite) + usageCount(current.cacheWrite),
+    output: usageCount(prior.output) + usageCount(current.output),
+    reasoning: usageCount(prior.reasoning) + usageCount(current.reasoning),
+    total: usageCount(prior.total) + usageCount(current.total),
+    llmMs: usageCount(prior.llmMs) + usageCount(current.llmMs),
+    toolMs: usageCount(prior.toolMs) + usageCount(current.toolMs),
+    ttftMsTotal: usageCount(prior.ttftMsTotal) + usageCount(current.ttftMsTotal),
+    ttftCount: usageCount(prior.ttftCount) + usageCount(current.ttftCount),
+    speedTokens: usageCount(prior.speedTokens) + usageCount(current.speedTokens),
+    speedMs: usageCount(prior.speedMs) + usageCount(current.speedMs),
+    models: [...new Set([...(Array.isArray(prior.models) ? prior.models : []), ...(Array.isArray(current.models) ? current.models : [])])].slice(0, 8),
+    partial: Boolean(prior.partial || current.partial),
+    ...(prior.estimatedTokens && current.estimatedTokens ? { estimatedTokens: true } : {})
+  };
+  const costSteps = usageCount(prior.costSteps) + usageCount(current.costSteps);
+  if (costSteps > 0) {
+    merged.costSteps = costSteps;
+    merged.costUsd = (Number.isFinite(prior.costUsd) ? prior.costUsd : 0) + (Number.isFinite(current.costUsd) ? current.costUsd : 0);
+  }
+  const creditSteps = usageCount(prior.creditSteps) + usageCount(current.creditSteps);
+  if (creditSteps > 0) {
+    merged.creditSteps = creditSteps;
+    merged.credits = (Number.isFinite(prior.credits) ? prior.credits : 0) + (Number.isFinite(current.credits) ? current.credits : 0);
+  }
+  if (merged.reportedSteps && merged.reportedSteps < merged.steps) merged.partial = true;
+  return merged;
 }
 function isValidSpeedSample(tokens, ms) {
   if (typeof tokens !== "number" || !Number.isFinite(tokens) || tokens <= 0) return false;
@@ -4426,6 +4509,9 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     const toolInputs = /* @__PURE__ */ new Map();
     let ocEffectiveRootPath = activeFolderRoot || workspaceRoot3 || folder?.uri?.fsPath || "";
     const ocTurnChanges = ocCreateTurnChangeTracker(output2);
+    if (!codeWorktree && !backgroundRun && !ocIsFloatBallTemp && resumedCheckpoint?.checkpoint?.turnChanges) {
+      try { ocTurnChanges.importSnapshot(resumedCheckpoint.checkpoint.turnChanges); } catch {}
+    }
     if (!codeWorktree && !backgroundRun && !ocIsFloatBallTemp && ocEffectiveRootPath) {
       ocTurnChanges.ensureBaseline(ocEffectiveRootPath);
     }
@@ -4578,14 +4664,24 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     const recovery = !ocIsFloatBallTemp && !backgroundRun && !branchPlan && !request.command && !pastedImages.length && !ticket && ocThisSessionRes && request.id &&
       startResidentReceipt(vscode19, token, { requestId:request.id, sessionResource:ocThisSessionRes, checkpointId,
         vendor:selectedVendor || '', modelId:effectiveModel, providerModelId:selectedProviderModelId || '', workspaceRoot:workspaceRoot3 },output2);
+    const ocPriorTurnUsage = !ocDutyTurn && resumedCheckpoint?.checkpoint?.turnUsage && typeof resumedCheckpoint.checkpoint.turnUsage === "object" ? resumedCheckpoint.checkpoint.turnUsage : void 0;
+    let ocLiveRef = null;
     const persistCheckpoint = (checkpoint) => {
       if ((ocIsFloatBallTemp || pastedImages.length > 0) && !draining && !globalThis.__ocUpdatingShutdown) return;
       const cpKey = `${checkpoint?.nextStep}|${checkpoint?.createdAt}|${checkpoint?.pendingQuestions?.length ?? 0}`;
       if (cpKey === lastQueuedCheckpointKey) return;
       lastQueuedCheckpointKey = cpKey;
+      const enrichedCheckpoint = {
+        ...checkpoint,
+        ...(!ocDutyTurn ? (() => {
+          const mergedUsage = ocMergeTurnUsageStats(ocPriorTurnUsage, collectTurnUsageStats(ocLiveRef?.items));
+          return mergedUsage ? { turnUsage: mergedUsage } : {};
+        })() : {}),
+        ...(!codeWorktree && !backgroundRun && !ocIsFloatBallTemp ? { turnChanges: ocTurnChanges.exportSnapshot() } : {})
+      };
       const version = ++checkpointVersion;
       checkpointWrite = checkpointWrite.then(async () => {
-        await checkpointStore.save(checkpointId, checkpoint);
+        await checkpointStore.save(checkpointId, enrichedCheckpoint);
         lastSaved = { nextStep: checkpoint.nextStep, createdAt: checkpoint.createdAt, pendingQuestionCount: checkpoint.pendingQuestions?.length ?? 0 };
         checkpointPersisted = true;
         if (version === checkpointVersion && recovery && checkpoint.residentNonce && !draining) recovery.saved(checkpoint.residentNonce, lastSaved);
@@ -4663,7 +4759,9 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     const startedAt = Date.now();
     const ocPriorElapsedMs = Math.max(0, Number(resumedCheckpoint?.checkpoint?.elapsedMs) || 0);
     const ocLive = ocLiveTurnStart(typeof request?.id === "string" && request.id ? request.id : `turn-${startedAt}-${Math.random()}`, () => ({ provider: usageProviderLabel(effectiveRuntimeModel, selectedVendor), previous: sessionUsageFromHistory(chatContext?.history), duty: ocDutyTurn, runtime: effectiveRuntimeModel, effectiveModel })); // duty-live-20261127
+    ocLiveRef = ocLive;
     ocLive.priorElapsedMs = ocPriorElapsedMs;
+    if (ocPriorTurnUsage) ocLive.priorUsage = ocPriorTurnUsage;
     if (ocDutyTurn) ocLive.duty = true; // watch-no-tok-20261128
     else ocCostStart(ocLive.key, effectiveModel && effectiveModel !== effectiveRuntimeModel.model ? { ...effectiveRuntimeModel, model: effectiveModel } : effectiveRuntimeModel, context, ocThisSessionRes); // hark-turn-cost-20261214
     output2.appendLine(`[native-chat] model=${selectedModel} thinking=${runtimeModel.thinking ?? "provider-default"} reasoningEffort=${runtimeModel.reasoningEffort ?? "provider-default"} pastedImages=${pastedImages.length}${ocIsFloatBallTemp ? " floatball=1" : ""}`);
@@ -5848,7 +5946,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           stream.markdown(`\n\n> \u6536\u96C6\u5206\u652F\u6539\u52A8\u5931\u8D25\uFF1A${error2 instanceof Error ? error2.message : String(error2)}`);
         }
       }
-      let turnUsage = collectTurnUsageStats(result?.trace);
+      let turnUsage = ocMergeTurnUsageStats(ocPriorTurnUsage, collectTurnUsageStats(result?.trace));
       if (!ocDutyTurn) {
         turnUsage = await ocEnrichArenaTurnUsage(turnUsage, effectiveRuntimeModel, ocLive.key, effectiveModel, startedAt);
       }
