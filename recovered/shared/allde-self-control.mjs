@@ -12,6 +12,141 @@ import { getSharedSoftwareManager } from "./software-manager.mjs";
 
 export const ALLDE_CONTROL_TOOL_NAME = "allde_control";
 
+export const ALLDE_CONTROL_SENSITIVE_DOMAINS = new Set([
+  "rules",
+  "personas",
+  "hooks",
+  "custom_tools",
+  "mcp",
+  "providers",
+  "storage"
+]);
+
+export function getAllDeControlPermissionCategory(domain) {
+  return ALLDE_CONTROL_SENSITIVE_DOMAINS.has(String(domain || "").trim())
+    ? "alldeSensitive"
+    : "alldeControl";
+}
+
+function normalizeControlPermDecision(value) {
+  return value === "allow" || value === "ask" || value === "deny" ? value : undefined;
+}
+
+function readEffectiveControlPermissions(callCtx, vscode) {
+  const fromExplicit = callCtx?.permissionSettings;
+  if (fromExplicit && typeof fromExplicit === "object") {
+    const m = fromExplicit.mode;
+    return {
+      mode: m === "auto" || m === "fullAuto" || m === "readonly" ? m : "ask",
+      categories: fromExplicit.categories && typeof fromExplicit.categories === "object" ? fromExplicit.categories : {},
+      tools: fromExplicit.tools && typeof fromExplicit.tools === "object" ? fromExplicit.tools : {}
+    };
+  }
+  const ownerId = typeof callCtx?.ownerId === "string" ? callCtx.ownerId : "";
+  if (ownerId) {
+    try {
+      const snap = globalThis.__ocOwnerSessionCfg?.get?.(ownerId)?.perm;
+      if (snap && typeof snap === "object") {
+        const m = snap.mode;
+        return {
+          mode: m === "auto" || m === "fullAuto" || m === "readonly" ? m : "ask",
+          categories: snap.categories && typeof snap.categories === "object" ? snap.categories : {},
+          tools: snap.tools && typeof snap.tools === "object" ? snap.tools : {}
+        };
+      }
+    } catch {}
+  }
+  try {
+    const cfg = vscode?.workspace?.getConfiguration?.("allde");
+    const rawMode = cfg?.get?.("chat.permissionMode", "ask");
+    const cats = cfg?.get?.("chat.categoryPermissions", {});
+    const tools = cfg?.get?.("chat.toolPermissions", {});
+    return {
+      mode: rawMode === "auto" || rawMode === "fullAuto" || rawMode === "readonly" ? rawMode : "ask",
+      categories: cats && typeof cats === "object" && !Array.isArray(cats) ? cats : {},
+      tools: tools && typeof tools === "object" && !Array.isArray(tools) ? tools : {}
+    };
+  } catch {
+    return { mode: "ask", categories: {}, tools: {} };
+  }
+}
+
+export function resolveAllDeControlPermission(domain, callCtx = {}, vscode = null) {
+  const category = getAllDeControlPermissionCategory(domain);
+  const categoryLabel = category === "alldeSensitive"
+    ? "AllDe 核心配置（规则/人设/安全）"
+    : "AllDe 操控（团队/画布/蓝图/设置）";
+  const perm = readEffectiveControlPermissions(callCtx, vscode);
+  const decLabel = { allow: "允许", ask: "询问", deny: "禁止" };
+
+  // 优先级：单个工具（allde_control）> 类别（alldeControl / alldeSensitive）> 当前模式（ask / auto / fullAuto / readonly）
+  const toolRule = normalizeControlPermDecision(perm.tools?.allde_control);
+  if (toolRule) {
+    return {
+      decision: toolRule,
+      category,
+      categoryLabel,
+      mode: perm.mode,
+      source: "tool",
+      reason: `AllDe 权限：工具 allde_control 设为${decLabel[toolRule]}`
+    };
+  }
+
+  const catRule = normalizeControlPermDecision(perm.categories?.[category]);
+  if (catRule) {
+    return {
+      decision: catRule,
+      category,
+      categoryLabel,
+      mode: perm.mode,
+      source: "category",
+      reason: `AllDe 权限：${categoryLabel} 设为${decLabel[catRule]}`
+    };
+  }
+
+  if (perm.mode === "readonly") {
+    return {
+      decision: "deny",
+      category,
+      categoryLabel,
+      mode: perm.mode,
+      source: "mode",
+      reason: "AllDe 权限模式：只读（仅允许查询，禁止修改 AllDe 配置）"
+    };
+  }
+  if (perm.mode === "fullAuto") {
+    return {
+      decision: "allow",
+      category,
+      categoryLabel,
+      mode: perm.mode,
+      source: "mode",
+      reason: "AllDe 权限模式：全自动"
+    };
+  }
+  if (perm.mode === "auto") {
+    const decision = category === "alldeSensitive" ? "ask" : "allow";
+    return {
+      decision,
+      category,
+      categoryLabel,
+      mode: perm.mode,
+      source: "mode",
+      reason: decision === "allow"
+        ? "AllDe 权限模式：自动允许"
+        : `AllDe 权限模式：自动允许下「${categoryLabel}」仍需确认（开启全自动或在权限设置中允许后可自动放行）`
+    };
+  }
+  return {
+    decision: "ask",
+    category,
+    categoryLabel,
+    mode: "ask",
+    source: "mode",
+    reason: "AllDe 权限模式：每次询问"
+  };
+}
+
 const CONTROL_DOMAINS = [
   "overview",
   "rules",
@@ -361,6 +496,7 @@ export function formatControlApprovalMarkdown(publicView) {
 export function createAllDeSelfControlHost(deps = {}) {
   const vscode = deps.vscode;
   const pendingPrompts = new Map();
+  const sessionAllowedCategories = new Map();
   const historyLog = [];
   let customApprover = null; // 测试或自动化可注入受控审批钩子
 
@@ -368,7 +504,7 @@ export function createAllDeSelfControlHost(deps = {}) {
     return [...pendingPrompts.values()].map((entry) => ({ ...entry.publicView }));
   }
 
-  function resolveControlPrompt({ promptId, approved, reason = "", source = "in_chat" } = {}) {
+  function resolveControlPrompt({ promptId, approved, alwaysAllow = false, reason = "", source = "in_chat" } = {}) {
     const id = String(promptId || "").trim();
     const entry = pendingPrompts.get(id);
     if (!entry || entry.settled) return { ok: false, alreadySettled: true };
@@ -380,9 +516,18 @@ export function createAllDeSelfControlHost(deps = {}) {
     try {
       void Promise.resolve(vscode?.commands?.executeCommand?.("allde.notify.os.clear", { cancelKey: `ctrl:${id}` })).catch(() => {});
     } catch {}
+    if (approved === true && alwaysAllow === true && entry.sessionKey && entry.permCategory) {
+      let set = sessionAllowedCategories.get(entry.sessionKey);
+      if (!set) {
+        set = new Set();
+        sessionAllowedCategories.set(entry.sessionKey, set);
+      }
+      set.add(entry.permCategory);
+    }
     const decision = {
       approved: approved === true,
-      reason: String(reason || (approved ? "用户已批准" : "用户已拒绝")),
+      alwaysAllow: approved === true && alwaysAllow === true,
+      reason: String(reason || (approved ? (alwaysAllow ? "用户已批准并设为本对话此类始终允许" : "用户已批准") : "用户已拒绝")),
       source: String(source || "in_chat"),
       decidedAt: new Date().toISOString()
     };
@@ -397,6 +542,8 @@ export function createAllDeSelfControlHost(deps = {}) {
     const id = `ctrl_${Date.now().toString(36)}_${crypto.randomBytes(4).toString("hex")}`;
     const requester = spec.requester || { surface: "chat", surfaceLabel: "AI 对话", name: "AllDe AI", sessionId: "" };
     const domainLabel = DOMAIN_LABELS[spec.domain] || spec.domain || "AllDe 配置";
+    const permCategory = spec.permCategory || getAllDeControlPermissionCategory(spec.domain);
+    const sessionKey = String(callCtx?.sessionResource || callCtx?.ownerId || requester?.sessionId || "").trim();
     const changes = Array.isArray(spec.changes) ? spec.changes.map((c) => {
       const kind = inferChangeKind(c);
       const rawBefore = c?.before !== undefined ? toTextValue(c.before) : undefined;
@@ -418,6 +565,7 @@ export function createAllDeSelfControlHost(deps = {}) {
       kind: "allde_control",
       domain: spec.domain,
       domainLabel,
+      permCategory,
       title: String(spec.title || `修改 ${domainLabel}`),
       reason: String(spec.reason || "").trim(),
       requester: {
@@ -436,6 +584,8 @@ export function createAllDeSelfControlHost(deps = {}) {
       const entry = {
         id,
         publicView,
+        permCategory,
+        sessionKey,
         settled: false,
         resolve,
         timer: null,
@@ -489,7 +639,9 @@ export function createAllDeSelfControlHost(deps = {}) {
               input: {
                 id,
                 title: publicView.title,
-                markdown: publicView.markdown
+                markdown: publicView.markdown,
+                domain: spec.domain,
+                permCategory
               },
               toolInvocationToken: toolToken
             }, cts?.token);
@@ -606,8 +758,62 @@ export function createAllDeSelfControlHost(deps = {}) {
 
   async function requireApproval(callCtx, { domain, title, reason, changes, signal }) {
     const requester = await resolveCallerIdentity(callCtx);
+    const perm = resolveAllDeControlPermission(domain, callCtx, vscode);
+    const sessionKey = String(callCtx?.sessionResource || callCtx?.ownerId || requester?.sessionId || "").trim();
+
+    if (perm.decision === "deny") {
+      recordAudit({
+        domain,
+        title,
+        requester,
+        approved: false,
+        reason: perm.reason,
+        source: "permission_deny"
+      });
+      const err = new Error(`PERMISSION_DENIED: ${perm.reason}，未能执行「${title}」。`);
+      err.code = "PERMISSION_DENIED";
+      throw err;
+    }
+
+    if (perm.decision === "allow") {
+      const autoVerdict = {
+        approved: true,
+        reason: perm.reason,
+        source: "permission_auto",
+        decidedAt: new Date().toISOString()
+      };
+      recordAudit({
+        domain,
+        title,
+        requester,
+        approved: true,
+        reason: autoVerdict.reason,
+        source: autoVerdict.source
+      });
+      return autoVerdict;
+    }
+
+    if (sessionKey && sessionAllowedCategories.get(sessionKey)?.has(perm.category)) {
+      const sessVerdict = {
+        approved: true,
+        reason: "本对话已始终允许此类操作",
+        source: "session_always",
+        decidedAt: new Date().toISOString()
+      };
+      recordAudit({
+        domain,
+        title,
+        requester,
+        approved: true,
+        reason: sessVerdict.reason,
+        source: sessVerdict.source
+      });
+      return sessVerdict;
+    }
+
     const verdict = await requestControlApproval({
       domain,
+      permCategory: perm.category,
       title,
       reason,
       changes,
@@ -618,7 +824,8 @@ export function createAllDeSelfControlHost(deps = {}) {
       title,
       requester,
       approved: verdict.approved,
-      reason: verdict.reason
+      reason: verdict.reason,
+      source: verdict.source
     });
     if (!verdict.approved) {
       const err = new Error(`USER_REJECTED: 用户在对话内拒绝了「${title}」（${verdict.reason || "未批准"}）。请尊重用户决定，不要强行重试同一修改。`);

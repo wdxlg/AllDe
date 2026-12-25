@@ -420,12 +420,12 @@ var OC_PERMISSION_FREE_TOOL_NAMES = ["read_files", "read_image", "present_files"
 var OC_PERMISSION_ALWAYS_ALLOWED = /* @__PURE__ */ new Set(["get_command_output", "wait", "bridge_ask_user", ALLDE_CONTROL_TOOL_NAME, ALLDE_AI_CHAT_TOOL_NAME, ...OC_PERMISSION_FREE_TOOL_NAMES]);
 // 各模式下「跟随模式」的默认决策；"own" = 按自定义工具定义文件自己的 confirm 设置
 var OC_PERMISSION_MODE_DEFAULTS = {
-  ask: { danger: "ask", terminal: "ask", edit: "ask", screen: "allow", desktop: "ask", memoryWrite: "allow", collab: "allow", mcpConfig: "ask", custom: "own", mcp: "ask", worktreeEdit: "allow", other: "allow" },
-  // allde-highrisk-autoallow-20261215: 自动允许下「危险操作」跟随模式 = 允许（高危仍识别、仍可在「更多」里单独设为询问 / 禁止）
-  auto: { danger: "allow", terminal: "allow", edit: "allow", screen: "allow", desktop: "allow", memoryWrite: "allow", collab: "allow", mcpConfig: "allow", custom: "own", mcp: "allow", worktreeEdit: "allow", other: "allow" },
-  // 全自动：工具权限与「自动允许」相同（与工作台 module-2812 一致）；另外提问自动采用推荐项、交接自动发送
-  fullAuto: { danger: "allow", terminal: "allow", edit: "allow", screen: "allow", desktop: "allow", memoryWrite: "allow", collab: "allow", mcpConfig: "allow", custom: "own", mcp: "allow", worktreeEdit: "allow", other: "allow" },
-  readonly: { danger: "deny", terminal: "deny", edit: "deny", screen: "deny", desktop: "deny", memoryWrite: "deny", collab: "deny", mcpConfig: "deny", custom: "deny", mcp: "deny", worktreeEdit: "deny", other: "deny" }
+  ask: { danger: "ask", terminal: "ask", edit: "ask", screen: "allow", desktop: "ask", memoryWrite: "allow", collab: "allow", mcpConfig: "ask", alldeControl: "ask", alldeSensitive: "ask", custom: "own", mcp: "ask", worktreeEdit: "allow", other: "allow" },
+  // allde-highrisk-autoallow-20261215: 自动允许下「危险操作」与大多数 AllDe 操控默认允许；规则/人设等核心配置（alldeSensitive）需全自动才自动允许
+  auto: { danger: "allow", terminal: "allow", edit: "allow", screen: "allow", desktop: "allow", memoryWrite: "allow", collab: "allow", mcpConfig: "allow", alldeControl: "allow", alldeSensitive: "ask", custom: "own", mcp: "allow", worktreeEdit: "allow", other: "allow" },
+  // 全自动：所有类别（含规则/人设等核心配置）默认允许；另外提问自动采用推荐项、交接自动发送
+  fullAuto: { danger: "allow", terminal: "allow", edit: "allow", screen: "allow", desktop: "allow", memoryWrite: "allow", collab: "allow", mcpConfig: "allow", alldeControl: "allow", alldeSensitive: "allow", custom: "own", mcp: "allow", worktreeEdit: "allow", other: "allow" },
+  readonly: { danger: "deny", terminal: "deny", edit: "deny", screen: "deny", desktop: "deny", memoryWrite: "deny", collab: "deny", mcpConfig: "deny", alldeControl: "deny", alldeSensitive: "deny", custom: "deny", mcp: "deny", worktreeEdit: "deny", other: "deny" }
 };
 var OC_PERMISSION_TOOL_CATEGORY = /* @__PURE__ */ new Map();
 for (const [category, names] of Object.entries(OC_PERMISSION_CATEGORY_TOOL_NAMES)) for (const name of names) OC_PERMISSION_TOOL_CATEGORY.set(name, category);

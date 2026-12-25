@@ -1206,6 +1206,7 @@ function ocRegisterFloatBall(context, output2) {
       const r = globalThis.__ocAllDeSelfControl?.resolveControlPrompt?.({
         promptId,
         approved: body.approved === true || body.allow === true,
+        alwaysAllow: body.alwaysAllow === true,
         source: "floatball"
       });
       return sendJson(res, 200, { ok: r?.ok === true });

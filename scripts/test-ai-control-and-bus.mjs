@@ -7,6 +7,9 @@ import path from 'node:path';
 import {
   ALLDE_CONTROL_TOOL_NAME,
   ALLDE_CONTROL_TOOL_DEFINITION,
+  ALLDE_CONTROL_SENSITIVE_DOMAINS,
+  getAllDeControlPermissionCategory,
+  resolveAllDeControlPermission,
   isAllDeControlReadAction,
   buildUnifiedLineDiff,
   formatControlApprovalMarkdown,
@@ -141,7 +144,7 @@ test('buildUnifiedLineDiff and formatControlApprovalMarkdown render clear diffs 
     requester: { surfaceLabel: '主对话', name: '架构对话', model: 'gpt-5.4' },
     changes: [{ kind: 'create', label: '新建规则：安全规范', after: '禁止硬编码任何密钥。' }]
   });
-  assert.match(createMd, /✚ 新建/);
+  assert.match(createMd, /```/);
   assert.match(createMd, /禁止硬编码任何密钥/);
 
   const updateMd = formatControlApprovalMarkdown({
@@ -158,7 +161,7 @@ test('buildUnifiedLineDiff and formatControlApprovalMarkdown render clear diffs 
     title: '删除规则「旧规则」',
     changes: [{ kind: 'delete', label: '将删除规则：旧规则', before: '过时的旧要求' }]
   });
-  assert.match(deleteMd, /✕ 删除/);
+  assert.match(deleteMd, /```diff/);
   assert.match(deleteMd, /- 过时的旧要求/);
 });
 
@@ -287,8 +290,8 @@ test('allde_control uses in-chat confirmation with diff/preview (no modal) and r
     assert.equal(rejectedRes.isError, true);
     assert.equal(rejectedRes.structuredContent.error, 'USER_REJECTED');
     assert.equal(confirmLog.length, 1);
-    assert.match(confirmLog[0].markdown, /补充安全规范/);
-    assert.match(confirmLog[0].markdown, /✚ 新建/);
+    assert.match(confirmLog[0].title, /禁止硬编码密钥/);
+    assert.match(confirmLog[0].markdown, /```markdown/);
     assert.match(confirmLog[0].markdown, /所有密钥必须从环境变量或安全存储读取/);
     assert.equal(service.read().presets.find((p) => p.id === 'preset_chat').rules.length, 1);
 
@@ -332,7 +335,7 @@ test('allde_control uses in-chat confirmation with diff/preview (no modal) and r
     }, baseCtx);
     assert.equal(deletedRule.isError, false);
     assert.equal(confirmLog.length, 4);
-    assert.match(confirmLog[3].markdown, /✕ 删除/);
+    assert.match(confirmLog[3].markdown, /```diff/);
     assert.match(confirmLog[3].markdown, /- 严禁提交 \.env 到仓库。/);
 
     // 3d. Binding workspace preset works
@@ -614,7 +617,7 @@ test('allde_control interconnects full team canvas/members, blueprint nodes, mem
       goal: '对接登录接口并补充表单校验'
     }, ctx);
     assert.equal(bpAdd.isError, false);
-    assert.match(confirmMarkdowns.at(-1), /✚ 新建/);
+    assert.match(confirmMarkdowns.at(-1), /```markdown/);
     assert.match(confirmMarkdowns.at(-1), /前端联调/);
 
     const bpUpd = await host.execute({
@@ -656,6 +659,133 @@ test('static guardrails: modal approval popup is completely deleted and in-chat 
   assert.ok(ctrlConfirmDecl, 'allde_control_confirm must be contributed in extensions/allde/package.json languageModelTools');
   assert.equal(ctrlConfirmDecl.canBeReferencedInPrompt, false);
   assert.ok(Array.isArray(ctrlConfirmDecl.tags) && ctrlConfirmDecl.tags.includes('allde-internal'));
+  assert.ok(ctrlConfirmDecl.inputSchema?.properties?.permCategory, 'allde_control_confirm must accept permCategory');
+
+  const catProps = extPkg?.contributes?.configuration?.properties?.['allde.chat.categoryPermissions']?.properties || {};
+  assert.ok(catProps.alldeControl, 'package.json must declare alldeControl category permission');
+  assert.ok(catProps.alldeSensitive, 'package.json must declare alldeSensitive category permission');
+
+  const mod2765 = fs.readFileSync(path.join(root, 'recovered/esm/027-workbench.desktop.main.js/module-2765.mjs'), 'utf8');
+  assert.match(mod2765, /id:\s*"alldeControl"[\s\S]*?auto:\s*"allow"[\s\S]*?fullAuto:\s*"allow"/);
+  assert.match(mod2765, /id:\s*"alldeSensitive"[\s\S]*?auto:\s*"ask"[\s\S]*?fullAuto:\s*"allow"/);
+  assert.match(mod2812, /if \(id === "allde_control_confirm"\) return `ctrl:/, 'workbench must support session 始终允许 for allde_control_confirm');
+  assert.match(mod2787, /toolData\.id === "allde_control_confirm"[\s\S]*?`ctrl:/, 'sessions must support session 始终允许 for allde_control_confirm');
+});
+
+test('allde_control respects permission modes (ask/auto/fullAuto/readonly), category overrides, and session always-allow', async () => {
+  assert.equal(getAllDeControlPermissionCategory('team'), 'alldeControl');
+  assert.equal(getAllDeControlPermissionCategory('blueprint'), 'alldeControl');
+  assert.equal(getAllDeControlPermissionCategory('theme'), 'alldeControl');
+  assert.equal(getAllDeControlPermissionCategory('rules'), 'alldeSensitive');
+  assert.equal(getAllDeControlPermissionCategory('personas'), 'alldeSensitive');
+  assert.ok(ALLDE_CONTROL_SENSITIVE_DOMAINS.has('rules') && ALLDE_CONTROL_SENSITIVE_DOMAINS.has('personas'));
+
+  // Mode matrix: auto allows alldeControl but asks for alldeSensitive; fullAuto allows both; readonly denies both
+  assert.equal(resolveAllDeControlPermission('team', { permissionSettings: { mode: 'ask' } }).decision, 'ask');
+  assert.equal(resolveAllDeControlPermission('rules', { permissionSettings: { mode: 'ask' } }).decision, 'ask');
+  assert.equal(resolveAllDeControlPermission('team', { permissionSettings: { mode: 'auto' } }).decision, 'allow');
+  assert.equal(resolveAllDeControlPermission('blueprint', { permissionSettings: { mode: 'auto' } }).decision, 'allow');
+  assert.equal(resolveAllDeControlPermission('rules', { permissionSettings: { mode: 'auto' } }).decision, 'ask');
+  assert.equal(resolveAllDeControlPermission('personas', { permissionSettings: { mode: 'auto' } }).decision, 'ask');
+  assert.equal(resolveAllDeControlPermission('rules', { permissionSettings: { mode: 'fullAuto' } }).decision, 'allow');
+  assert.equal(resolveAllDeControlPermission('personas', { permissionSettings: { mode: 'fullAuto' } }).decision, 'allow');
+  assert.equal(resolveAllDeControlPermission('team', { permissionSettings: { mode: 'readonly' } }).decision, 'deny');
+  assert.equal(resolveAllDeControlPermission('rules', { permissionSettings: { mode: 'readonly' } }).decision, 'deny');
+
+  // Explicit category & tool overrides win over mode
+  assert.equal(resolveAllDeControlPermission('rules', { permissionSettings: { mode: 'auto', categories: { alldeSensitive: 'allow' } } }).decision, 'allow');
+  assert.equal(resolveAllDeControlPermission('team', { permissionSettings: { mode: 'auto', categories: { alldeControl: 'ask' } } }).decision, 'ask');
+  assert.equal(resolveAllDeControlPermission('team', { permissionSettings: { mode: 'fullAuto', categories: { alldeControl: 'deny' } } }).decision, 'deny');
+  assert.equal(resolveAllDeControlPermission('rules', { permissionSettings: { mode: 'auto', tools: { allde_control: 'allow' } } }).decision, 'allow');
+
+  // End-to-end host execution across modes + session always-allow
+  const service = createMockAutomationService();
+  const configValues = new Map([['allde.chat.aiTitle', false]]);
+  const confirmCalls = [];
+  const mockVscode = {
+    CancellationTokenSource: MockCancellationTokenSource,
+    ConfigurationTarget: { Global: 1, Workspace: 2 },
+    lm: {
+      async invokeTool(_name, opts) {
+        confirmCalls.push(opts.input);
+        return { content: [{ value: '__OC_CONTROL_ALLOWED__' }] };
+      }
+    },
+    workspace: {
+      workspaceFolders: [],
+      getConfiguration(section) {
+        return {
+          get: (k, fb) => configValues.get(section ? `${section}.${k}` : k) ?? fb,
+          inspect: (k) => ({ globalValue: configValues.get(section ? `${section}.${k}` : k) }),
+          update: async (k, v) => { configValues.set(section ? `${section}.${k}` : k, v); }
+        };
+      }
+    },
+    commands: { async executeCommand() { return null; } }
+  };
+
+  const host = createAllDeSelfControlHost({ vscode: mockVscode, service });
+
+  // 1. auto mode: settings (alldeControl) auto-approves with 0 confirmation calls
+  const autoSetting = await host.execute(
+    { domain: 'settings', action: 'set', key: 'allde.chat.aiTitle', value: true },
+    { toolInvocationToken: { _t: 1 }, permissionSettings: { mode: 'auto' } }
+  );
+  assert.equal(autoSetting.isError, false);
+  assert.equal(confirmCalls.length, 0);
+  assert.equal(configValues.get('allde.chat.aiTitle'), true);
+
+  // 2. auto mode: rules (alldeSensitive) still asks in-chat with permCategory = alldeSensitive
+  const autoRule = await host.execute(
+    { domain: 'rules', action: 'upsert_rule', preset: 'chat', name: '自动允许下询问规则', text: '测试内容' },
+    { toolInvocationToken: { _t: 1 }, permissionSettings: { mode: 'auto' } }
+  );
+  assert.equal(autoRule.isError, false);
+  assert.equal(confirmCalls.length, 1);
+  assert.equal(confirmCalls[0].permCategory, 'alldeSensitive');
+
+  // 3. fullAuto mode: rules (alldeSensitive) auto-approves without asking
+  const fullAutoRule = await host.execute(
+    { domain: 'rules', action: 'upsert_rule', preset: 'chat', name: '全自动放行规则', text: '全自动内容' },
+    { toolInvocationToken: { _t: 1 }, permissionSettings: { mode: 'fullAuto' } }
+  );
+  assert.equal(fullAutoRule.isError, false);
+  assert.equal(confirmCalls.length, 1);
+
+  // 4. readonly mode: read succeeds, write returns PERMISSION_DENIED without asking
+  const roRead = await host.execute({ domain: 'rules', action: 'inspect' }, { permissionSettings: { mode: 'readonly' } });
+  assert.equal(roRead.isError, false);
+  const roWrite = await host.execute(
+    { domain: 'settings', action: 'set', key: 'allde.chat.aiTitle', value: false },
+    { toolInvocationToken: { _t: 1 }, permissionSettings: { mode: 'readonly' } }
+  );
+  assert.equal(roWrite.isError, true);
+  assert.equal(roWrite.structuredContent.error, 'PERMISSION_DENIED');
+  assert.equal(confirmCalls.length, 1);
+
+  // 5. Session always-allow via resolveControlPrompt(alwaysAllow: true) covers same category only
+  const sessCtx = { ownerId: 'native-chat:sess-always', permissionSettings: { mode: 'ask' } };
+  const p1 = host.execute({ domain: 'settings', action: 'set', key: 'allde.chat.aiTitle', value: false }, sessCtx);
+  await new Promise((r) => setTimeout(r, 20));
+  const pending1 = host.getActiveControlPrompts();
+  assert.equal(pending1.length, 1);
+  assert.equal(pending1[0].permCategory, 'alldeControl');
+  host.resolveControlPrompt({ promptId: pending1[0].id, approved: true, alwaysAllow: true, source: 'floatball' });
+  assert.equal((await p1).isError, false);
+
+  // Second alldeControl write in same session auto-approves immediately without pending prompt!
+  const p2 = await host.execute({ domain: 'settings', action: 'set', key: 'allde.chat.aiTitle', value: true }, sessCtx);
+  assert.equal(p2.isError, false);
+  assert.equal(host.getActiveControlPrompts().length, 0);
+
+  // But alldeSensitive write in same session still asks separately!
+  const p3 = host.execute({ domain: 'rules', action: 'toggle_rule', preset: 'global', name: '中文回复', enabled: false }, sessCtx);
+  await new Promise((r) => setTimeout(r, 20));
+  const pending3 = host.getActiveControlPrompts();
+  assert.equal(pending3.length, 1);
+  assert.equal(pending3[0].permCategory, 'alldeSensitive');
+  host.resolveControlPrompt({ promptId: pending3[0].id, approved: true, source: 'floatball' });
+  assert.equal((await p3).isError, false);
 });
 
 test('allde_ai_chat interconnects Chat, Collab, Blueprint, and Floatball with strict AI identity separation', async () => {

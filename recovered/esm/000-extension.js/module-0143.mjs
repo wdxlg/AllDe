@@ -2080,6 +2080,7 @@ var BridgeToolDispatcher = class {
             bpNodeKey: extra?.ocSession?.bpNodeKey || "",
             toolInvocationToken: extra?.toolInvocationToken || globalThis.__ocCurrentToolToken || null,
             requestInlineApproval: typeof extra?.requestInlineApproval === "function" ? extra.requestInlineApproval : null,
+            permissionSettings: extra?.permissionSettings || null,
             workspaceRoot: this.shadowCheckpointRoot() || "",
             signal: extra?.signal,
             onAiExchange: (exchange) => {

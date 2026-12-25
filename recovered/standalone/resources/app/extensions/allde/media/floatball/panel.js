@@ -416,9 +416,9 @@
     renderDesktopPrompts();
     if (S.key) poll(true);
   }
-  async function resolveCtrlPrompt(promptId, approved) {
+  async function resolveCtrlPrompt(promptId, approved, alwaysAllow = false) {
     try {
-      const r = await api("/fb/api/control-approve", { promptId, approved: !!approved });
+      const r = await api("/fb/api/control-approve", { promptId, approved: !!approved, alwaysAllow: !!alwaysAllow });
       if (!r.ok) toast("该配置审批已在主窗口处理。");
     } catch (e) { toast(e.message, true); }
     S.controlPrompts = S.controlPrompts.filter((x) => x.id !== promptId);
@@ -482,13 +482,17 @@
         card.appendChild(diff);
       }
       const btns = el("div", "dp-btns");
-      const bOk = el("button", "btn", "批准并应用");
+      const bOk = el("button", "btn", "允许");
       bOk.type = "button";
-      bOk.onclick = () => resolveCtrlPrompt(c.id, true);
-      const bNo = el("button", "btn sec", "拒绝修改");
+      bOk.onclick = () => resolveCtrlPrompt(c.id, true, false);
+      const bAlways = el("button", "btn", "始终允许");
+      bAlways.type = "button";
+      bAlways.title = "本对话内同类 AllDe 操控始终允许";
+      bAlways.onclick = () => resolveCtrlPrompt(c.id, true, true);
+      const bNo = el("button", "btn sec", "拒绝");
       bNo.type = "button";
-      bNo.onclick = () => resolveCtrlPrompt(c.id, false);
-      btns.append(bOk, bNo);
+      bNo.onclick = () => resolveCtrlPrompt(c.id, false, false);
+      btns.append(bOk, bAlways, bNo);
       card.appendChild(btns);
       frag.appendChild(card);
     }
