@@ -236,7 +236,7 @@ test('buildDutyRunnerScript v2.3 attaches seat headers, uses silent status=check
   assert.ok(py.includes("'action':'check'"));
   assert.ok(!py.includes('正在执行宿主操作…'), 'v2.3 runner must never pollute thinking blocks with placeholder heartbeat text');
   assert.ok(py.includes("st['active_card_id'] = cid"));
-  assert.ok(py.includes('唯一允许在原网站发消息的时机'));
+  assert.ok(py.includes('在原宿主窗口简报进度与座位名以结束本轮'));
 });
 
 test('DEFAULT_DUTY_PROMPT is short (connect + start + duty), duty returns the full guide on first join, V5/V4 auto-migrate', () => {
@@ -248,7 +248,7 @@ test('DEFAULT_DUTY_PROMPT is short (connect + start + duty), duty returns the fu
   assert.ok(d1 && d2);
   assert.equal(d1, d2);
   const promptVal = val(d1, 'DEFAULT_DUTY_PROMPT');
-  assert.ok(promptVal.length < 120, 'duty prompt should stay short');
+  assert.ok(promptVal.length < 260, 'duty prompt should stay compact');
   assert.match(promptVal, /调用 start/);
   assert.match(promptVal, /duty 工具/);
   const v5 = val(line(m2692, 'LEGACY_DUTY_PROMPT_V5'), 'LEGACY_DUTY_PROMPT_V5');
@@ -256,14 +256,12 @@ test('DEFAULT_DUTY_PROMPT is short (connect + start + duty), duty returns the fu
   assert.match(v5, /mcp_duty\.py v2\.3/);
   for (const src of [m2692, m2667]) {
     assert.match(src, /var LEGACY_DUTY_PROMPT_V4 = /);
-    assert.match(src, /DEFAULT_DUTY_PROMPT_VARIANTS = \[DEFAULT_DUTY_PROMPT, LEGACY_DUTY_PROMPT_V7, LEGACY_DUTY_PROMPT_V6, LEGACY_DUTY_PROMPT_V5, LEGACY_DUTY_PROMPT_V4,/);
-    assert.match(src, /box \|\| this\.configuredDutyPrompt\(\) \|\| DEFAULT_DUTY_PROMPT\)/);
+    assert.match(src, /DEFAULT_DUTY_PROMPT_VARIANTS = \[DEFAULT_DUTY_PROMPT, LEGACY_DUTY_PROMPT_V8, LEGACY_DUTY_PROMPT_V7, LEGACY_DUTY_PROMPT_V6, LEGACY_DUTY_PROMPT_V5, LEGACY_DUTY_PROMPT_V4,/);
+    assert.match(src, /box \|\| this\.configuredDutyPrompt\(\) \|\| DEFAULT_DUTY_PROMPT/);
   }
   for (const rel of ['../recovered/shared/canvas-console.mjs', '../recovered/esm/000-extension.js/canvas-console.mjs']) {
     const cc = fs.readFileSync(new URL(rel, import.meta.url), 'utf8');
-    assert.match(cc, /原网站\/宿主软件全程静默铁律/);
-    assert.match(cc, /原网站全程静默与接近 100 步续轮铁律/);
-    assert.match(cc, /export const DUTY_ONBOARD_GUIDE = .*原网站\/宿主软件全程静默（零废话铁律）.*接近 100 步/);
+    assert.match(cc, /export const DUTY_ONBOARD_GUIDE = .*通道分工与续轮.*接近本轮 100 步上限/);
     assert.match(cc, /\$\{scriptHint\}\$\{firstGuide\}/);
   }
 });

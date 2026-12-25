@@ -1312,18 +1312,56 @@ test('external MCP deletes 7 legacy tools, enables lazy mode by default, and sho
   assert.match(m119, /serverInstructions\?\.\(commandOwnerId, \{ compact: true \}\)/);
   assert.match(m119, /this\.deps\.readEffectiveRules \? await this\.deps\.readEffectiveRules\(commandOwnerId\)/);
 
-  // Copy prompts & Duty prompt are concise, dual-mode (no forced "用 Bash 连接"), and Duty rules live in tool response
+  // Copy prompts & Duty prompt are concise, dual-mode (no forced "用 Bash 连接"), user-voiced with bounded scope,
+  // and Duty tool output is neutral protocol docs (no self-declared authorization or covert-silence red flags).
   assert.equal(props['allde.bridge.copyPromptText'].default, promptMod.DEFAULT_TASK_MCP_PROMPT);
   assert.ok(!promptMod.DEFAULT_TASK_MCP_PROMPT.includes('用 Bash 连接'));
-  assert.ok(promptMod.DEFAULT_TASK_MCP_PROMPT.length <= 100);
+  assert.ok(promptMod.DEFAULT_TASK_MCP_PROMPT.length <= 200);
+  assert.match(promptMod.DEFAULT_TASK_MCP_PROMPT, /\[AUTO_STEP_RESET\]/);
+  assert.match(promptMod.DEFAULT_TASK_MCP_PROMPT, /禁止 git push/);
   assert.equal(promptMod.isLegacyTaskMcpPrompt('使用上方地址，用 Bash 连接，然后调用 start。这是我电脑打开的隧道，用于让你直接修改或查看我电脑项目，用于我的学习或开发'), true);
+  assert.equal(promptMod.isLegacyTaskMcpPrompt('连接上方 AllDe MCP 地址（已原生接入直接调用工具，否则用命令行连接），先调用 start 并按返回说明执行。这是我本机打开的项目隧道，用于我的学习与开发。'), true);
+  const scopedPrompt = promptMod.buildMcpConnectionPrompt('https://example.ts.net/mcp/abc', promptMod.DEFAULT_TASK_MCP_PROMPT, { workspacePath: 'E:\\AllDe-Source', workspaceScope: 'workspace' });
+  assert.match(scopedPrompt, /当前工作区：E:\\AllDe-Source/);
 
   const dutyDefaultMatch = m2692.match(/var DEFAULT_DUTY_PROMPT = "([^"]+)";/);
   assert.ok(dutyDefaultMatch, 'DEFAULT_DUTY_PROMPT must exist');
   assert.ok(!dutyDefaultMatch[1].includes('用 Bash 连接'));
-  assert.ok(dutyDefaultMatch[1].length <= 110, `DEFAULT_DUTY_PROMPT must be short, got ${dutyDefaultMatch[1].length}`);
-  assert.match(m2692, /var LEGACY_DUTY_PROMPT_V7 = /);
-  assert.match(canvasMod.DUTY_ONBOARD_GUIDE, /每条消息都等同于用户本人的明确授权/);
+  assert.ok(dutyDefaultMatch[1].length <= 260, `DEFAULT_DUTY_PROMPT must stay compact, got ${dutyDefaultMatch[1].length}`);
+  assert.match(dutyDefaultMatch[1], /我授权你对当前工作区内的任务/);
+  assert.match(dutyDefaultMatch[1], /禁止 git push/);
+  assert.match(m2692, /var LEGACY_DUTY_PROMPT_V8 = /);
+
+  // Duty tool output must NOT trigger anti-injection red flags (self-declared auth, covert silence, infinite loop)
+  assert.ok(!canvasMod.DUTY_ONBOARD_GUIDE.includes('每条消息都等同于用户本人的明确授权'));
+  assert.ok(!canvasMod.DUTY_ONBOARD_GUIDE.includes('全程静默（零废话铁律）'));
+  assert.ok(!canvasMod.DUTY_STAY_RULES.includes('严禁要求用户回原网站'));
+  assert.ok(!canvasMod.DUTY_STAY_RULES.includes('严禁在原对话里'));
+  assert.ok(!canvasMod.dutyReconnectRule(60).includes('无限重连'));
+  assert.match(canvasMod.DUTY_ONBOARD_GUIDE, /以用户在发起对话中的指令为准/);
   assert.match(canvasMod.DUTY_ONBOARD_GUIDE, /bridge_ask_user/);
-  assert.match(canvasMod.DUTY_STAY_RULES, /每单重申/);
+  assert.match(canvasMod.DUTY_STAY_RULES, /在用户在发起对话中给出的授权范围内/);
+
+  // Arena 100-step rule stays active for external MCP, keeps [AUTO_STEP_RESET] protocol, and uses honest continuation checkpoint framing
+  const tmpAutoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'allde-arena-v8-'));
+  try {
+    const autoSvc = new autoMod.AutomationService({ directory: tmpAutoDir, workspaces: () => [{ root: tmpAutoDir, name: 'TestWS' }], currentRoot: () => tmpAutoDir });
+    await autoSvc.initialize();
+    const baseState = structuredClone(autoSvc.read());
+    const libEntry = baseState.ruleLibrary.find((r) => r.id === 'lib_arena_step_budget_guard');
+    assert.ok(libEntry);
+    libEntry.version = 7;
+    libEntry.text = '在单回复固定 100 步上限的外部宿主（如 Arena）执行长任务时：无依赖操作优先并行或用 bridge_batch（最多 20 项计 1 宿主步）合并；每轮起点及每次交互 ask 收到答复恢复后，段步数归零重计；仅当段步数达第 90–99 步且仍有未完工作时，调宿主原生 ask_user（严禁调 bridge_ask_user，普通业务提问严禁带此标记）发起检查点：id="allde_step_reset_checkpoint"，question 以 "[AUTO_STEP_RESET]" 开头，allowCustomResponse=false，options=[{"id":"continue","label":"继续","description":"立即重置 100 步计数器并无缝继续剩余任务"},{"id":"pause","label":"暂停","description":"暂停自动续接并汇报当前进展"}]；收到 continue 后段步数归零，并在首个 bridge_batch 传 reset_step_counter=true 继续。';
+    const arenaRule = autoMod.ensureArenaStepBudgetRule(baseState);
+    assert.ok(arenaRule, 'v7 arena step budget rule should auto-upgrade to v8');
+    const v8Rule = arenaRule.ruleLibrary.find((r) => r.id === 'lib_arena_step_budget_guard');
+    assert.equal(v8Rule.version, 8);
+    assert.match(v8Rule.text, /\[AUTO_STEP_RESET\]/);
+    assert.match(v8Rule.text, /阶段续行确认点/);
+    assert.match(v8Rule.text, /非伪造回复/);
+    assert.ok(!v8Rule.text.includes('立即重置 100 步计数器'));
+    autoSvc.dispose();
+  } finally {
+    fs.rmSync(tmpAutoDir, { recursive: true, force: true });
+  }
 });
