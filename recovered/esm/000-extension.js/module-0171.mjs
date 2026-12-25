@@ -3444,7 +3444,7 @@ function ocDutyEnsureServer() {
         const route = body?.oc_duty_turn;
         const liveChat = typeof route === "string" ? globalThis.__ocDutyChatTurns?.get(route) : null;
         if (route !== undefined && (!liveChat || String(liveChat.agentName).toLowerCase() !== name.trim().toLowerCase() || liveChat.isCancelled?.())) {
-          return json(409, { error: { message: "此值守请求已结束或与当前模型不匹配。" } });
+          return json(409, { error: { message: "此消息已结束或与当前模型不匹配。" } });
         }
         const threadId = liveChat?.chatSessionKey || "";
         const cbs = new Set();
@@ -3593,7 +3593,7 @@ function ocDutyInferCaller(messages, live) {
 }
 function ocDutyRuntimeConfig(provider, name, port) {
   const base = provider.configuredRuntimeBase({ baseUrl: "http://127.0.0.1:" + port + "/v1", apiKey: ocDutySecret, protocol: "openai-chat-completions" });
-  return { ...base, model: name, providerKey: "oc-duty", ...(() => { const t = 9e7; /* duty-nolimit-20261128: 请求本身不设限（取运行时允许的最大值）；值守 AI 断线时由值守那边按保留时间退回请求 */ return { timeoutMs: t, firstTokenTimeoutMs: t, idleTimeoutMs: t, totalTimeoutMs: t }; })(), retries: 0, contextWindow: 2e5, imageInput: false, reasoningEffort: void 0, reasoningEfforts: [], description: "\u503C\u5B88 AI" };
+  return { ...base, model: name, providerKey: "oc-duty", ...(() => { const t = 9e7; /* duty-nolimit-20261128: 请求本身不设限（取运行时允许的最大值）；值守 AI 断线时由值守那边按保留时间退回请求 */ return { timeoutMs: t, firstTokenTimeoutMs: t, idleTimeoutMs: t, totalTimeoutMs: t }; })(), retries: 0, contextWindow: 2e5, imageInput: false, reasoningEffort: void 0, reasoningEfforts: [], description: "\u5916\u90E8\u4F1A\u8BDD" };
 }
 var ocDutyInfoOriginal = AllDeLanguageModelProvider.prototype.provideLanguageModelChatInformation;
 AllDeLanguageModelProvider.prototype.provideLanguageModelChatInformation = async function(options, token) {
@@ -3613,17 +3613,17 @@ AllDeLanguageModelProvider.prototype.provideLanguageModelChatInformation = async
     const id = "oc-duty:" + d.name;
     this.runtimeModels.set(id, config2);
     const inUse = !!d.inUse;
-    const statusCore = inUse ? (d.away ? "断线 · 使用中" : "使用中") : (d.away ? "断线等待中" : "值守中");
+    const statusCore = inUse ? (d.away ? "断线 · 使用中" : "使用中") : (d.away ? "断线等待中" : "在线");
     const whereFull = String(d.usingWhere || "").trim();
     const extraSuffix = d.extraCount > 0 ? ` (+${d.extraCount})` : (d.queued > 0 ? ` · 排队 ${d.queued}` : "");
     const dutyStatusLine = inUse ? `${statusCore}${whereFull ? " · " + whereFull : ""}${extraSuffix}` : statusCore;
-    const tipParts = [`${d.name}（值守 AI · ${statusCore}）`];
+    const tipParts = [`${d.name}（外部会话 · ${statusCore}）`];
     if (inUse && whereFull) tipParts.push(`正在使用：${Array.isArray(d.usages) && d.usages.length > 1 ? d.usages.join("；") : whereFull}`);
     if (d.queued > 0) tipParts.push(`排队请求：${d.queued}`);
     if (d.away) tipParts.push("当前连接已断开，保留期内请求会排队等待重连");
-    return { id, name: d.name, family: d.name, version: "duty", tooltip: tipParts.join("\n"), detail: d.away ? "\u503C\u5B88 AI \xB7 \u65AD\u7EBF\u7B49\u5F85\u4E2D" : "\u503C\u5B88 AI", /* duty-fix-20261128 & duty-status-ui-20261130 */ infoText: { dutyStatus: dutyStatusLine }, maxInputTokens: config2.contextWindow, maxOutputTokens: config2.maxOutputTokens ?? 32768, capabilities: { toolCalling: true, imageInput: false }, isBYOK: true, isDefault: false, isUserSelectable: true, _alldeRuntimeConfig: config2, _alldeProviderGroup: "\u503C\u5B88 AI" };
+    return { id, name: d.name, family: d.name, version: "duty", tooltip: tipParts.join("\n"), detail: d.away ? "\u5916\u90E8\u4F1A\u8BDD \xB7 \u65AD\u7EBF\u7B49\u5F85\u4E2D" : "\u5916\u90E8\u4F1A\u8BDD", /* duty-fix-20261128 & duty-status-ui-20261130 */ infoText: { dutyStatus: dutyStatusLine }, maxInputTokens: config2.contextWindow, maxOutputTokens: config2.maxOutputTokens ?? 32768, capabilities: { toolCalling: true, imageInput: false }, isBYOK: true, isDefault: false, isUserSelectable: true, _alldeRuntimeConfig: config2, _alldeProviderGroup: "\u5916\u90E8\u4F1A\u8BDD" };
   });
-  try { const reg = globalThis.__ocModelGroups ??= new Map(); for (const m of extra) reg.set(m.id, "\u503C\u5B88 AI"); } catch {}
+  try { const reg = globalThis.__ocModelGroups ??= new Map(); for (const m of extra) reg.set(m.id, "\u5916\u90E8\u4F1A\u8BDD"); } catch {}
   try { const sch = globalThis.__ocModelSchemas ??= new Map(); for (const m of extra) sch.set(m.id, null); } catch {}
   return [...(list || []), ...extra];
 };

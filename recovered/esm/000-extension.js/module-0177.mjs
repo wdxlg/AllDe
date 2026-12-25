@@ -4065,7 +4065,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       const dutyAlive = Boolean(dutyTargetName && (globalThis.__ocDuty?.models?.() || []).some((m) => m.name === dutyTargetName));
       if (!dutyAlive) {
         return {
-          errorDetails: { message: `值守模型「${dutyTargetName || selectedProviderModelId}」已下线或不存在（未自动切换其他模型）。请在下方模型选择器中切换到其他可用模型后再发送。` },
+          errorDetails: { message: `会话「${dutyTargetName || selectedProviderModelId}」已下线或不存在（未自动切换其他模型）。请在下方模型选择器中切换到其他可用模型后再发送。` },
           metadata: { allde: true, error: "DUTY_MODEL_GONE" }
         };
       }
@@ -4883,7 +4883,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       if (ocGoal) stream.progress(`目标循环：${Number.isFinite(ocGoalMax) ? `最多 ${ocGoalMax} 轮` : "不限轮数，直到完成或你停止"}${ocGoal.check ? `，每轮后运行验收 ${ocGoal.check}` : "，由模型以 GOAL_DONE 确认完成"}`);
       const ocDutyModelTurn = ocDutyTurn || effectiveRuntimeModel?.providerKey === "oc-duty";
       if (ocDutyModelTurn && ocCompactOnly) {
-        stream.markdown("当前使用的是值守模型（外部持久会话，自动按增量续接对话），无需也不会触发上下文压缩。");
+        stream.markdown("当前使用的是外部持久会话模型（自动按增量续接对话），无需也不会触发上下文压缩。");
         ocLiveTurnUsage.delete(ocLive.key);
         finishChatPlaceholder(false);
         return { metadata: { allde: true, [CHAT_TASK_OWNER_METADATA_KEY]: chatTaskOwnerId, alldeCompactTurn: true } };
@@ -5209,7 +5209,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
             ocDutyLiveEntry.reattachTaskId = String(pendingDuty.taskId);
             if (ticket?.dutyTaskId === String(pendingDuty.taskId)) {
               ticket.accepted = true;
-              stream.progress('更新后已重新连接值守 AI 任务，继续接收回复。');
+              stream.progress('更新后已重新连接会话，继续接收回复。');
             }
           }
         }
@@ -5605,7 +5605,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
                 workspaceRoot: workspaceRoot3, savedAt: Date.now() };
               updateStops.set(ocThisSessionRes, stop);
               finishChatPlaceholder(false);
-              stream.progress('已保留值守 AI 执行任务，正在切换新版并自动续接。');
+              stream.progress('已保留会话执行状态，正在切换新版并自动续接。');
               return { metadata: { allde: true, [CHAT_TASK_OWNER_METADATA_KEY]: chatTaskOwnerId, ...branchMetadata(), ...serializedToolHistory(),
                 alldeUpdateDutyTask: dStop.taskId, [ALLDE_CHECKPOINT_REASON_METADATA_KEY]: 'update_restart' } };
             }
@@ -6240,7 +6240,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       }
       return true;
     }),
-    { dispose() { inputGeneration++; activeInput = undefined; blueprintInputs.clear(); blueprintNodeResources.clear(); collabChatResources.clear(); blueprintNodeTurnFactory = null; blueprintNodeStateHandler = null; collabTurnPlanner = null; collabStateHandler = null; } }
+    { dispose() { activeInputs.clear(); panelQueues.clear(); pendingBatches.clear(); blueprintInputs.clear(); blueprintNodeResources.clear(); collabChatResources.clear(); blueprintNodeTurnFactory = null; blueprintNodeStateHandler = null; collabTurnPlanner = null; collabStateHandler = null; } }
   );
   async function submitBlueprint(request, stream, token, submit) {
     try {
