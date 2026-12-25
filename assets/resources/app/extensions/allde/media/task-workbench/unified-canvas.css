@@ -2864,3 +2864,295 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   background: rgba(56, 189, 248, 0.18);
   color: #fff;
 }
+
+/* ===== 按种类自动分组的画布容器（音效 / 素材槽 / 配色） ===== */
+.vc-group-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+}
+.vc-group-box {
+  position: absolute;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--vc-grp-color, #38bdf8) 32%, transparent);
+  background: color-mix(in srgb, var(--vc-grp-color, #38bdf8) 6%, rgba(15, 23, 42, 0.34));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  pointer-events: none;
+  transition: left 180ms ease, top 180ms ease, width 180ms ease, height 180ms ease, border-color 140ms ease;
+  box-sizing: border-box;
+}
+.vc-group-box.is-dragging {
+  transition: none;
+  border-color: color-mix(in srgb, var(--vc-grp-color, #38bdf8) 72%, transparent);
+}
+.vc-group-head {
+  height: 28px;
+  padding: 0 8px 0 10px;
+  border-radius: 9px 9px 0 0;
+  background: color-mix(in srgb, var(--vc-grp-color, #38bdf8) 14%, rgba(15, 23, 42, 0.55));
+  border-bottom: 1px solid color-mix(in srgb, var(--vc-grp-color, #38bdf8) 20%, transparent);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: grab;
+  pointer-events: auto;
+  user-select: none;
+}
+.vc-group-head:active {
+  cursor: grabbing;
+}
+.vc-group-box.is-collapsed .vc-group-head {
+  border-radius: 9px;
+  border-bottom: 0;
+}
+.vc-group-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--vc-grp-color, #38bdf8);
+  flex: none;
+}
+.vc-group-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--uc-fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+.vc-group-count {
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--uc-muted);
+  flex: none;
+}
+.vc-group-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+}
+.vc-group-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--uc-muted);
+  font-size: 10.5px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 5px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 120ms ease, color 120ms ease;
+}
+.vc-group-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--uc-fg);
+}
+.vc-group-btn.is-active {
+  background: color-mix(in srgb, var(--vc-grp-color, #10b981) 24%, transparent);
+  color: #fff;
+}
+.vc-group-btn.is-fold {
+  width: 20px;
+  padding: 0;
+}
+.vc-group-box.is-collapsed .vc-group-btn.is-fold .vc-fold-chev {
+  transform: rotate(-90deg);
+}
+
+/* ===== 小空间独立节点（音效 / 素材槽 / 配色 / 独立音频）：按钮直显在节点自身 ===== */
+.vc-card.is-compact-node {
+  z-index: 2;
+  border-radius: 8px;
+  overflow: visible;
+  cursor: grab;
+}
+.vc-card.is-compact-node:active {
+  cursor: grabbing;
+}
+.vc-card.is-compact-node .vc-card-body {
+  padding: 0;
+  overflow: visible;
+}
+.vc-mini-node {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  padding: 6px 8px 6px 10px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border-radius: 8px;
+  transition: background 140ms ease, box-shadow 140ms ease;
+}
+.vc-mini-node.is-playing {
+  background: rgba(16, 185, 129, 0.12);
+}
+.vc-mini-node.is-overridden {
+  box-shadow: inset 0 0 0 1px rgba(74, 222, 128, 0.36);
+}
+.vc-mini-node.is-updated {
+  box-shadow: inset 0 0 0 1.5px rgba(168, 85, 247, 0.72);
+}
+.vc-mini-node.is-wire-hover {
+  box-shadow: 0 0 0 2px #38bdf8, 0 0 16px rgba(56, 189, 248, 0.35);
+  background: rgba(56, 189, 248, 0.14);
+}
+.vc-node-port-in {
+  position: absolute;
+  left: -6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid var(--uc-card);
+  background: rgba(148, 163, 184, 0.55);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.15);
+  cursor: crosshair;
+  transition: transform 140ms ease, background 140ms ease, box-shadow 140ms ease;
+}
+.vc-node-port-in.is-audio.is-bound,
+.is-asset-wiring[data-wire-kind="audio"] .vc-node-port-in.is-audio {
+  background: #10b981;
+  transform: translateY(-50%) scale(1.25);
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.28);
+}
+.vc-node-port-in.is-image.is-bound,
+.is-asset-wiring[data-wire-kind="image"] .vc-node-port-in.is-image {
+  background: #38bdf8;
+  transform: translateY(-50%) scale(1.25);
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.28);
+}
+.vc-audio-wave.is-compact {
+  width: 56px;
+  height: 22px;
+  flex: none;
+}
+.vc-inline-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+.vc-color-chip {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  cursor: pointer;
+  flex: none;
+  display: block;
+}
+.vc-color-chip-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.vc-compact-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 7px 2px;
+}
+.vc-card.is-compact-node.is-audio .vc-card-body {
+  padding: 2px 6px 6px;
+}
+
+/* ===== 大空间/渲染预览节点（图片/HTML/视觉关卡/视频/PDF）：左右上角悬停浮显按钮（类 Chat） ===== */
+.vc-card.is-media-node {
+  z-index: 2;
+  position: absolute;
+}
+.vc-card.is-media-node .vc-card-body {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+.vc-card.is-media-node.is-image .vc-card-body {
+  padding: 0;
+  background: rgba(10, 14, 24, 0.55);
+}
+.vc-card.is-media-node.is-image .vc-card-body img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  pointer-events: none;
+}
+.vc-drag-strip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 26px;
+  z-index: 12;
+  cursor: grab;
+}
+.vc-drag-strip:active {
+  cursor: grabbing;
+}
+.vc-float-tl,
+.vc-float-tr {
+  position: absolute;
+  top: 7px;
+  z-index: 16;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 6px;
+  border-radius: 7px;
+  background: rgba(15, 20, 32, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.36);
+  opacity: 0;
+  transform: translateY(-3px);
+  pointer-events: none;
+  transition: opacity 150ms ease, transform 150ms ease;
+}
+.vc-float-tl {
+  left: 7px;
+  max-width: calc(100% - 148px);
+  cursor: grab;
+}
+.vc-float-tl:active {
+  cursor: grabbing;
+}
+.vc-float-tr {
+  right: 7px;
+  gap: 2px;
+  padding: 2px 4px;
+}
+.vc-card.is-media-node:hover .vc-float-tl,
+.vc-card.is-media-node:hover .vc-float-tr,
+.vc-card.is-media-node:focus-within .vc-float-tl,
+.vc-card.is-media-node:focus-within .vc-float-tr,
+.vc-card.is-media-node.is-dragging .vc-float-tl,
+.vc-card.is-media-node.is-dragging .vc-float-tr,
+.vc-card.is-media-node.is-collapsed .vc-float-tl,
+.vc-card.is-media-node.is-collapsed .vc-float-tr {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+.vc-card.is-media-node.is-collapsed .vc-float-tl,
+.vc-card.is-media-node.is-collapsed .vc-float-tr {
+  top: 4px;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+}

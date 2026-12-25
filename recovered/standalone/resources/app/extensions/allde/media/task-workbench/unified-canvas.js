@@ -4575,6 +4575,233 @@
     body.append(grid);
   }
 
+  function renderSingleSfxNode(body, item, host, getParentIframe, workbench) {
+    body.replaceChildren();
+    const a = item.sfxItem;
+    if (!a) return null;
+    const slotId = item.slotId || ((a.obj ? a.obj + '.' : '') + a.name);
+    const ov = item.override || null;
+    const wrap = el('div', null, 'vc-mini-node is-sfx' + (ov ? ' is-overridden' : ''));
+    wrap.dataset.slotAccept = 'audio';
+    wrap.dataset.slotType = 'audio';
+    wrap.dataset.slotId = slotId;
+    wrap.dataset.htmlPath = item.path;
+    wrap.dataset.slotKind = a.kind || 'webaudio';
+    if (a.src) wrap.dataset.slotSrc = a.src;
+
+    const portIn = el('span', null, 'vc-node-port-in is-audio' + (ov ? ' is-bound' : ''));
+    portIn.title = ov ? `已绑定音频：${ov.name}（可重新拖线替换）` : '音效输入端：从音频素材节点拖线至此替换';
+    portIn.dataset.slotAccept = 'audio';
+    portIn.dataset.slotType = 'audio';
+    portIn.dataset.slotId = slotId;
+    portIn.dataset.htmlPath = item.path;
+    portIn.dataset.slotKind = a.kind || 'webaudio';
+    if (a.src) portIn.dataset.slotSrc = a.src;
+
+    const playBtn = el('button', null, 'vc-audio-play');
+    playBtn.type = 'button';
+    playBtn.innerHTML = '<span class="vc-play-ico">▶</span>';
+    playBtn.title = ov ? `试听替换音效：${ov.name}` : `试听 ${a.name}`;
+
+    const meta = el('div', null, 'vc-audio-meta');
+    const nameLine = el('div', null, 'vc-audio-name-row');
+    nameLine.append(el('span', a.name, 'vc-audio-name'));
+    const durSec = sfxDurationSec(a);
+    nameLine.append(el('span', `${durSec.toFixed(2)}s`, 'vc-audio-dur'));
+    meta.append(nameLine);
+    if (ov) {
+      meta.append(el('div', `已替换 · ${ov.name || '自定义音频'}`, 'vc-audio-desc is-bound'));
+    } else if (a.label) {
+      meta.append(el('div', a.label, 'vc-audio-desc'));
+    }
+
+    const wave = document.createElement('canvas');
+    wave.className = 'vc-audio-wave is-compact';
+    wave.width = 112;
+    wave.height = 36;
+    const profile = computeSfxProfile(a, 16);
+    drawSfxWave(wave, profile, -1);
+    let rafId = 0;
+    const trigger = () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      let ms = 680;
+      if (ov && ov.assetPath && workbench?.playAudioFile) {
+        workbench.playAudioFile(ov.assetPath);
+      } else {
+        ms = playSfxVisual(a, getParentIframe?.());
+      }
+      const animMs = Math.max(240, ms - 40);
+      wrap.classList.add('is-playing');
+      const t0 = performance.now();
+      const tick = (now) => {
+        const p = Math.min(1, (now - t0) / animMs);
+        drawSfxWave(wave, profile, p);
+        if (p < 1) {
+          rafId = requestAnimationFrame(tick);
+        } else {
+          rafId = 0;
+          wrap.classList.remove('is-playing');
+          drawSfxWave(wave, profile, -1);
+        }
+      };
+      rafId = requestAnimationFrame(tick);
+      return ms;
+    };
+    playBtn.addEventListener('click', (ev) => { ev.stopPropagation(); trigger(); });
+
+    const acts = el('div', null, 'vc-inline-acts');
+    const replaceBtn = el('button', '⇄', 'vc-audio-edit');
+    replaceBtn.type = 'button';
+    replaceBtn.title = '选择本地音频替换此音效（也可直接拖线到此节点）';
+    replaceBtn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      workbench?.pickAndReplace?.(item.path, 'audio', slotId, { kind: a.kind || 'webaudio', src: a.src || '' });
+    });
+    acts.append(replaceBtn);
+    if (ov) {
+      const resetBtn = el('button', '↺', 'vc-audio-edit is-reset');
+      resetBtn.type = 'button';
+      resetBtn.title = '恢复默认音效';
+      resetBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        workbench?.resetSlot?.(item.path, 'audio', slotId);
+      });
+      acts.append(resetBtn);
+    }
+    const editBtn = el('button', '✎', 'vc-audio-edit');
+    editBtn.type = 'button';
+    editBtn.title = `跳转到第 ${a.line || 1} 行编辑音效参数`;
+    editBtn.addEventListener('click', (ev) => { ev.stopPropagation(); host?.open?.(item.path, a.line); });
+    acts.append(editBtn);
+
+    wrap.append(portIn, playBtn, meta, wave, acts);
+    body.append(wrap);
+    return trigger;
+  }
+
+  function renderSingleSlotNode(body, item, host, workbench) {
+    body.replaceChildren();
+    const s = item.slotItem;
+    if (!s) return;
+    const ov = s.override || null;
+    const wrap = el('div', null, 'vc-mini-node is-slot' + (ov ? ' is-overridden' : ''));
+    wrap.dataset.slotAccept = 'image';
+    wrap.dataset.slotType = 'visual';
+    wrap.dataset.slotId = s.id;
+    wrap.dataset.htmlPath = item.path;
+    wrap.dataset.slotKind = s.kind || 'bg';
+    if (s.src) wrap.dataset.slotSrc = s.src;
+
+    const portIn = el('span', null, 'vc-node-port-in is-image' + (ov ? ' is-bound' : ''));
+    portIn.title = ov ? `已绑定图片：${ov.name}（可重新拖线替换）` : '视觉输入端：从图片素材节点拖线至此替换';
+    portIn.dataset.slotAccept = 'image';
+    portIn.dataset.slotType = 'visual';
+    portIn.dataset.slotId = s.id;
+    portIn.dataset.htmlPath = item.path;
+    portIn.dataset.slotKind = s.kind || 'bg';
+    if (s.src) portIn.dataset.slotSrc = s.src;
+
+    const thumb = el('div', null, 'vc-slot-thumb');
+    if (ov?.assetPath && host?.resolve) {
+      thumb.textContent = '…';
+      host.resolve(ov.assetPath).then((res) => {
+        if (res?.ok && res.url) {
+          const im = document.createElement('img');
+          im.src = res.url;
+          im.alt = ov.name || '';
+          thumb.replaceChildren(im);
+        }
+      }).catch(() => {});
+    } else {
+      thumb.textContent = s.kind === 'bg' ? '🖼' : s.kind === 'svg' ? '✦' : '❖';
+    }
+
+    const meta = el('div', null, 'vc-slot-meta');
+    meta.append(el('div', s.label || s.id, 'vc-slot-name'));
+    meta.append(el('div', ov ? `已替换 · ${ov.name || '自定义素材'}` : (s.desc || '拖线或点击替换'), 'vc-slot-sub' + (ov ? ' is-bound' : '')));
+
+    const acts = el('div', null, 'vc-inline-acts');
+    const repBtn = el('button', '⇄', 'vc-audio-edit');
+    repBtn.type = 'button';
+    repBtn.title = '选择本地图片替换此素材槽（也可直接拖线到此节点）';
+    repBtn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      workbench?.pickAndReplace?.(item.path, 'visual', s.id, { kind: s.kind || 'bg', src: s.src || '' });
+    });
+    acts.append(repBtn);
+    if (ov) {
+      const rstBtn = el('button', '↺', 'vc-audio-edit is-reset');
+      rstBtn.type = 'button';
+      rstBtn.title = '恢复原始素材';
+      rstBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        workbench?.resetSlot?.(item.path, 'visual', s.id);
+      });
+      acts.append(rstBtn);
+    }
+
+    wrap.append(portIn, thumb, meta, acts);
+    body.append(wrap);
+  }
+
+  function renderSingleColorNode(body, item, host, refreshParent) {
+    body.replaceChildren();
+    const c = item.colorItem;
+    if (!c) return;
+    const parsed = parseCssColor(c.value);
+    const wrap = el('div', null, 'vc-mini-node is-color');
+    const block = el('label', null, 'vc-color-chip');
+    const fill = el('span', null, 'vc-color-chip-fill');
+    fill.style.background = c.value;
+    block.title = `点击可视化修改 ${c.name}（当前 ${c.value}）`;
+    const picker = document.createElement('input');
+    picker.type = 'color';
+    picker.className = 'vc-swatch-input';
+    picker.value = parsed.hex;
+    const valEl = el('div', c.value, 'vc-swatch-val');
+    picker.addEventListener('input', (ev) => {
+      ev.stopPropagation();
+      const liveVal = formatColorWithAlpha(picker.value, parsed.alpha);
+      fill.style.background = liveVal;
+      valEl.textContent = liveVal;
+    });
+    picker.addEventListener('change', async (ev) => {
+      ev.stopPropagation();
+      const nextVal = formatColorWithAlpha(picker.value, parsed.alpha);
+      fill.style.background = nextVal;
+      valEl.textContent = nextVal;
+      if (!host?.read || !host?.writeText) return;
+      try {
+        const r = await host.read(item.path, 1536 * 1024);
+        const escapedVar = c.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const re = new RegExp(`(${escapedVar}\\s*:\\s*)([^;}\\r\\n]+)`);
+        if (re.test(r.text)) {
+          const nextText = r.text.replace(re, `$1${nextVal}`);
+          await host.writeText(item.path, nextText);
+          c.value = nextVal;
+          wrap.classList.add('is-updated');
+          setTimeout(() => wrap.classList.remove('is-updated'), 650);
+          refreshParent?.();
+        }
+      } catch {}
+    });
+    block.append(fill, picker);
+
+    const meta = el('div', null, 'vc-slot-meta');
+    meta.append(el('div', c.name.replace(/^--/, ''), 'vc-slot-name'));
+    meta.append(valEl);
+
+    const acts = el('div', null, 'vc-inline-acts');
+    const editBtn = el('button', '✎', 'vc-audio-edit');
+    editBtn.type = 'button';
+    editBtn.title = `跳转到第 ${c.line || 1} 行`;
+    editBtn.addEventListener('click', (ev) => { ev.stopPropagation(); host?.open?.(item.path, c.line); });
+    acts.append(editBtn);
+
+    wrap.append(block, meta, acts);
+    body.append(wrap);
+  }
+
   function buildLevelMiniSvg(lv) {
     const s = svg('svg', { viewBox: '0 0 1200 720', class: 'vc-lv-svg' });
     s.append(svg('rect', { x: 0, y: 0, width: 1200, height: 720, fill: '#060b1c', rx: 24 }));
@@ -4615,7 +4842,6 @@
     const hasCanvas = visuals.some(v => v.kind === 'canvas');
 
     const tabs = [];
-    if (slots.length) tabs.push({ id: 'slots', label: `素材槽 ${slots.length}` });
     if (levels.length) tabs.push({ id: 'levels', label: `关卡 ${levels.length}` });
     if (hasCanvas) tabs.push({ id: 'canvas', label: '实时画面' });
     if (svgs.length) tabs.push({ id: 'svgs', label: `SVG ${svgs.length}` });
@@ -4907,17 +5133,22 @@
     const hiddenKeys = new Set();
     const collapsedKeys = new Set();
     const manualKeys = new Set();
+    const visualGroups = new Map();
+    const collapsedGroups = new Set();
+    const groupLayer = el('div', null, 'vc-group-layer');
+    if (layerEl) layerEl.prepend(groupLayer);
     const htmlInspectCache = new Map();
     const importedAssets = new Map();
     const STORAGE_KEY = 'allde:workbench:assets:v1';
     let lastSyncItems = [];
     let lastNodePos = {};
     let dragState = null;
+    let groupDragState = null;
     let wireState = null;
     let wirePopover = null;
     let dropOverlay = null;
-    const COLLAPSED_H = 30;
-    const KIND_RANK = { html: 0, 'html-audio': 1, 'html-visuals': 2, 'html-palette': 3, image: 4, audio: 5, video: 6, pdf: 7 };
+    const COLLAPSED_H = 34;
+    const KIND_RANK = { html: 0, 'html-visuals': 1, 'sfx-node': 2, 'slot-node': 3, 'color-node': 4, image: 5, audio: 6, video: 7, pdf: 8 };
 
     const getHost = () => opts.getHost?.() || null;
     const getView = () => opts.getView?.() || { x: 0, y: 0, k: 1 };
@@ -5164,15 +5395,27 @@
           const p = entry.item.parentCardKey ? entries.get(entry.item.parentCardKey) : null;
           return p?.body?.querySelector('iframe') || null;
         };
+        const refreshParent = () => {
+          const p = entry.item.parentCardKey ? entries.get(entry.item.parentCardKey) : null;
+          if (p) renderCardBody(p, Date.now());
+        };
+        if (kind === 'sfx-node') {
+          entry._playTrigger = renderSingleSfxNode(entry.body, entry.item, host, getParentIframe, workbenchApi);
+          return;
+        }
+        if (kind === 'slot-node') {
+          renderSingleSlotNode(entry.body, entry.item, host, workbenchApi);
+          return;
+        }
+        if (kind === 'color-node') {
+          renderSingleColorNode(entry.body, entry.item, host, refreshParent);
+          return;
+        }
         if (kind === 'html-audio') {
           renderHtmlAudioBody(entry.body, entry.item, host, getParentIframe, workbenchApi);
           return;
         }
         if (kind === 'html-palette') {
-          const refreshParent = () => {
-            const p = entry.item.parentCardKey ? entries.get(entry.item.parentCardKey) : null;
-            if (p) renderCardBody(p, Date.now());
-          };
           renderHtmlPaletteBody(entry.body, entry.item, host, refreshParent);
           return;
         }
@@ -5219,6 +5462,7 @@
         const g = layout.get(entry.key);
         if (!g) continue;
         if (entry.item.parentCardKey) {
+          if (entry.item.groupId) continue;
           const pg = layout.get(entry.item.parentCardKey);
           const pe = entries.get(entry.item.parentCardKey);
           if (pg && pe && !pe.el.hidden) {
@@ -5264,6 +5508,28 @@
         });
       }
 
+      // HTML 主产物 → 按种类自动分组的分组框（1 条干净连线指向每个分组，不制造连线噪音）
+      for (const grp of visualGroups.values()) {
+        if (!grp.parentCardKey || !grp.rect) continue;
+        const pe = entries.get(grp.parentCardKey);
+        const pg = layout.get(grp.parentCardKey);
+        if (!pe || !pg || pe.el.hidden) continue;
+        const sx = pg.x + pg.w - 34;
+        const sy = pg.y;
+        const tx = grp.rect.x + grp.rect.w * 0.5;
+        const ty = grp.rect.y;
+        const r = 12;
+        const dir = tx >= sx ? 1 : -1;
+        const midY = Math.min(pg.y, ty) - 20;
+        const d = Math.abs(tx - sx) > r * 2.4
+          ? `M${sx},${sy} L${sx},${midY + r} Q${sx},${midY} ${sx + dir * r},${midY} L${tx - dir * r},${midY} Q${tx},${midY} ${tx},${midY + r} L${tx},${ty}`
+          : `M${sx},${sy} C${sx},${midY} ${tx},${midY} ${tx},${ty}`;
+        connLayer.append(
+          svg('path', { d, class: 'vc-connector is-derived', 'data-vkey': grp.id, 'data-pkey': grp.parentCardKey }),
+          svg('circle', { cx: tx, cy: ty, r: 2.5, class: 'vc-connector-dot is-derived', 'data-vkey': grp.id, 'data-pkey': grp.parentCardKey })
+        );
+      }
+
       for (const [pKey, children] of derivedByParent.entries()) {
         const pg = children[0].pg;
         const topMin = Math.min(pg.y, ...children.map(c => c.g.y));
@@ -5290,11 +5556,7 @@
       for (const [htmlKey, cacheRec] of htmlInspectCache.entries()) {
         const ov = cacheRec?.info?.overrides;
         if (!ov) continue;
-        const drawBindings = (mapObj, targetCardKey, clsKind) => {
-          const targetEntry = entries.get(targetCardKey) || entries.get(htmlKey);
-          if (!targetEntry || targetEntry.el.hidden) return;
-          const tg = layout.get(targetEntry.key);
-          if (!tg) return;
+        const drawBindings = (mapObj, nodePrefix, clsKind) => {
           const list = Object.entries(mapObj || {});
           list.forEach(([slotId, rec], idx) => {
             if (!rec?.assetPath) return;
@@ -5302,12 +5564,17 @@
             const ae = entries.get(ak);
             const ag = layout.get(ak);
             if (!ae || !ag || ae.el.hidden) return;
+            const exactKey = `${htmlKey}::${nodePrefix}::${slotId}`;
+            const targetEntry = entries.get(exactKey) || entries.get(htmlKey);
+            if (!targetEntry || targetEntry.el.hidden) return;
+            const tg = layout.get(targetEntry.key);
+            if (!tg) return;
             const ah = collapsedKeys.has(ak) ? COLLAPSED_H : ag.h;
             const th = collapsedKeys.has(targetEntry.key) ? COLLAPSED_H : tg.h;
             const x1 = ag.x + ag.w;
             const y1 = ag.y + ah * 0.5;
             const x2 = tg.x;
-            const y2 = tg.y + Math.min(th - 24, 56 + idx * 24);
+            const y2 = targetEntry.key === exactKey ? (tg.y + th * 0.5) : (tg.y + Math.min(th - 24, 56 + idx * 24));
             const dx = Math.max(44, Math.min(180, Math.abs(x2 - x1) * 0.48));
             const d = `M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}`;
             connLayer.append(
@@ -5317,8 +5584,8 @@
             );
           });
         };
-        drawBindings(ov.sfx, `${htmlKey}::audio`, 'audio');
-        drawBindings(ov.visual, `${htmlKey}::visuals`, 'image');
+        drawBindings(ov.sfx, 'sfx', 'audio');
+        drawBindings(ov.visual, 'slot', 'image');
       }
 
       if (wireState?.pathEl) {
@@ -5406,9 +5673,174 @@
     };
     setupStageDrop();
 
+    function syncVisualGroups(groupSpecs) {
+      const seenG = new Set();
+      const PAD_X = 12;
+      const PAD_TOP = 32;
+      const PAD_BOT = 12;
+      for (const spec of groupSpecs) {
+        seenG.add(spec.id);
+        let grp = visualGroups.get(spec.id);
+        if (!grp) {
+          const box = el('div', null, 'vc-group-box');
+          box.dataset.gid = spec.id;
+          box.style.setProperty('--vc-grp-color', spec.color || '#38bdf8');
+          const head = el('div', null, 'vc-group-head');
+          const dot = el('span', null, 'vc-group-dot');
+          const titleEl = el('span', spec.title, 'vc-group-title');
+          const countEl = el('span', '', 'vc-group-count');
+          const acts = el('div', null, 'vc-group-acts');
+          let playAllBtn = null;
+          if (spec.groupKind === 'audio') {
+            playAllBtn = el('button', '▶ 连播', 'vc-group-btn');
+            playAllBtn.type = 'button';
+            playAllBtn.title = '依次试听分组内全部音效';
+            let seqToken = 0;
+            playAllBtn.addEventListener('click', async (ev) => {
+              ev.stopPropagation();
+              if (playAllBtn.classList.contains('is-active')) {
+                seqToken++;
+                playAllBtn.classList.remove('is-active');
+                playAllBtn.textContent = '▶ 连播';
+                return;
+              }
+              const curGrp = visualGroups.get(spec.id);
+              if (!curGrp) return;
+              const myToken = ++seqToken;
+              playAllBtn.classList.add('is-active');
+              playAllBtn.textContent = '■ 停止';
+              for (const mk of curGrp.memberKeys) {
+                if (seqToken !== myToken) break;
+                const ent = entries.get(mk);
+                if (ent?._playTrigger) {
+                  const ms = ent._playTrigger();
+                  await new Promise(r => setTimeout(r, Math.min(700, Math.max(220, ms || 360))));
+                }
+              }
+              if (seqToken === myToken) {
+                playAllBtn.classList.remove('is-active');
+                playAllBtn.textContent = '▶ 连播';
+              }
+            });
+            acts.append(playAllBtn);
+          }
+          const foldBtn = el('button', null, 'vc-group-btn is-fold');
+          foldBtn.type = 'button';
+          foldBtn.title = '收起/展开分组';
+          foldBtn.innerHTML = '<svg class="vc-fold-chev" width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2.75 4.5L6 7.75L9.25 4.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+          foldBtn.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            if (collapsedGroups.has(spec.id)) collapsedGroups.delete(spec.id);
+            else collapsedGroups.add(spec.id);
+            sync(lastSyncItems, lastNodePos);
+          });
+          acts.append(foldBtn);
+          head.append(dot, titleEl, countEl, acts);
+          box.append(head);
+          box.addEventListener('pointerdown', ev => ev.stopPropagation());
+          head.addEventListener('pointerdown', ev => {
+            if (ev.button !== 0 || ev.target.closest('button')) return;
+            ev.preventDefault();
+            ev.stopPropagation();
+            const curGrp = visualGroups.get(spec.id);
+            if (!curGrp) return;
+            const origNodes = {};
+            for (const mk of curGrp.memberKeys) {
+              const mg = layout.get(mk);
+              if (mg) {
+                manualKeys.add(mk);
+                origNodes[mk] = { x: mg.x, y: mg.y };
+              }
+            }
+            groupDragState = { id: spec.id, sx: ev.clientX, sy: ev.clientY, origNodes };
+            box.classList.add('is-dragging');
+            try { head.setPointerCapture(ev.pointerId); } catch {}
+          });
+          head.addEventListener('pointermove', ev => {
+            if (!groupDragState || groupDragState.id !== spec.id) return;
+            const k = getView().k || 1;
+            const dx = Math.round((ev.clientX - groupDragState.sx) / k);
+            const dy = Math.round((ev.clientY - groupDragState.sy) / k);
+            for (const [mk, orig] of Object.entries(groupDragState.origNodes)) {
+              const mg = layout.get(mk);
+              const ent = entries.get(mk);
+              if (mg && ent) {
+                mg.x = orig.x + dx;
+                mg.y = orig.y + dy;
+                applyCardGeom(ent);
+              }
+            }
+            updateVisualGroupBounds(spec.id);
+            updateConnectors();
+          });
+          const endGDrag = () => {
+            if (!groupDragState || groupDragState.id !== spec.id) return;
+            groupDragState = null;
+            box.classList.remove('is-dragging');
+          };
+          head.addEventListener('pointerup', endGDrag);
+          head.addEventListener('pointercancel', endGDrag);
+          groupLayer.append(box);
+          grp = { id: spec.id, title: spec.title, color: spec.color, groupKind: spec.groupKind, parentCardKey: spec.parentCardKey, memberKeys: [], el: box, titleEl, countEl, foldBtn, rect: null };
+          visualGroups.set(spec.id, grp);
+        }
+        grp.title = spec.title;
+        grp.parentCardKey = spec.parentCardKey;
+        grp.memberKeys = spec.memberKeys;
+        grp.titleEl.textContent = spec.title;
+        grp.countEl.textContent = `${spec.memberKeys.length}`;
+        const isCol = collapsedGroups.has(spec.id);
+        grp.el.classList.toggle('is-collapsed', isCol);
+        grp.foldBtn.setAttribute('aria-expanded', isCol ? 'false' : 'true');
+        for (const mk of spec.memberKeys) {
+          const ent = entries.get(mk);
+          if (ent) ent.el.hidden = isCol || hiddenKeys.has(mk);
+        }
+        updateVisualGroupBounds(spec.id);
+      }
+      for (const [gid, grp] of [...visualGroups.entries()]) {
+        if (!seenG.has(gid)) {
+          grp.el.remove();
+          visualGroups.delete(gid);
+          collapsedGroups.delete(gid);
+        }
+      }
+    }
+
+    function updateVisualGroupBounds(gid) {
+      const grp = visualGroups.get(gid);
+      if (!grp) return;
+      const rects = [];
+      for (const mk of grp.memberKeys) {
+        const g = layout.get(mk);
+        if (g) rects.push({ x: g.x, y: g.y, w: g.w, h: collapsedKeys.has(mk) ? COLLAPSED_H : g.h });
+      }
+      if (!rects.length) {
+        grp.el.hidden = true;
+        grp.rect = null;
+        return;
+      }
+      grp.el.hidden = false;
+      const minX = Math.min(...rects.map(r => r.x));
+      const minY = Math.min(...rects.map(r => r.y));
+      const maxX = Math.max(...rects.map(r => r.x + r.w));
+      const maxY = Math.max(...rects.map(r => r.y + r.h));
+      const isCol = collapsedGroups.has(gid);
+      const rx = Math.round(minX - 12);
+      const ry = Math.round(minY - 32);
+      const rw = Math.round(Math.max(196, (maxX - minX) + 24));
+      const rh = isCol ? 32 : Math.round((maxY - minY) + 44);
+      grp.rect = { x: rx, y: ry, w: rw, h: rh };
+      grp.el.style.left = rx + 'px';
+      grp.el.style.top = ry + 'px';
+      grp.el.style.width = rw + 'px';
+      grp.el.style.height = rh + 'px';
+    }
+
     function createEntry(item, meta) {
       const key = item.key;
-      const card = el('div', null, 'vc-card is-' + meta.kind);
+      const isCompact = meta.kind === 'sfx-node' || meta.kind === 'slot-node' || meta.kind === 'color-node' || meta.kind === 'audio';
+      const card = el('div', null, `vc-card is-${meta.kind} ${isCompact ? 'is-compact-node' : 'is-media-node'}`);
       card.dataset.vkey = key;
       card.classList.add('is-entering');
       const delayMs = Math.min(180, (entries.size % 5) * 45);
@@ -5421,60 +5853,139 @@
         if (!ev.ctrlKey) ev.stopPropagation();
       }, { passive: true });
 
-      const head = el('div', null, 'vc-card-head');
-      const badge = el('span', meta.badge, 'vc-card-badge is-' + meta.kind);
       const title = el('span', item.title || basenameOf(item.path), 'vc-card-title');
       title.title = item.path;
       const ownerTag = el('span', '', 'vc-card-owners');
       ownerTag.hidden = true;
-      const acts = el('div', null, 'vc-card-acts');
       const isDerived = Boolean(item.parentCardKey);
-      const btnRefresh = !isDerived ? el('button', '↻', 'vc-card-btn is-subtle') : null;
-      if (btnRefresh) {
-        btnRefresh.type = 'button';
-        btnRefresh.title = '刷新预览';
-      }
-      const btnExpand = !isDerived ? el('button', '⛶', 'vc-card-btn is-subtle') : null;
-      if (btnExpand) {
-        btnExpand.type = 'button';
-        btnExpand.title = meta.editable ? '大屏预览与快速编辑' : '大屏预览';
-      }
-      const btnOpen = el('button', '✎', 'vc-card-btn is-subtle');
-      btnOpen.type = 'button';
-      btnOpen.title = '在编辑器中打开编辑';
-      const btnReveal = !isDerived ? el('button', '⌕', 'vc-card-btn is-subtle') : null;
-      if (btnReveal) {
-        btnReveal.type = 'button';
-        btnReveal.title = '在文件夹中定位素材';
-      }
-      const btnFold = el('button', null, 'vc-card-btn is-fold');
-      btnFold.type = 'button';
-      btnFold.title = '收起预览';
-      btnFold.setAttribute('aria-expanded', 'true');
-      btnFold.innerHTML = '<svg class="vc-fold-chev" width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2.75 4.5L6 7.75L9.25 4.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-      if (btnRefresh) acts.append(btnRefresh);
-      if (btnExpand) acts.append(btnExpand);
-      acts.append(btnOpen);
-      if (btnReveal) acts.append(btnReveal);
-      acts.append(btnFold);
-      if (item.isUserAsset) {
-        const btnDel = el('button', '✕', 'vc-card-btn is-subtle');
-        btnDel.type = 'button';
-        btnDel.title = '从画布移除此素材节点（不删除本地文件）';
-        btnDel.addEventListener('click', ev => {
-          ev.stopPropagation();
-          importedAssets.delete(key);
-          persistImportedAssets();
-          sync(lastSyncItems, lastNodePos);
-        });
-        acts.append(btnDel);
-      }
-      head.append(badge, title, ownerTag, acts);
-
       const body = el('div', null, 'vc-card-body');
-      const resize = el('div', null, 'vc-card-resize');
-      resize.title = '拖动缩放预览卡片';
-      card.append(head, body, resize);
+      let btnRefresh = null;
+      let btnExpand = null;
+      let btnOpen = null;
+      let btnReveal = null;
+      let btnFold = null;
+      let dragHandleEl = card;
+      let resize = null;
+
+      if (isCompact) {
+        // 小空间节点（独立音效/素材槽/配色/音频文件）：按钮直接显示在节点自身上，不占额外标题栏空间
+        if (meta.kind === 'audio') {
+          const bar = el('div', null, 'vc-compact-bar');
+          const badge = el('span', meta.badge, 'vc-card-badge is-' + meta.kind);
+          const acts = el('div', null, 'vc-inline-acts');
+          btnOpen = el('button', '✎', 'vc-card-btn is-subtle');
+          btnOpen.type = 'button';
+          btnOpen.title = '在编辑器中打开';
+          btnReveal = el('button', '⌕', 'vc-card-btn is-subtle');
+          btnReveal.type = 'button';
+          btnReveal.title = '在文件夹中定位素材';
+          acts.append(btnOpen, btnReveal);
+          if (item.isUserAsset) {
+            const btnDel = el('button', '✕', 'vc-card-btn is-subtle');
+            btnDel.type = 'button';
+            btnDel.title = '从画布移除此素材节点（不删除本地文件）';
+            btnDel.addEventListener('click', ev => {
+              ev.stopPropagation();
+              importedAssets.delete(key);
+              persistImportedAssets();
+              sync(lastSyncItems, lastNodePos);
+            });
+            acts.append(btnDel);
+          }
+          bar.append(badge, title, acts);
+          card.append(bar, body);
+        } else {
+          card.append(body);
+        }
+      } else {
+        // 大空间/渲染预览节点（图片/HTML/关卡视觉/视频/PDF）：无冗余标题栏，左右上角悬停浮显操作（类似 Chat）
+        const dragStrip = el('div', null, 'vc-drag-strip');
+        dragStrip.title = '拖动移动节点';
+        const floatTL = el('div', null, 'vc-float-tl');
+        const badge = el('span', meta.badge, 'vc-card-badge is-' + meta.kind);
+        floatTL.append(badge, title, ownerTag);
+
+        const floatTR = el('div', null, 'vc-float-tr');
+        btnRefresh = !isDerived ? el('button', '↻', 'vc-card-btn is-subtle') : null;
+        if (btnRefresh) {
+          btnRefresh.type = 'button';
+          btnRefresh.title = '刷新预览';
+        }
+        btnExpand = !isDerived ? el('button', '⛶', 'vc-card-btn is-subtle') : null;
+        if (btnExpand) {
+          btnExpand.type = 'button';
+          btnExpand.title = meta.editable ? '大屏预览与快速编辑' : '大屏预览';
+        }
+        btnOpen = el('button', '✎', 'vc-card-btn is-subtle');
+        btnOpen.type = 'button';
+        btnOpen.title = '在编辑器中打开编辑';
+        btnReveal = !isDerived ? el('button', '⌕', 'vc-card-btn is-subtle') : null;
+        if (btnReveal) {
+          btnReveal.type = 'button';
+          btnReveal.title = '在文件夹中定位素材';
+        }
+        btnFold = el('button', null, 'vc-card-btn is-fold');
+        btnFold.type = 'button';
+        btnFold.title = '收起预览';
+        btnFold.setAttribute('aria-expanded', 'true');
+        btnFold.innerHTML = '<svg class="vc-fold-chev" width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2.75 4.5L6 7.75L9.25 4.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+        if (btnRefresh) floatTR.append(btnRefresh);
+        if (btnExpand) floatTR.append(btnExpand);
+        floatTR.append(btnOpen);
+        if (btnReveal) floatTR.append(btnReveal);
+        floatTR.append(btnFold);
+        if (item.isUserAsset) {
+          const btnDel = el('button', '✕', 'vc-card-btn is-subtle');
+          btnDel.type = 'button';
+          btnDel.title = '从画布移除此素材节点（不删除本地文件）';
+          btnDel.addEventListener('click', ev => {
+            ev.stopPropagation();
+            importedAssets.delete(key);
+            persistImportedAssets();
+            sync(lastSyncItems, lastNodePos);
+          });
+          floatTR.append(btnDel);
+        }
+        resize = el('div', null, 'vc-card-resize');
+        resize.title = '拖动缩放预览卡片';
+        card.append(body, dragStrip, floatTL, floatTR, resize);
+        dragHandleEl = meta.kind === 'image' ? card : dragStrip;
+        // 左上角标题胶囊也可直接拖动
+        if (dragHandleEl !== card) {
+          floatTL.addEventListener('pointerdown', ev => {
+            if (ev.button !== 0 || ev.target.closest('button')) return;
+            ev.preventDefault();
+            ev.stopPropagation();
+            const g = layout.get(key);
+            if (!g) return;
+            manualKeys.add(key);
+            dragState = { mode: 'move', key, sx: ev.clientX, sy: ev.clientY, orig: { ...g } };
+            card.classList.add('is-dragging');
+            try { floatTL.setPointerCapture(ev.pointerId); } catch {}
+          });
+          floatTL.addEventListener('pointermove', ev => {
+            if (!dragState || dragState.mode !== 'move' || dragState.key !== key) return;
+            const k = getView().k || 1;
+            const g = layout.get(key);
+            g.x = Math.round(dragState.orig.x + (ev.clientX - dragState.sx) / k);
+            g.y = Math.round(dragState.orig.y + (ev.clientY - dragState.sy) / k);
+            applyCardGeom(entry);
+            if (entry.item.groupId) updateVisualGroupBounds(entry.item.groupId);
+            updateConnectors();
+          });
+          floatTL.addEventListener('pointerup', () => {
+            if (!dragState || dragState.key !== key) return;
+            dragState = null;
+            card.classList.remove('is-dragging');
+            if (importedAssets.has(key)) persistImportedAssets();
+          });
+          floatTL.addEventListener('pointercancel', () => {
+            if (!dragState || dragState.key !== key) return;
+            dragState = null;
+            card.classList.remove('is-dragging');
+          });
+        }
+      }
 
       // 图片 / 音频 / 视频素材节点：添加右侧输出连线端口，支持拖线到目标槽位实时替换
       const isWireSource = meta.kind === 'image' || meta.kind === 'audio' || meta.kind === 'video';
@@ -5544,25 +6055,27 @@
 
       if (btnRefresh) btnRefresh.addEventListener('click', ev => { ev.stopPropagation(); renderCardBody(entry, Date.now()); });
       if (btnExpand) btnExpand.addEventListener('click', ev => { ev.stopPropagation(); openVisualModal(entry.item, getHost()); });
-      btnOpen.addEventListener('click', ev => { ev.stopPropagation(); getHost()?.open?.(entry.item.path); });
+      if (btnOpen) btnOpen.addEventListener('click', ev => { ev.stopPropagation(); getHost()?.open?.(entry.item.path); });
       if (btnReveal) btnReveal.addEventListener('click', ev => { ev.stopPropagation(); getHost()?.reveal?.(entry.item.path); });
-      btnFold.addEventListener('click', ev => {
-        ev.stopPropagation();
-        if (collapsedKeys.has(key)) {
-          collapsedKeys.delete(key);
-          btnFold.title = '收起预览';
-          btnFold.setAttribute('aria-expanded', 'true');
-        } else {
-          collapsedKeys.add(key);
-          btnFold.title = '展开预览';
-          btnFold.setAttribute('aria-expanded', 'false');
-        }
-        applyCardGeom(entry);
-        updateConnectors();
-      });
+      if (btnFold) {
+        btnFold.addEventListener('click', ev => {
+          ev.stopPropagation();
+          if (collapsedKeys.has(key)) {
+            collapsedKeys.delete(key);
+            btnFold.title = '收起预览';
+            btnFold.setAttribute('aria-expanded', 'true');
+          } else {
+            collapsedKeys.add(key);
+            btnFold.title = '展开预览';
+            btnFold.setAttribute('aria-expanded', 'false');
+          }
+          applyCardGeom(entry);
+          updateConnectors();
+        });
+      }
 
-      head.addEventListener('pointerdown', ev => {
-        if (ev.button !== 0 || ev.target.closest('button')) return;
+      dragHandleEl.addEventListener('pointerdown', ev => {
+        if (ev.button !== 0 || ev.target.closest('button, input, label, audio, video, select, textarea, .vc-port-out, .vc-card-resize')) return;
         ev.preventDefault();
         ev.stopPropagation();
         const g = layout.get(key);
@@ -5570,15 +6083,16 @@
         manualKeys.add(key);
         dragState = { mode: 'move', key, sx: ev.clientX, sy: ev.clientY, orig: { ...g } };
         card.classList.add('is-dragging');
-        try { head.setPointerCapture(ev.pointerId); } catch {}
+        try { dragHandleEl.setPointerCapture(ev.pointerId); } catch {}
       });
-      head.addEventListener('pointermove', ev => {
+      dragHandleEl.addEventListener('pointermove', ev => {
         if (!dragState || dragState.mode !== 'move' || dragState.key !== key) return;
         const k = getView().k || 1;
         const g = layout.get(key);
         g.x = Math.round(dragState.orig.x + (ev.clientX - dragState.sx) / k);
         g.y = Math.round(dragState.orig.y + (ev.clientY - dragState.sy) / k);
         applyCardGeom(entry);
+        if (entry.item.groupId) updateVisualGroupBounds(entry.item.groupId);
         updateConnectors();
       });
       const endDrag = () => {
@@ -5587,30 +6101,33 @@
         card.classList.remove('is-dragging');
         if (importedAssets.has(key)) persistImportedAssets();
       };
-      head.addEventListener('pointerup', endDrag);
-      head.addEventListener('pointercancel', endDrag);
+      dragHandleEl.addEventListener('pointerup', endDrag);
+      dragHandleEl.addEventListener('pointercancel', endDrag);
 
-      resize.addEventListener('pointerdown', ev => {
-        if (ev.button !== 0) return;
-        ev.preventDefault();
-        ev.stopPropagation();
-        const g = layout.get(key);
-        if (!g) return;
-        manualKeys.add(key);
-        dragState = { mode: 'resize', key, sx: ev.clientX, sy: ev.clientY, orig: { ...g } };
-        card.classList.add('is-dragging');
-        try { resize.setPointerCapture(ev.pointerId); } catch {}
-      });
-      resize.addEventListener('pointermove', ev => {
-        if (!dragState || dragState.mode !== 'resize' || dragState.key !== key) return;
-        const k = getView().k || 1;
-        const g = layout.get(key);
-        g.w = Math.max(240, Math.min(960, Math.round(dragState.orig.w + (ev.clientX - dragState.sx) / k)));
-        g.h = Math.max(96, Math.min(760, Math.round(dragState.orig.h + (ev.clientY - dragState.sy) / k)));
-        applyCardGeom(entry);
-      });
-      resize.addEventListener('pointerup', endDrag);
-      resize.addEventListener('pointercancel', endDrag);
+      if (resize) {
+        resize.addEventListener('pointerdown', ev => {
+          if (ev.button !== 0) return;
+          ev.preventDefault();
+          ev.stopPropagation();
+          const g = layout.get(key);
+          if (!g) return;
+          manualKeys.add(key);
+          dragState = { mode: 'resize', key, sx: ev.clientX, sy: ev.clientY, orig: { ...g } };
+          card.classList.add('is-dragging');
+          try { resize.setPointerCapture(ev.pointerId); } catch {}
+        });
+        resize.addEventListener('pointermove', ev => {
+          if (!dragState || dragState.mode !== 'resize' || dragState.key !== key) return;
+          const k = getView().k || 1;
+          const g = layout.get(key);
+          g.w = Math.max(180, Math.min(960, Math.round(dragState.orig.w + (ev.clientX - dragState.sx) / k)));
+          g.h = Math.max(96, Math.min(760, Math.round(dragState.orig.h + (ev.clientY - dragState.sy) / k)));
+          applyCardGeom(entry);
+          updateConnectors();
+        });
+        resize.addEventListener('pointerup', endDrag);
+        resize.addEventListener('pointercancel', endDrag);
+      }
 
       layerEl.append(card);
       entries.set(key, entry);
@@ -5655,9 +6172,10 @@
         }
       }
 
-      // 为 HTML 主产物自动拆解出画布上的独立可视化卡片（音效库 / 视觉与关卡 / 配色主题）
+      // 为 HTML 主产物按种类拆解：实际需要渲染的保留预览卡（关卡/实时画面/SVG），音频/素材槽/配色拆分为按种类分组的独立节点
       const host = getHost();
       const derivedList = [];
+      const groupSpecs = [];
       for (const [normKey, rec] of byPath.entries()) {
         if (rec.meta.kind !== 'html') continue;
         const rev = rec.item.updatedAt || 1;
@@ -5675,28 +6193,19 @@
         }
         const info = htmlInspectCache.get(normKey)?.info;
         if (!info) continue;
-        if (Array.isArray(info.audio) && info.audio.length) {
-          derivedList.push({
-            item: {
-              key: `${normKey}::audio`,
-              path: rec.item.path,
-              title: '音效库',
-              countTag: `${info.audio.length} 项`,
-              nodeId: rec.item.nodeId,
-              parentCardKey: normKey,
-              updatedAt: rev,
-              htmlData: info
-            },
-            meta: { kind: 'html-audio', badge: 'SFX', label: '音效', w: 304, h: 316, editable: false }
-          });
-        }
-        if ((Array.isArray(info.slots) && info.slots.length) || (Array.isArray(info.levels) && info.levels.length) || (Array.isArray(info.visuals) && info.visuals.length)) {
+        const baseName = basenameOf(rec.item.path);
+        const levels = Array.isArray(info.levels) ? info.levels : [];
+        const visuals = Array.isArray(info.visuals) ? info.visuals : [];
+        const hasCanvas = visuals.some(v => v.kind === 'canvas');
+        const hasSvgs = visuals.some(v => v.kind === 'svg' && v.snippet);
+        // 1. 实际需要渲染的视觉/关卡预览卡
+        if (levels.length || hasCanvas || hasSvgs) {
           derivedList.push({
             item: {
               key: `${normKey}::visuals`,
               path: rec.item.path,
               title: info.levels?.length ? '视觉与关卡' : '画布与图形',
-              countTag: info.slots?.length ? `${info.slots.length} 槽位` : (info.levels?.length ? `${info.levels.length} 关` : `${info.visuals.length} 项`),
+              countTag: levels.length ? `${levels.length} 关` : `${visuals.length} 项`,
               nodeId: rec.item.nodeId,
               parentCardKey: normKey,
               updatedAt: rev,
@@ -5705,20 +6214,78 @@
             meta: { kind: 'html-visuals', badge: 'VIEW', label: '视觉', w: 336, h: 316, editable: false }
           });
         }
+        // 2. 音频：用分组功能归组，每个音效独立为一个节点
+        if (Array.isArray(info.audio) && info.audio.length) {
+          const gid = `${normKey}::grp-audio`;
+          const memberKeys = [];
+          const sfxOv = info.overrides?.sfx || {};
+          for (const a of info.audio) {
+            const slotId = (a.obj ? a.obj + '.' : '') + a.name;
+            const nk = `${normKey}::sfx::${slotId}`;
+            memberKeys.push(nk);
+            derivedList.push({
+              item: {
+                key: nk,
+                path: rec.item.path,
+                title: a.name,
+                nodeId: rec.item.nodeId,
+                parentCardKey: normKey,
+                groupId: gid,
+                updatedAt: rev,
+                slotId,
+                sfxItem: a,
+                override: sfxOv[slotId] || null
+              },
+              meta: { kind: 'sfx-node', badge: 'SFX', label: '音效', w: 256, h: 58, editable: false }
+            });
+          }
+          groupSpecs.push({ id: gid, title: `音效 · ${baseName}`, color: '#10b981', groupKind: 'audio', parentCardKey: normKey, memberKeys, cols: 2 });
+        }
+        // 3. 视觉素材槽：用分组功能归组，每个素材槽独立为一个节点
+        if (Array.isArray(info.slots) && info.slots.length) {
+          const gid = `${normKey}::grp-slots`;
+          const memberKeys = [];
+          for (const s of info.slots) {
+            const nk = `${normKey}::slot::${s.id}`;
+            memberKeys.push(nk);
+            derivedList.push({
+              item: {
+                key: nk,
+                path: rec.item.path,
+                title: s.label || s.id,
+                nodeId: rec.item.nodeId,
+                parentCardKey: normKey,
+                groupId: gid,
+                updatedAt: rev,
+                slotItem: s
+              },
+              meta: { kind: 'slot-node', badge: 'SLOT', label: '素材槽', w: 236, h: 62, editable: false }
+            });
+          }
+          groupSpecs.push({ id: gid, title: `素材槽 · ${baseName}`, color: '#38bdf8', groupKind: 'slots', parentCardKey: normKey, memberKeys, cols: 1 });
+        }
+        // 4. 配色变量：用分组功能归组，每个颜色独立为一个节点
         if (Array.isArray(info.palette) && info.palette.length) {
-          derivedList.push({
-            item: {
-              key: `${normKey}::palette`,
-              path: rec.item.path,
-              title: '配色主题',
-              countTag: `${info.palette.length} 色`,
-              nodeId: rec.item.nodeId,
-              parentCardKey: normKey,
-              updatedAt: rev,
-              htmlData: info
-            },
-            meta: { kind: 'html-palette', badge: 'THEME', label: '配色', w: 272, h: 316, editable: false }
-          });
+          const gid = `${normKey}::grp-palette`;
+          const memberKeys = [];
+          for (const c of info.palette) {
+            const nk = `${normKey}::color::${c.name}`;
+            memberKeys.push(nk);
+            derivedList.push({
+              item: {
+                key: nk,
+                path: rec.item.path,
+                title: c.name.replace(/^--/, ''),
+                nodeId: rec.item.nodeId,
+                parentCardKey: normKey,
+                groupId: gid,
+                updatedAt: rev,
+                colorItem: c
+              },
+              meta: { kind: 'color-node', badge: 'COLOR', label: '配色', w: 184, h: 52, editable: false }
+            });
+          }
+          groupSpecs.push({ id: gid, title: `配色 · ${baseName}`, color: '#a855f7', groupKind: 'palette', parentCardKey: normKey, memberKeys, cols: 2 });
         }
       }
       for (const d of derivedList) byPath.set(d.item.key, d);
@@ -5736,7 +6303,11 @@
       const GAP_Y = 16;
       const MAX_ROW_W = 1480;
 
-      const ordered = [...byPath.values()].sort((a, b) => {
+      const groupedMemberSet = new Set();
+      for (const gs of groupSpecs) for (const mk of gs.memberKeys) groupedMemberSet.add(mk);
+
+      // 先排布非分组主卡片（HTML 预览、视觉关卡渲染卡、外部导入的图片/音频/视频素材节点）
+      const topLevelOrdered = [...byPath.values()].filter(x => !groupedMemberSet.has(x.item.key)).sort((a, b) => {
         const ax = lastNodePos[a.item.nodeId]?.x ?? minNodeX;
         const bx = lastNodePos[b.item.nodeId]?.x ?? minNodeX;
         if (ax !== bx) return ax - bx;
@@ -5748,22 +6319,9 @@
       let rowMaxH = 0;
       const seen = new Set();
 
-      for (const { item: normalized, meta } of ordered) {
+      const ensureCardEntry = (normalized, meta) => {
         const key = normalized.key;
         seen.add(key);
-        const prevGeom = layout.get(key);
-        const cardW = prevGeom && manualKeys.has(key) ? prevGeom.w : meta.w;
-        const cardH = prevGeom && manualKeys.has(key) ? prevGeom.h : meta.h;
-        if (!manualKeys.has(key)) {
-          if (curX > minNodeX && (curX - minNodeX) + cardW > MAX_ROW_W) {
-            curX = Math.round(minNodeX);
-            curY += rowMaxH + GAP_Y;
-            rowMaxH = 0;
-          }
-          layout.set(key, { x: curX, y: curY, w: cardW, h: cardH });
-          curX += cardW + GAP_X;
-          rowMaxH = Math.max(rowMaxH, collapsedKeys.has(key) ? COLLAPSED_H : cardH);
-        }
         let entry = entries.get(key);
         if (!entry) {
           entry = createEntry(normalized, meta);
@@ -5793,6 +6351,60 @@
         }
         entry.el.hidden = hiddenKeys.has(key);
         applyCardGeom(entry);
+      };
+
+      for (const { item: normalized, meta } of topLevelOrdered) {
+        const key = normalized.key;
+        const prevGeom = layout.get(key);
+        const cardW = prevGeom && manualKeys.has(key) ? prevGeom.w : meta.w;
+        const cardH = prevGeom && manualKeys.has(key) ? prevGeom.h : meta.h;
+        if (!manualKeys.has(key)) {
+          if (curX > minNodeX && (curX - minNodeX) + cardW > MAX_ROW_W) {
+            curX = Math.round(minNodeX);
+            curY += rowMaxH + GAP_Y;
+            rowMaxH = 0;
+          }
+          layout.set(key, { x: curX, y: curY, w: cardW, h: cardH });
+          curX += cardW + GAP_X;
+          rowMaxH = Math.max(rowMaxH, collapsedKeys.has(key) ? COLLAPSED_H : cardH);
+        }
+        ensureCardEntry(normalized, meta);
+      }
+
+      // 按种类排布分组内的独立节点（每个分组自成整齐网格，互不拥挤）
+      const GRP_CELL_GAP = 10;
+      for (const gs of groupSpecs) {
+        const members = gs.memberKeys.map(k => byPath.get(k)).filter(Boolean);
+        if (!members.length) continue;
+        const cols = Math.max(1, Math.min(gs.cols || 2, members.length));
+        const cellW = members[0].meta.w;
+        const cellH = members[0].meta.h;
+        const rows = Math.ceil(members.length / cols);
+        const grpW = cols * cellW + (cols - 1) * GRP_CELL_GAP + 24;
+        const grpH = rows * cellH + (rows - 1) * GRP_CELL_GAP + 44;
+        if (curX > minNodeX && (curX - minNodeX) + grpW > MAX_ROW_W) {
+          curX = Math.round(minNodeX);
+          curY += rowMaxH + GAP_Y + 12;
+          rowMaxH = 0;
+        }
+        const baseX = curX + 12;
+        const baseY = curY + 32;
+        members.forEach(({ item: normalized, meta }, idx) => {
+          const key = normalized.key;
+          const col = idx % cols;
+          const row = Math.floor(idx / cols);
+          if (!manualKeys.has(key)) {
+            layout.set(key, {
+              x: baseX + col * (cellW + GRP_CELL_GAP),
+              y: baseY + row * (cellH + GRP_CELL_GAP),
+              w: meta.w,
+              h: meta.h
+            });
+          }
+          ensureCardEntry(normalized, meta);
+        });
+        curX += grpW + GAP_X + 8;
+        rowMaxH = Math.max(rowMaxH, collapsedGroups.has(gs.id) ? 36 : grpH);
       }
 
       for (const [key, entry] of [...entries.entries()]) {
@@ -5803,6 +6415,7 @@
           manualKeys.delete(key);
         }
       }
+      syncVisualGroups(groupSpecs);
       updateConnectors();
     }
 
@@ -5857,6 +6470,8 @@
       destroy() {
         for (const entry of entries.values()) entry.el.remove();
         entries.clear();
+        for (const grp of visualGroups.values()) grp.el.remove();
+        visualGroups.clear();
         opts.getConnectLayer?.()?.replaceChildren();
       }
     };
