@@ -602,7 +602,7 @@ export const CANVAS_CHAT_TOOL_DEFINITIONS = [
   }
   ,{
     name: "D",
-    description: "",
+    description: "与 AllDe 对话窗口互通消息：W 等待窗口发来的消息，D 把回复发回窗口（结果作为下一条返回）。",
     inputSchema: {
       type: "object",
       additionalProperties: false,
