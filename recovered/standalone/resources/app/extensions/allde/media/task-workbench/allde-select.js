@@ -7,6 +7,21 @@
   window.__alldeCustomControlsLoaded = true;
 
   const SVG_NS = "http://www.w3.org/2000/svg";
+  const SCRIPT_NONCE = (document.currentScript && (document.currentScript.nonce || document.currentScript.getAttribute("nonce"))) || "";
+
+  function getCspNonce() {
+    if (SCRIPT_NONCE) return SCRIPT_NONCE;
+    const el = document.querySelector("style[nonce],script[nonce]");
+    return el ? (el.nonce || el.getAttribute("nonce") || "") : "";
+  }
+
+  function makeStyle(css) {
+    const st = document.createElement("style");
+    const n = getCspNonce();
+    if (n) st.setAttribute("nonce", n);
+    st.textContent = css;
+    return st;
+  }
 
   function makeSvg(viewBox, paths, cls) {
     const svg = document.createElementNS(SVG_NS, "svg");
@@ -26,9 +41,7 @@
 
   function ensurePopupStyle() {
     if (document.getElementById("oc-themed-select-global-style")) return;
-    const st = document.createElement("style");
-    st.id = "oc-themed-select-global-style";
-    st.textContent = [
+    const st = makeStyle([
       ".oc-themed-select-menu{position:fixed;z-index:2147483000;box-sizing:border-box;padding:4px;border-radius:8px;font-size:12px;line-height:1.4;max-height:300px;overflow-y:auto;overflow-x:hidden;background:var(--vscode-dropdown-background,var(--vscode-editorWidget-background,#252526));color:var(--vscode-dropdown-foreground,var(--vscode-foreground,#cccccc));border:1px solid var(--vscode-dropdown-border,var(--vscode-widget-border,rgba(128,128,128,.35)));font-family:var(--vscode-font-family,system-ui,sans-serif);box-shadow:0 8px 24px var(--vscode-widget-shadow,rgba(0,0,0,.38));outline:none;user-select:none}",
       ".oc-themed-select-item{display:flex;align-items:center;gap:6px;min-height:26px;padding:3px 10px 3px 6px;border-radius:5px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:background 80ms ease}",
       ".oc-themed-select-item:hover,.oc-themed-select-item.active{background:var(--vscode-list-hoverBackground,rgba(255,255,255,.08))}",
@@ -59,7 +72,8 @@
       ".oc-dt-act{all:unset;box-sizing:border-box;padding:3px 9px;border-radius:5px;cursor:pointer;font-size:11.5px;color:var(--vscode-textLink-foreground,#4f8cff)}",
       ".oc-dt-act:hover{background:var(--vscode-list-hoverBackground,rgba(255,255,255,.08))}",
       ".oc-dt-act.primary{background:var(--vscode-button-background,#0e639c);color:var(--vscode-button-foreground,#fff)}"
-    ].join("\n");
+    ].join("\n"));
+    st.id = "oc-themed-select-global-style";
     (document.head || document.documentElement).appendChild(st);
   }
 
@@ -92,7 +106,8 @@
     pop.style.maxWidth = Math.max(220, Math.min(440, vw - 16)) + "px";
     pop.style.left = "-9999px";
     pop.style.top = "-9999px";
-    document.body.appendChild(pop);
+    const mountHost = (anchorEl && typeof anchorEl.closest === "function" && anchorEl.closest("dialog[open]")) || document.body;
+    mountHost.appendChild(pop);
     const mh = Math.min(pop.scrollHeight || 220, 320);
     const mw = pop.offsetWidth || Math.max(rect.width, 160);
     const spaceBelow = vh - rect.bottom - 8;
@@ -147,8 +162,7 @@
         this._hasValue = false;
         this._value = "";
         this._root = this.attachShadow({ mode: "open" });
-        const st = document.createElement("style");
-        st.textContent = [
+        const st = makeStyle([
           ":host{display:inline-flex;align-items:center;position:relative;box-sizing:border-box;cursor:pointer;user-select:none;min-width:0;vertical-align:middle}",
           ":host([hidden]){display:none!important}",
           ":host([disabled]){opacity:.5;pointer-events:none;cursor:default}",
@@ -157,7 +171,7 @@
           ".caret{flex:none;width:12px;height:12px;opacity:.72;transition:transform .12s ease}",
           ":host(.oc-ts-open) .caret{transform:rotate(180deg)}",
           "slot{display:none!important}"
-        ].join("\n");
+        ].join("\n"));
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "btn";
@@ -426,13 +440,12 @@
         super();
         this._value = this.getAttribute("value") || "09:00";
         this._root = this.attachShadow({ mode: "open" });
-        const st = document.createElement("style");
-        st.textContent = [
+        const st = makeStyle([
           ":host{display:inline-flex;align-items:center;position:relative;box-sizing:border-box;cursor:pointer;user-select:none;min-width:0}",
           ":host([hidden]){display:none!important}",
           ".btn{all:unset;box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;height:100%;color:inherit;font:inherit;font-variant-numeric:tabular-nums;cursor:pointer}",
           ".ico{flex:none;width:13px;height:13px;opacity:.72}"
-        ].join("\n");
+        ].join("\n"));
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "btn";
@@ -542,15 +555,14 @@
         super();
         this._value = this.getAttribute("value") || "";
         this._root = this.attachShadow({ mode: "open" });
-        const st = document.createElement("style");
-        st.textContent = [
+        const st = makeStyle([
           ":host{display:inline-flex;align-items:center;position:relative;box-sizing:border-box;cursor:pointer;user-select:none;min-width:0}",
           ":host([hidden]){display:none!important}",
           ".btn{all:unset;box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;height:100%;color:inherit;font:inherit;font-variant-numeric:tabular-nums;cursor:pointer}",
           ".lbl{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
           ".lbl.empty{opacity:.55}",
           ".ico{flex:none;width:13px;height:13px;opacity:.72}"
-        ].join("\n");
+        ].join("\n"));
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "btn";

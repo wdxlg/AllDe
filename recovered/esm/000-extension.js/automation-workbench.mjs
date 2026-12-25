@@ -2773,7 +2773,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
     const safeBootJson=v=>JSON.stringify(v).replace(/[<>&\u2028\u2029]/g,ch=>({'<':'\\u003c','>':'\\u003e','&':'\\u0026','\u2028':'\\u2028','\u2029':'\\u2029'})[ch]);
     let html=readAsset(screen.html);const nonce=crypto.randomBytes(18).toString('base64');
     const autoCss=readAsset('automation.css').replace('@import url("./controls.css");',()=>readAsset('controls.css'));
-    const script=panel.webview.asWebviewUri(vscode.Uri.joinPath(directory,screen.script));
+    const script=panel.webview.asWebviewUri(vscode.Uri.joinPath(directory,screen.script)),alldeSelect=panel.webview.asWebviewUri(vscode.Uri.joinPath(directory,'allde-select.js'));
     const rc=richCsp(panel.webview);const csp=page==='collaboration'?`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${rc.img}; ${rc.media}; style-src ${panel.webview.cspSource} 'nonce-${nonce}'; font-src ${panel.webview.cspSource}; script-src 'nonce-${nonce}' ${rc.script}; ${rc.worker}; ${rc.frame}; ${rc.connect}; object-src 'none'; base-uri 'none'">`:`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${panel.webview.cspSource} data: blob:; style-src ${panel.webview.cspSource} 'nonce-${nonce}'; script-src 'nonce-${nonce}'; connect-src 'none'; object-src 'none'; base-uri 'none'">`;
     /* 样式表与首帧数据全部同步随 HTML 直出：无网络往返等待，仅锁住初始过渡动画 2 帧后自动解锁 */
     const bootPayload=page==='collaboration'
@@ -2791,7 +2791,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
         .replace('<body class="tc-body">','<body class="tc-body oc-rd">');
       html=richInjectAssets(html,panel.webview,directory,nonce);
     }
-    panel.webview.html=html.replace('<head>',()=>'<head>'+csp+bootStyle+(page==='collaboration'?richCodiconFace(panel.webview,nonce):'')).replace('src="'+screen.script+'"',()=>'nonce="'+nonce+'" src="'+script+'"');
+    panel.webview.html=html.replace('<head>',()=>'<head>'+csp+bootStyle+(page==='collaboration'?richCodiconFace(panel.webview,nonce):'')).replace('src="allde-select.js"',()=>'nonce="'+nonce+'" src="'+alldeSelect+'"').replace('src="'+screen.script+'"',()=>'nonce="'+nonce+'" src="'+script+'"');
     const postSelf=()=>standaloneEntry?postStandaloneCollab(standaloneEntry):post(page);
     panel.webview.onDidReceiveMessage(async message=>{
       if(message?.type==="allde.notice"){

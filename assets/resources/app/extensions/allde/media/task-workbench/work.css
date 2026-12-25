@@ -279,7 +279,7 @@ button, input, allde-select, allde-time, allde-datetime, textarea { font-family:
   display: block;
 }
 .wk-input::placeholder, .wk-textarea::placeholder { color: var(--vscode-input-placeholderForeground, var(--wk-faint)); }
-.wk-input:focus, .wk-select:focus, .wk-textarea:focus { outline: none; border-color: var(--wk-border-strong); background: var(--ad-bg-input-focus, var(--wk-raised)); }
+.wk-input:focus, .wk-input:focus-within, .wk-select:focus, .wk-select:focus-within, .wk-textarea:focus { outline: none; border-color: var(--wk-border-strong); background: var(--ad-bg-input-focus, var(--wk-raised)); }
 body.vscode-dark .wk-input, body.vscode-high-contrast:not(.vscode-high-contrast-light) .wk-input { color-scheme: dark; }
 
 .wk-search { position: relative; display: inline-flex; align-items: center; min-width: 144px; }

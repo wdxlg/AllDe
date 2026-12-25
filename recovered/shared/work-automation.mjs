@@ -1269,7 +1269,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
     // 界面图标使用 VS Code 自带的 codicon 字体（应用目录 out/media/codicon.ttf），不复制进扩展；找不到时页面退回纯文字按钮。
     const codicons = codiconDirectory();
     const nonce = crypto.randomBytes(18).toString('base64');
-    const style = panel.webview.asWebviewUri(vscode.Uri.joinPath(directory, 'automation.css')), own = panel.webview.asWebviewUri(vscode.Uri.joinPath(directory, 'work.css')), script = panel.webview.asWebviewUri(vscode.Uri.joinPath(directory, screen.script));
+    const style = panel.webview.asWebviewUri(vscode.Uri.joinPath(directory, 'automation.css')), own = panel.webview.asWebviewUri(vscode.Uri.joinPath(directory, 'work.css')), script = panel.webview.asWebviewUri(vscode.Uri.joinPath(directory, screen.script)), alldeSelect = panel.webview.asWebviewUri(vscode.Uri.joinPath(directory, 'allde-select.js'));
     const font = codicons ? panel.webview.asWebviewUri(vscode.Uri.joinPath(codicons, 'codicon.ttf')) : null;
     // allde-media-20261210：运行图要显示本地 / 网络图片、音视频、PDF（pdf.js 以 blob 模块运行）和网页实时预览（iframe）
     const rc = richCsp(panel.webview);
@@ -1313,7 +1313,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
       catch (error) { safePost(panel, { type: 'result', id: message.id, error: String(error?.reason || error?.message || error).replace(/^[A-Z][A-Z0-9_]+: /, ''), code: error?.code, details: error?.details }); }
       if (!opts.standalone && message.action !== 'rich' && message.action !== 'blueprint' && message.action !== 'blueprintOpen' && message.action !== 'blueprintOpenStandalone') post(page);
     });
-    panel.webview.html = html.replace(/<style>/g, '<style nonce="' + nonce + '">').replace('<head>', () => '<head>' + csp + fontFace + bootScript + dropGuardScript).replace('href="automation.css"', () => 'href="' + style + '"').replace('href="work.css"', () => 'href="' + own + '"').replace('src="' + screen.script + '"', () => 'nonce="' + nonce + '" src="' + script + '"').replace('<body class="wk-app', font ? '<body class="oc-codicons wk-app' : '<body class="wk-app');
+    panel.webview.html = html.replace(/<style>/g, '<style nonce="' + nonce + '">').replace('<head>', () => '<head>' + csp + fontFace + bootScript + dropGuardScript).replace('href="automation.css"', () => 'href="' + style + '"').replace('href="work.css"', () => 'href="' + own + '"').replace('src="allde-select.js"', () => 'nonce="' + nonce + '" src="' + alldeSelect + '"').replace('src="' + screen.script + '"', () => 'nonce="' + nonce + '" src="' + script + '"').replace('<body class="wk-app', font ? '<body class="oc-codicons wk-app' : '<body class="wk-app');
   }
 
   // ---------------- status bar entries ----------------
