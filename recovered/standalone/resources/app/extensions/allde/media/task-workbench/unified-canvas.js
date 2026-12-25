@@ -16,6 +16,20 @@
       return Boolean(dt.files && dt.files.length);
     };
     const isEditableTarget = (target) => Boolean(target && target.closest && target.closest('input, textarea, [contenteditable="true"], [contenteditable=""]'));
+    window.addEventListener('dragenter', (ev) => {
+      if (ev.defaultPrevented) return;
+      const ext = isExternalDrag(ev.dataTransfer);
+      const dropHandler = window.__ALLDE_ACTIVE_CANVAS_DROP__;
+      if (ext && dropHandler && dropHandler.canAccept?.(ev)) {
+        ev.preventDefault();
+        try { if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'copy'; } catch {}
+        dropHandler.onDragOver?.(ev);
+        return;
+      }
+      if (ext || !isEditableTarget(ev.target)) {
+        ev.preventDefault();
+      }
+    }, false);
     window.addEventListener('dragover', (ev) => {
       if (ev.defaultPrevented) return;
       const ext = isExternalDrag(ev.dataTransfer);

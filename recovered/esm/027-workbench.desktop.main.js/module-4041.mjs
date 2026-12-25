@@ -220,6 +220,10 @@ var WebviewElement = class extends Disposable {
       }
     }));
     this._register(this.on("drag-start", () => {
+      const vt = typeof this.providedViewType === "string" ? this.providedViewType : "";
+      if (vt === "allde.workflows" || vt.startsWith("allde.workflows.") || vt === "allde.collaboration" || vt.startsWith("allde.collaboration.")) {
+        return;
+      }
       this._startBlockingIframeDragEvents();
     }));
     this._register(this.on("drag", (event) => {

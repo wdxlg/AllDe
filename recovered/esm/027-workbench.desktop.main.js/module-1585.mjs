@@ -36,12 +36,22 @@ function isDragIntoEditorEvent(e) {
 }
 // AllDe shift-native-drop: 拖动窗口/标签时默认交给 AllDe 的停靠蓝框；按住 Shift 才显示编辑区自带的灰色分屏遮罩。
 // 从系统或资源管理器拖进来的文件不受影响，照常打开。
-function ocNativeDropAllowed(e, editorTransfer, groupTransfer) {
+function isAlldeCanvasWebviewEditor(editor) {
+  const vt = typeof editor?.viewType === "string" ? editor.viewType : "";
+  return vt === "mainThreadWebview-allde.workflows" || vt.startsWith("mainThreadWebview-allde.workflows.") || vt === "mainThreadWebview-allde.collaboration" || vt.startsWith("mainThreadWebview-allde.collaboration.");
+}
+function isAnyWebviewEditor(editor) {
+  const vt = typeof editor?.viewType === "string" ? editor.viewType : "";
+  return vt.startsWith("mainThreadWebview-");
+}
+function ocNativeDropAllowed(e, editorTransfer, groupTransfer, targetGroupView) {
   if (e?.shiftKey) return true;
   try {
     if (editorTransfer?.hasData(DraggedEditorIdentifier.prototype)) return false;
     if (globalThis.__ocDomDockDrag) return false;
     if (groupTransfer?.hasData(DraggedEditorGroupIdentifier.prototype)) return true;
+    // 蓝图/协作画布工作台直接承接外部文件拖入生成素材节点，不触发编辑区原生拖放遮罩（按住 Shift 仍可强制原生打开/分屏）
+    if (isAlldeCanvasWebviewEditor(targetGroupView?.activeEditor)) return false;
     return containsDragType(e, DataTransfers.FILES, CodeDataTransfers.FILES, DataTransfers.RESOURCES);
   } catch {
     return false;
@@ -116,7 +126,7 @@ var DropOverlay = class extends Themable {
   registerListeners(container3) {
     this._register(new DragAndDropObserver(container3, {
       onDragOver: (e) => {
-        if (!ocNativeDropAllowed(e, this.editorTransfer, this.groupTransfer)) {
+        if (!ocNativeDropAllowed(e, this.editorTransfer, this.groupTransfer, this.groupView)) {
           this.dispose();
           return;
         }
@@ -375,6 +385,12 @@ var DropOverlay = class extends Themable {
       const bodyEl = this.groupView?.element?.querySelector?.(":scope > .editor-container");
       const overlay = this.overlay;
       if (!bodyEl) return;
+      // Webview 使用 OverlayLayoutElement 的 CSS Anchor Positioning 锚定在 .editor-container 内；
+      // 给 .editor-container 加 transform / will-change: transform / overflow: hidden 会破坏锚点导致整个 Webview 瞬间变空白。
+      if (isAnyWebviewEditor(this.groupView?.activeEditor)) {
+        overlay?.classList.toggle("oc-native-split-card", typeof splitDirection === "number");
+        return;
+      }
       const doc = bodyEl.ownerDocument;
       if (doc?.head && !doc.getElementById("oc-drop-overlay-split-style")) {
         const st = doc.createElement("style");
@@ -526,7 +542,8 @@ var EditorDropTarget = class extends Themable {
     this.ocEnsureOverlay(event);
   }
   ocDragOver(event) {
-    if (!ocNativeDropAllowed(event, this.editorTransfer, this.groupTransfer)) {
+    const targetGroupView = event?.target ? this.findTargetGroupView(event.target) : void 0;
+    if (!ocNativeDropAllowed(event, this.editorTransfer, this.groupTransfer, targetGroupView)) {
       if (this.overlay) this.disposeOverlay();
       this.updateContainer(false);
       return;
@@ -534,7 +551,8 @@ var EditorDropTarget = class extends Themable {
     if (!this.overlay) this.ocEnsureOverlay(event);
   }
   ocEnsureOverlay(event) {
-    if (!ocNativeDropAllowed(event, this.editorTransfer, this.groupTransfer)) {
+    const targetGroupView = event?.target ? this.findTargetGroupView(event.target) : void 0;
+    if (!ocNativeDropAllowed(event, this.editorTransfer, this.groupTransfer, targetGroupView)) {
       this.disposeOverlay();
       return;
     }

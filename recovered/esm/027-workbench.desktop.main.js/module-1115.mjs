@@ -6,6 +6,26 @@ import { EventType, addDisposableListener } from "./module-0075.mjs";
 
 
 // src/vs/workbench/contrib/webview/browser/webviewWindowDragMonitor.ts
+function isAlldeCanvasWebview(webview) {
+  const vt = typeof webview?.providedViewType === "string" ? webview.providedViewType : "";
+  return vt === "allde.workflows" || vt.startsWith("allde.workflows.") || vt === "allde.collaboration" || vt.startsWith("allde.collaboration.");
+}
+function isExternalFileDragEvent(event, targetWindow) {
+  try {
+    if (globalThis.__ocDomDockDrag || targetWindow?.document?.body?.classList?.contains("oc-ae-dragging")) {
+      return false;
+    }
+    const types = event?.dataTransfer?.types;
+    if (!types) return false;
+    if (typeof types.includes === "function") {
+      return types.includes("Files");
+    }
+    for (let i = 0; i < types.length; i++) {
+      if (types[i] === "Files") return true;
+    }
+  } catch {}
+  return false;
+}
 var WebviewWindowDragMonitor = class extends Disposable {
   constructor(targetWindow, getWebview) {
     super();
@@ -14,6 +34,11 @@ var WebviewWindowDragMonitor = class extends Disposable {
     };
     const onDragEnd = () => {
       getWebview()?.windowDidDragEnd();
+    };
+    const shouldPassThroughToWebview = (event) => {
+      if (event?.shiftKey) return true;
+      const wv = getWebview?.();
+      return isAlldeCanvasWebview(wv) && isExternalFileDragEvent(event, targetWindow);
     };
     this._register(addDisposableListener(targetWindow, EventType.DRAG_START, () => {
       onDragStart();
@@ -25,14 +50,14 @@ var WebviewWindowDragMonitor = class extends Disposable {
       }
     }));
     this._register(addDisposableListener(targetWindow, EventType.DRAG, (event) => {
-      if (event.shiftKey) {
+      if (shouldPassThroughToWebview(event)) {
         onDragEnd();
       } else {
         onDragStart();
       }
     }));
     this._register(addDisposableListener(targetWindow, EventType.DRAG_OVER, (event) => {
-      if (event.shiftKey) {
+      if (shouldPassThroughToWebview(event)) {
         onDragEnd();
       } else {
         onDragStart();
