@@ -2573,3 +2573,294 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   transition: none !important;
 }
 /* ===== /allde-canvas-drag-perf-20261221 ===== */
+
+/* ===== 素材节点工作台（拖入生成素材节点 + 连线实时替换） ===== */
+.cv-tbtn-asset {
+  appearance: none;
+  border: 1px solid color-mix(in srgb, #38bdf8 42%, var(--uc-line));
+  background: color-mix(in srgb, #38bdf8 12%, transparent);
+  color: #7dd3fc;
+  font-size: 11.5px;
+  font-weight: 600;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 120ms ease;
+}
+.cv-tbtn-asset:hover {
+  background: color-mix(in srgb, #38bdf8 22%, transparent);
+  border-color: #38bdf8;
+  color: #e0f2fe;
+}
+.cv-tbtn-asset:active {
+  transform: scale(0.97);
+}
+
+.vc-drop-overlay {
+  position: absolute;
+  inset: 12px;
+  z-index: 90;
+  border-radius: 14px;
+  border: 2px dashed rgba(56, 189, 248, 0.72);
+  background: rgba(10, 18, 34, 0.62);
+  backdrop-filter: blur(4px);
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.vc-drop-overlay[hidden] {
+  display: none;
+}
+.vc-drop-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 14px 24px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid rgba(56, 189, 248, 0.52);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  color: #e0f2fe;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.vc-drop-pill small {
+  font-size: 11px;
+  font-weight: 400;
+  color: #94a3b8;
+}
+
+/* 素材节点右侧输出连线端口 */
+.vc-port-out {
+  position: absolute;
+  right: -8px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  border: 2px solid #0f172a;
+  background: #38bdf8;
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.35), 0 2px 8px rgba(0, 0, 0, 0.45);
+  cursor: crosshair;
+  z-index: 12;
+  padding: 0;
+  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 140ms ease;
+}
+.vc-port-out.is-audio {
+  background: #4ade80;
+  box-shadow: 0 0 0 2px rgba(74, 222, 128, 0.35), 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+.vc-port-out.is-video {
+  background: #a78bfa;
+  box-shadow: 0 0 0 2px rgba(167, 139, 250, 0.35), 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+.vc-port-out:hover {
+  transform: translateY(-50%) scale(1.26);
+  box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.45), 0 4px 14px rgba(56, 189, 248, 0.5);
+}
+.vc-port-out.is-audio:hover {
+  box-shadow: 0 0 0 4px rgba(74, 222, 128, 0.45), 0 4px 14px rgba(74, 222, 128, 0.5);
+}
+
+/* 目标输入槽位端口（音效行 / 视觉素材槽） */
+.vc-slot-port {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  flex: none;
+  border: 1.5px solid rgba(148, 163, 184, 0.55);
+  background: rgba(15, 23, 42, 0.85);
+  transition: transform 140ms ease, border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+.vc-slot-port.is-image.is-bound {
+  border-color: #38bdf8;
+  background: #38bdf8;
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.25);
+}
+.vc-slot-port.is-audio.is-bound {
+  border-color: #4ade80;
+  background: #4ade80;
+  box-shadow: 0 0 0 3px rgba(74, 222, 128, 0.25);
+}
+.is-asset-wiring[data-wire-kind="image"] [data-slot-accept="image"],
+.is-asset-wiring[data-wire-kind="audio"] [data-slot-accept="audio"] {
+  border-color: rgba(56, 189, 248, 0.65);
+  background: rgba(56, 189, 248, 0.08);
+}
+.is-asset-wiring[data-wire-kind="audio"] [data-slot-accept="audio"] {
+  border-color: rgba(74, 222, 128, 0.65);
+  background: rgba(74, 222, 128, 0.08);
+}
+.is-asset-wiring[data-wire-kind="image"] .vc-slot-port.is-image,
+.is-asset-wiring[data-wire-kind="audio"] .vc-slot-port.is-audio {
+  transform: scale(1.25);
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.35);
+}
+.is-asset-wiring[data-wire-kind="audio"] .vc-slot-port.is-audio {
+  border-color: #4ade80;
+  box-shadow: 0 0 0 4px rgba(74, 222, 128, 0.35);
+}
+.is-wire-hover {
+  outline: 2px solid #38bdf8 !important;
+  outline-offset: 1px;
+  background: rgba(56, 189, 248, 0.16) !important;
+}
+.is-asset-wiring[data-wire-kind="audio"] .is-wire-hover {
+  outline-color: #4ade80 !important;
+  background: rgba(74, 222, 128, 0.16) !important;
+}
+
+/* 拖拽中的实时预览连线 & 已绑定素材连线 */
+.vc-wire-preview {
+  fill: none;
+  stroke: #38bdf8;
+  stroke-width: 2.4;
+  stroke-dasharray: 6 5;
+  stroke-linecap: round;
+  pointer-events: none;
+  filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.65));
+}
+.vc-wire-preview.is-audio {
+  stroke: #4ade80;
+  filter: drop-shadow(0 0 6px rgba(74, 222, 128, 0.65));
+}
+.vc-connector.is-binding {
+  stroke-dasharray: none;
+  stroke-width: 2.2;
+  opacity: 0.88;
+}
+.vc-connector.is-binding.is-image {
+  stroke: #38bdf8;
+}
+.vc-connector.is-binding.is-audio {
+  stroke: #4ade80;
+}
+.vc-connector-dot.is-binding.is-image {
+  fill: #38bdf8;
+}
+.vc-connector-dot.is-binding.is-audio {
+  fill: #4ade80;
+}
+
+/* 视觉素材槽列表 */
+.vc-slot-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.vc-slot-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--uc-line-subtle);
+  background: color-mix(in srgb, var(--uc-fg) 2.5%, transparent);
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+.vc-slot-row.is-overridden,
+.vc-audio-row.is-overridden {
+  border-color: rgba(74, 222, 128, 0.42);
+  background: rgba(74, 222, 128, 0.06);
+}
+.vc-slot-thumb {
+  width: 34px;
+  height: 26px;
+  border-radius: 5px;
+  overflow: hidden;
+  flex: none;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid var(--uc-line-subtle);
+}
+.vc-slot-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.vc-slot-meta {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.vc-slot-name {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--uc-fg);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vc-slot-sub {
+  font-size: 9.5px;
+  color: var(--uc-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vc-slot-sub.is-bound,
+.vc-audio-desc.is-bound {
+  color: #4ade80;
+}
+.vc-slot-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.vc-sub-btn.is-reset,
+.vc-audio-edit.is-reset {
+  color: #fca5a5;
+}
+
+/* 拖线到 HTML 卡片时的快速槽位选择浮层 */
+.vc-wire-pop {
+  position: fixed;
+  z-index: 9999;
+  min-width: 190px;
+  max-width: 260px;
+  padding: 6px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.96);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(8px);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.vc-wire-pop-hd {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #94a3b8;
+  padding: 3px 6px 5px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  margin-bottom: 2px;
+}
+.vc-wire-pop-item {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: #e2e8f0;
+  font-size: 11.5px;
+  text-align: left;
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vc-wire-pop-item:hover {
+  background: rgba(56, 189, 248, 0.18);
+  color: #fff;
+}

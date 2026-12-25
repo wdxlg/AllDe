@@ -18,18 +18,30 @@
     const isEditableTarget = (target) => Boolean(target && target.closest && target.closest('input, textarea, [contenteditable="true"], [contenteditable=""]'));
     window.addEventListener('dragover', (ev) => {
       if (ev.defaultPrevented) return;
-      if (isExternalDrag(ev.dataTransfer) || !isEditableTarget(ev.target)) {
+      const ext = isExternalDrag(ev.dataTransfer);
+      const dropHandler = window.__ALLDE_ACTIVE_CANVAS_DROP__;
+      if (ext && dropHandler && dropHandler.canAccept?.(ev)) {
+        ev.preventDefault();
+        try { if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'copy'; } catch {}
+        dropHandler.onDragOver?.(ev);
+        return;
+      }
+      if (ext || !isEditableTarget(ev.target)) {
         ev.preventDefault();
         try { if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'none'; } catch {}
       }
     }, false);
     window.addEventListener('drop', (ev) => {
       if (ev.defaultPrevented) return;
-      if (isExternalDrag(ev.dataTransfer) || !isEditableTarget(ev.target)) {
+      const ext = isExternalDrag(ev.dataTransfer);
+      const dropHandler = window.__ALLDE_ACTIVE_CANVAS_DROP__;
+      if (ext && dropHandler && dropHandler.canAccept?.(ev)) {
         ev.preventDefault();
-        if (isExternalDrag(ev.dataTransfer)) {
-          window.dispatchEvent(new CustomEvent('allde:externalFileDropBlocked'));
-        }
+        dropHandler.onDrop?.(ev);
+        return;
+      }
+      if (ext || !isEditableTarget(ev.target)) {
+        ev.preventDefault();
       }
     }, false);
   }
@@ -675,7 +687,15 @@
     const focusBtn = mkBtn('focus', '居中：把选中的节点移到画布中央', '居中');
     arrangeGroup.append(autoBtn, focusBtn);
 
-    toolbarEl.append(findWrap, el('span', null, 'cv-sep'), zoomGroup, el('span', null, 'cv-sep'), arrangeGroup);
+    const assetGroup = el('div', null, 'cv-tgroup');
+    assetGroup.setAttribute('role', 'group');
+    assetGroup.setAttribute('aria-label', '素材工作台');
+    const importAssetBtn = el('button', '+ 素材', 'cv-tbtn-asset');
+    importAssetBtn.type = 'button';
+    importAssetBtn.title = '导入本地图片/音频/视频为画布素材节点（也可直接拖入画布），连线即可替换游戏/网页素材';
+    assetGroup.append(importAssetBtn);
+
+    toolbarEl.append(findWrap, el('span', null, 'cv-sep'), zoomGroup, el('span', null, 'cv-sep'), arrangeGroup, el('span', null, 'cv-sep'), assetGroup);
     let actionBtn = null;
     if (primaryButton && primaryButton.label) {
       const actGroup = el('div', null, 'cv-tgroup');
@@ -686,7 +706,7 @@
       actGroup.append(actionBtn);
       toolbarEl.append(el('span', null, 'cv-sep'), actGroup);
     }
-    return { searchInput, zoomOut, zoomPct, zoomIn, fitBtn, autoBtn, focusBtn, actionBtn };
+    return { searchInput, zoomOut, zoomPct, zoomIn, fitBtn, autoBtn, focusBtn, importAssetBtn, actionBtn };
   }
 
   /**
@@ -933,8 +953,13 @@
     const visualMgr = createVisualCardsManager(wLayer, {
       getHost: () => adapter.getRichHost?.() || null,
       getView: () => view,
-      getConnectLayer: () => vlinksG
+      getConnectLayer: () => vlinksG,
+      stageEl,
+      toast: (msg, isErr) => adapter.toast?.(msg, isErr)
     });
+    if (tb.importAssetBtn) {
+      tb.importAssetBtn.onclick = () => visualMgr.pickAndImportAssets?.();
+    }
 
     const motionOK = () => !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
 
@@ -4298,11 +4323,12 @@
     }
   }
 
-  function renderHtmlAudioBody(body, item, host, getParentIframe) {
+  function renderHtmlAudioBody(body, item, host, getParentIframe, workbench) {
     body.replaceChildren();
     const audio = Array.isArray(item.htmlData?.audio) ? item.htmlData.audio : [];
+    const sfxOverrides = item.htmlData?.overrides?.sfx || {};
     const toolbar = el('div', null, 'vc-sub-bar');
-    toolbar.append(el('span', `${audio.length} 个 WebAudio 音效 · 点击试听`, 'vc-sub-meta'));
+    toolbar.append(el('span', `${audio.length} 个音效槽 · 可拖线或点 ⇄ 替换`, 'vc-sub-meta'));
     const playAllBtn = el('button', '▶ 全部连播', 'vc-sub-btn');
     playAllBtn.type = 'button';
     toolbar.append(playAllBtn);
@@ -4312,18 +4338,40 @@
     const rowControls = [];
     let seqToken = 0;
     for (const a of audio) {
-      const row = el('div', null, 'vc-audio-row');
+      const slotId = (a.obj ? a.obj + '.' : '') + a.name;
+      const ov = sfxOverrides[slotId] || null;
+      const row = el('div', null, 'vc-audio-row' + (ov ? ' is-overridden' : ''));
+      row.dataset.slotAccept = 'audio';
+      row.dataset.slotType = 'audio';
+      row.dataset.slotId = slotId;
+      row.dataset.htmlPath = item.path;
+      row.dataset.slotKind = a.kind || 'webaudio';
+      if (a.src) row.dataset.slotSrc = a.src;
+
+      const portIn = el('span', null, 'vc-slot-port is-audio' + (ov ? ' is-bound' : ''));
+      portIn.title = ov ? `已绑定音频：${ov.name}（可重新拖线替换）` : '音效输入端：从音频素材节点拖线至此替换';
+      portIn.dataset.slotAccept = 'audio';
+      portIn.dataset.slotType = 'audio';
+      portIn.dataset.slotId = slotId;
+      portIn.dataset.htmlPath = item.path;
+      portIn.dataset.slotKind = a.kind || 'webaudio';
+      if (a.src) portIn.dataset.slotSrc = a.src;
+
       const playBtn = el('button', null, 'vc-audio-play');
       playBtn.type = 'button';
       playBtn.innerHTML = '<span class="vc-play-ico">▶</span>';
-      playBtn.title = `试听 ${a.name}`;
+      playBtn.title = ov ? `试听替换音效：${ov.name}` : `试听 ${a.name}`;
       const meta = el('div', null, 'vc-audio-meta');
       const nameLine = el('div', null, 'vc-audio-name-row');
       nameLine.append(el('span', a.name, 'vc-audio-name'));
       const durSec = sfxDurationSec(a);
       nameLine.append(el('span', `${durSec.toFixed(2)}s`, 'vc-audio-dur'));
       meta.append(nameLine);
-      if (a.label) meta.append(el('div', a.label, 'vc-audio-desc'));
+      if (ov) {
+        meta.append(el('div', `已替换 · ${ov.name || '自定义音频'}`, 'vc-audio-desc is-bound'));
+      } else if (a.label) {
+        meta.append(el('div', a.label, 'vc-audio-desc'));
+      }
       const wave = document.createElement('canvas');
       wave.className = 'vc-audio-wave';
       wave.width = 184;
@@ -4333,7 +4381,12 @@
       let rafId = 0;
       const trigger = () => {
         if (rafId) cancelAnimationFrame(rafId);
-        const ms = playSfxVisual(a, getParentIframe?.());
+        let ms = 680;
+        if (ov && ov.assetPath && workbench?.playAudioFile) {
+          workbench.playAudioFile(ov.assetPath);
+        } else {
+          ms = playSfxVisual(a, getParentIframe?.());
+        }
         const animMs = Math.max(240, ms - 40);
         row.classList.add('is-playing');
         const t0 = performance.now();
@@ -4357,11 +4410,29 @@
         ev.stopPropagation();
         trigger();
       });
+      const replaceBtn = el('button', '⇄', 'vc-audio-edit');
+      replaceBtn.type = 'button';
+      replaceBtn.title = '选择本地音频替换此音效（也可直接拖线到此槽位）';
+      replaceBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        workbench?.pickAndReplace?.(item.path, 'audio', slotId, { kind: a.kind || 'webaudio', src: a.src || '' });
+      });
       const editBtn = el('button', '✎', 'vc-audio-edit');
       editBtn.type = 'button';
       editBtn.title = `跳转到第 ${a.line || 1} 行编辑音效参数`;
       editBtn.addEventListener('click', (ev) => { ev.stopPropagation(); host?.open?.(item.path, a.line); });
-      row.append(playBtn, meta, wave, editBtn);
+      row.append(portIn, playBtn, meta, wave, replaceBtn);
+      if (ov) {
+        const resetBtn = el('button', '↺', 'vc-audio-edit is-reset');
+        resetBtn.type = 'button';
+        resetBtn.title = '恢复默认音效';
+        resetBtn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          workbench?.resetSlot?.(item.path, 'audio', slotId);
+        });
+        row.append(resetBtn);
+      }
+      row.append(editBtn);
       list.append(row);
       rowControls.push(trigger);
     }
@@ -4520,15 +4591,17 @@
     return s;
   }
 
-  function renderHtmlVisualsBody(body, item, host, getParentIframe) {
+  function renderHtmlVisualsBody(body, item, host, getParentIframe, workbench) {
     body.replaceChildren();
     const data = item.htmlData || {};
     const levels = Array.isArray(data.levels) ? data.levels : [];
     const visuals = Array.isArray(data.visuals) ? data.visuals : [];
+    const slots = Array.isArray(data.slots) ? data.slots : [];
     const svgs = visuals.filter(v => v.kind === 'svg' && v.snippet);
     const hasCanvas = visuals.some(v => v.kind === 'canvas');
 
     const tabs = [];
+    if (slots.length) tabs.push({ id: 'slots', label: `素材槽 ${slots.length}` });
     if (levels.length) tabs.push({ id: 'levels', label: `关卡 ${levels.length}` });
     if (hasCanvas) tabs.push({ id: 'canvas', label: '实时画面' });
     if (svgs.length) tabs.push({ id: 'svgs', label: `SVG ${svgs.length}` });
@@ -4547,6 +4620,71 @@
 
     const panes = {};
     let triggerCapture = null;
+
+    if (slots.length) {
+      const slotList = el('div', null, 'vc-slot-list');
+      for (const s of slots) {
+        const ov = s.override || null;
+        const row = el('div', null, 'vc-slot-row' + (ov ? ' is-overridden' : ''));
+        row.dataset.slotAccept = 'image';
+        row.dataset.slotType = 'visual';
+        row.dataset.slotId = s.id;
+        row.dataset.htmlPath = item.path;
+        row.dataset.slotKind = s.kind || 'bg';
+        if (s.src) row.dataset.slotSrc = s.src;
+
+        const portIn = el('span', null, 'vc-slot-port is-image' + (ov ? ' is-bound' : ''));
+        portIn.title = ov ? `已绑定图片：${ov.name}（可重新拖线替换）` : '视觉输入端：从图片素材节点拖线至此替换';
+        portIn.dataset.slotAccept = 'image';
+        portIn.dataset.slotType = 'visual';
+        portIn.dataset.slotId = s.id;
+        portIn.dataset.htmlPath = item.path;
+        portIn.dataset.slotKind = s.kind || 'bg';
+        if (s.src) portIn.dataset.slotSrc = s.src;
+
+        const thumb = el('div', null, 'vc-slot-thumb');
+        if (ov?.assetPath && host?.resolve) {
+          thumb.textContent = '…';
+          host.resolve(ov.assetPath).then((res) => {
+            if (res?.ok && res.url) {
+              const im = document.createElement('img');
+              im.src = res.url;
+              im.alt = ov.name || '';
+              thumb.replaceChildren(im);
+            }
+          }).catch(() => {});
+        } else {
+          thumb.textContent = s.kind === 'bg' ? '🖼' : s.kind === 'svg' ? '✦' : '❖';
+        }
+
+        const meta = el('div', null, 'vc-slot-meta');
+        meta.append(el('div', s.label || s.id, 'vc-slot-name'));
+        meta.append(el('div', ov ? `已替换 · ${ov.name || '自定义素材'}` : (s.desc || '拖线或点击替换素材'), 'vc-slot-sub' + (ov ? ' is-bound' : '')));
+
+        const acts = el('div', null, 'vc-slot-acts');
+        const repBtn = el('button', '替换', 'vc-sub-btn');
+        repBtn.type = 'button';
+        repBtn.title = '选择本地图片替换此素材槽（也可直接从图片节点拖线过来）';
+        repBtn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          workbench?.pickAndReplace?.(item.path, 'visual', s.id, { kind: s.kind || 'bg', src: s.src || '' });
+        });
+        acts.append(repBtn);
+        if (ov) {
+          const rstBtn = el('button', '恢复', 'vc-sub-btn is-reset');
+          rstBtn.type = 'button';
+          rstBtn.title = '恢复原始素材';
+          rstBtn.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            workbench?.resetSlot?.(item.path, 'visual', s.id);
+          });
+          acts.append(rstBtn);
+        }
+        row.append(portIn, thumb, meta, acts);
+        slotList.append(row);
+      }
+      panes.slots = { el: slotList };
+    }
 
     if (hasCanvas) {
       const snapBox = el('div', null, 'vc-snap-box');
@@ -4756,14 +4894,251 @@
     const collapsedKeys = new Set();
     const manualKeys = new Set();
     const htmlInspectCache = new Map();
+    const importedAssets = new Map();
+    const STORAGE_KEY = 'allde:workbench:assets:v1';
     let lastSyncItems = [];
     let lastNodePos = {};
     let dragState = null;
+    let wireState = null;
+    let wirePopover = null;
+    let dropOverlay = null;
     const COLLAPSED_H = 30;
     const KIND_RANK = { html: 0, 'html-audio': 1, 'html-visuals': 2, 'html-palette': 3, image: 4, audio: 5, video: 6, pdf: 7 };
 
     const getHost = () => opts.getHost?.() || null;
     const getView = () => opts.getView?.() || { x: 0, y: 0, k: 1 };
+    const getStageEl = () => opts.stageEl || layerEl?.parentElement || null;
+    const notify = (msg, isErr) => { if (opts.toast) opts.toast(msg, isErr); };
+    const normPathKey = (p) => String(p || '').trim().replace(/\\/g, '/').toLowerCase();
+
+    const loadPersistedAssets = () => {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        const arr = raw ? JSON.parse(raw) : [];
+        if (!Array.isArray(arr)) return;
+        for (const a of arr.slice(0, 40)) {
+          if (!a || !a.path) continue;
+          const k = normPathKey(a.path);
+          importedAssets.set(k, a);
+          if (Number.isFinite(a.x) && Number.isFinite(a.y)) {
+            const meta = detectVisualKind(a.path);
+            if (meta) {
+              layout.set(k, { x: a.x, y: a.y, w: a.w || meta.w, h: a.h || meta.h });
+              manualKeys.add(k);
+            }
+          }
+        }
+      } catch {}
+    };
+    const persistImportedAssets = () => {
+      try {
+        const list = [];
+        for (const [k, a] of importedAssets.entries()) {
+          const g = layout.get(k);
+          list.push({ ...a, x: g?.x ?? a.x, y: g?.y ?? a.y, w: g?.w ?? a.w, h: g?.h ?? a.h });
+        }
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(list.slice(0, 40)));
+      } catch {}
+    };
+    loadPersistedAssets();
+
+    const firstHtmlPathOnCanvas = () => {
+      for (const e of entries.values()) {
+        if (e.meta.kind === 'html' && e.item?.path) return e.item.path;
+      }
+      return '';
+    };
+
+    const clientToWorld = (clientX, clientY) => {
+      const st = getStageEl();
+      const rect = st ? st.getBoundingClientRect() : { left: 0, top: 0 };
+      const v = getView();
+      const k = v.k || 1;
+      return {
+        x: Math.round((clientX - rect.left - (v.x || 0)) / k),
+        y: Math.round((clientY - rect.top - (v.y || 0)) / k)
+      };
+    };
+
+    const closeWirePopover = () => {
+      if (wirePopover) { wirePopover.remove(); wirePopover = null; }
+    };
+
+    const registerImportedAsset = (assetInfo, worldPt) => {
+      if (!assetInfo?.path) return null;
+      const meta = detectVisualKind(assetInfo.path);
+      if (!meta) return null;
+      const k = normPathKey(assetInfo.path);
+      const rec = {
+        key: k,
+        path: assetInfo.path,
+        title: assetInfo.name || basenameOf(assetInfo.path),
+        updatedAt: assetInfo.mtime || Date.now(),
+        isUserAsset: true,
+        x: worldPt?.x,
+        y: worldPt?.y,
+        w: meta.w,
+        h: meta.h
+      };
+      importedAssets.set(k, rec);
+      if (worldPt && Number.isFinite(worldPt.x) && Number.isFinite(worldPt.y)) {
+        layout.set(k, { x: Math.round(worldPt.x), y: Math.round(worldPt.y), w: meta.w, h: meta.h });
+        manualKeys.add(k);
+      }
+      persistImportedAssets();
+      sync(lastSyncItems, lastNodePos);
+      return k;
+    };
+
+    const refreshHtmlAfterMutation = async (htmlPath) => {
+      const host = getHost();
+      const normKey = normPathKey(htmlPath);
+      htmlInspectCache.delete(normKey);
+      if (host?.inspectHtml) {
+        const info = await host.inspectHtml(htmlPath).catch(() => null);
+        if (info?.ok) htmlInspectCache.set(normKey, { rev: Date.now(), info, loading: false });
+      }
+      const parentEntry = entries.get(normKey);
+      if (parentEntry) {
+        parentEntry.rev = Date.now();
+        renderCardBody(parentEntry, parentEntry.rev);
+      }
+      const audioEntry = entries.get(`${normKey}::audio`);
+      const visEntry = entries.get(`${normKey}::visuals`);
+      const latestInfo = htmlInspectCache.get(normKey)?.info;
+      if (latestInfo) {
+        if (audioEntry) { audioEntry.item.htmlData = latestInfo; renderCardBody(audioEntry, Date.now()); }
+        if (visEntry) { visEntry.item.htmlData = latestInfo; renderCardBody(visEntry, Date.now()); }
+      }
+      sync(lastSyncItems, lastNodePos);
+    };
+
+    const applySlotReplacement = async (htmlPath, slotType, slotId, slotMeta, assetPath) => {
+      const host = getHost();
+      if (!host?.replaceAsset) { notify('当前环境暂不支持素材写入替换', true); return; }
+      try {
+        const res = await host.replaceAsset({ htmlPath, slotType, slotId, slotMeta, assetPath });
+        if (res?.ok) {
+          await refreshHtmlAfterMutation(htmlPath);
+          notify(`已替换「${slotId}」→ ${basenameOf(res.assetPath || assetPath)}，预览已实时刷新`);
+        }
+      } catch (err) {
+        notify('替换素材失败：' + String(err?.message || err), true);
+      }
+    };
+
+    const resetSlot = async (htmlPath, slotType, slotId) => {
+      const host = getHost();
+      if (!host?.resetAsset) return;
+      try {
+        const res = await host.resetAsset({ htmlPath, slotType, slotId });
+        if (res?.ok) {
+          await refreshHtmlAfterMutation(htmlPath);
+          notify(`已恢复「${slotId}」默认素材`);
+        }
+      } catch (err) {
+        notify('恢复默认素材失败：' + String(err?.message || err), true);
+      }
+    };
+
+    const pickAndReplace = async (htmlPath, slotType, slotId, slotMeta) => {
+      const host = getHost();
+      if (!host?.pickAsset) { notify('当前环境暂不支持素材选择', true); return; }
+      try {
+        const res = await host.pickAsset({ kind: slotType === 'audio' ? 'audio' : 'image', multiple: false, htmlPath });
+        if (!res?.ok || res.cancelled || !res.assets?.length) return;
+        const asset = res.assets[0];
+        const parentG = layout.get(normPathKey(htmlPath));
+        const pt = parentG ? { x: parentG.x - 280, y: parentG.y } : null;
+        registerImportedAsset(asset, pt);
+        await applySlotReplacement(htmlPath, slotType, slotId, slotMeta, asset.path);
+      } catch (err) {
+        notify('导入替换失败：' + String(err?.message || err), true);
+      }
+    };
+
+    const pickAndImportAssets = async () => {
+      const host = getHost();
+      if (!host?.pickAsset) { notify('当前环境暂不支持素材导入', true); return; }
+      try {
+        const htmlPath = firstHtmlPathOnCanvas();
+        const res = await host.pickAsset({ kind: 'all', multiple: true, htmlPath });
+        if (!res?.ok || res.cancelled || !res.assets?.length) return;
+        const st = getStageEl();
+        const rect = st ? st.getBoundingClientRect() : { left: 0, top: 0, width: 800, height: 600 };
+        const center = clientToWorld(rect.left + rect.width * 0.35, rect.top + rect.height * 0.55);
+        res.assets.forEach((a, idx) => {
+          registerImportedAsset(a, { x: center.x + idx * 32, y: center.y + idx * 24 });
+        });
+        notify(`已导入 ${res.assets.length} 个素材节点，拖动节点右侧圆点连线到目标槽位即可替换`);
+      } catch (err) {
+        notify('导入素材失败：' + String(err?.message || err), true);
+      }
+    };
+
+    const playAudioFile = async (assetPath) => {
+      const host = getHost();
+      if (!host?.resolve || !assetPath) return;
+      try {
+        const r = await host.resolve(assetPath);
+        if (r?.ok && r.url) {
+          const au = new Audio(r.url);
+          au.currentTime = 0;
+          au.play().catch(() => {});
+        }
+      } catch {}
+    };
+
+    const workbenchApi = { applySlotReplacement, resetSlot, pickAndReplace, playAudioFile };
+
+    const openQuickBindMenu = (clientX, clientY, htmlPath, assetKind, assetPath) => {
+      closeWirePopover();
+      const normKey = normPathKey(htmlPath);
+      const info = htmlInspectCache.get(normKey)?.info;
+      const items = [];
+      if (assetKind === 'image') {
+        const slots = Array.isArray(info?.slots) && info.slots.length
+          ? info.slots
+          : [{ id: 'bg:main', kind: 'bg', label: '画布 / 页面背景' }];
+        for (const s of slots) items.push({ slotType: 'visual', slotId: s.id, label: s.label || s.id, slotMeta: { kind: s.kind || 'bg', src: s.src || '' } });
+      } else if (assetKind === 'audio') {
+        for (const a of (info?.audio || [])) {
+          const sid = (a.obj ? a.obj + '.' : '') + a.name;
+          items.push({ slotType: 'audio', slotId: sid, label: `${a.name}${a.label ? ' · ' + a.label : ''}`, slotMeta: { kind: a.kind || 'webaudio', src: a.src || '' } });
+        }
+      }
+      if (!items.length) {
+        notify(assetKind === 'audio' ? '该页面暂未检测到可替换的音效槽位' : '该页面暂未检测到可替换的视觉槽位', true);
+        return;
+      }
+      if (items.length === 1) {
+        void applySlotReplacement(htmlPath, items[0].slotType, items[0].slotId, items[0].slotMeta, assetPath);
+        return;
+      }
+      const pop = el('div', null, 'vc-wire-pop');
+      pop.style.left = Math.min(window.innerWidth - 250, Math.max(12, clientX + 8)) + 'px';
+      pop.style.top = Math.min(window.innerHeight - 260, Math.max(12, clientY + 8)) + 'px';
+      pop.append(el('div', `选择要替换的${assetKind === 'audio' ? '音效' : '视觉'}槽位`, 'vc-wire-pop-hd'));
+      for (const it of items.slice(0, 12)) {
+        const b = el('button', it.label, 'vc-wire-pop-item');
+        b.type = 'button';
+        b.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          closeWirePopover();
+          void applySlotReplacement(htmlPath, it.slotType, it.slotId, it.slotMeta, assetPath);
+        });
+        pop.append(b);
+      }
+      const onOutside = (ev) => {
+        if (!pop.contains(ev.target)) {
+          closeWirePopover();
+          window.removeEventListener('pointerdown', onOutside, true);
+        }
+      };
+      setTimeout(() => window.addEventListener('pointerdown', onOutside, true), 0);
+      document.body.append(pop);
+      wirePopover = pop;
+    };
 
     function renderCardBody(entry, bust) {
       entry.body.replaceChildren();
@@ -4776,7 +5151,7 @@
           return p?.body?.querySelector('iframe') || null;
         };
         if (kind === 'html-audio') {
-          renderHtmlAudioBody(entry.body, entry.item, host, getParentIframe);
+          renderHtmlAudioBody(entry.body, entry.item, host, getParentIframe, workbenchApi);
           return;
         }
         if (kind === 'html-palette') {
@@ -4788,7 +5163,7 @@
           return;
         }
         if (kind === 'html-visuals') {
-          renderHtmlVisualsBody(entry.body, entry.item, host, getParentIframe);
+          renderHtmlVisualsBody(entry.body, entry.item, host, getParentIframe, workbenchApi);
           return;
         }
         if (!R || !host) {
@@ -4896,6 +5271,45 @@
           );
         }
       }
+
+      // 绘制素材节点 → HTML/音效/视觉槽位的已绑定连线
+      for (const [htmlKey, cacheRec] of htmlInspectCache.entries()) {
+        const ov = cacheRec?.info?.overrides;
+        if (!ov) continue;
+        const drawBindings = (mapObj, targetCardKey, clsKind) => {
+          const targetEntry = entries.get(targetCardKey) || entries.get(htmlKey);
+          if (!targetEntry || targetEntry.el.hidden) return;
+          const tg = layout.get(targetEntry.key);
+          if (!tg) return;
+          const list = Object.entries(mapObj || {});
+          list.forEach(([slotId, rec], idx) => {
+            if (!rec?.assetPath) return;
+            const ak = normPathKey(rec.assetPath);
+            const ae = entries.get(ak);
+            const ag = layout.get(ak);
+            if (!ae || !ag || ae.el.hidden) return;
+            const ah = collapsedKeys.has(ak) ? COLLAPSED_H : ag.h;
+            const th = collapsedKeys.has(targetEntry.key) ? COLLAPSED_H : tg.h;
+            const x1 = ag.x + ag.w;
+            const y1 = ag.y + ah * 0.5;
+            const x2 = tg.x;
+            const y2 = tg.y + Math.min(th - 24, 56 + idx * 24);
+            const dx = Math.max(44, Math.min(180, Math.abs(x2 - x1) * 0.48));
+            const d = `M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}`;
+            connLayer.append(
+              svg('path', { d, class: `vc-connector is-binding is-${clsKind}`, 'data-vkey': ak, 'data-pkey': targetEntry.key }),
+              svg('circle', { cx: x1, cy: y1, r: 3.5, class: `vc-connector-dot is-binding is-${clsKind}`, 'data-vkey': ak, 'data-pkey': targetEntry.key }),
+              svg('circle', { cx: x2, cy: y2, r: 3.5, class: `vc-connector-dot is-binding is-${clsKind}`, 'data-vkey': ak, 'data-pkey': targetEntry.key })
+            );
+          });
+        };
+        drawBindings(ov.sfx, `${htmlKey}::audio`, 'audio');
+        drawBindings(ov.visual, `${htmlKey}::visuals`, 'image');
+      }
+
+      if (wireState?.pathEl) {
+        connLayer.append(wireState.pathEl);
+      }
     }
 
     function setHoverHighlight(activeKey) {
@@ -4916,6 +5330,67 @@
         n.classList.toggle('is-dim', !match);
       }
     }
+
+    // 外部文件拖入画布即导入并生成可预览素材节点
+    const setupStageDrop = () => {
+      const st = getStageEl();
+      if (!st) return;
+      dropOverlay = el('div', null, 'vc-drop-overlay');
+      dropOverlay.hidden = true;
+      dropOverlay.innerHTML = '<div class="vc-drop-pill"><span>＋ 松开导入为画布素材节点</span><small>支持图片 / 音频 / 视频 / HTML · 导入后拖动右侧圆点连线替换</small></div>';
+      st.append(dropOverlay);
+      const hideOverlay = () => {
+        if (dropOverlay) dropOverlay.hidden = true;
+      };
+      const readFileAsBase64 = (file) => new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(reader.error || new Error('读取文件失败'));
+        reader.readAsDataURL(file);
+      });
+      const handleDropFiles = async (ev) => {
+        hideOverlay();
+        const host = getHost();
+        if (!host?.importAsset) {
+          notify('当前画布暂未连接素材导入通道', true);
+          return;
+        }
+        const files = Array.from(ev.dataTransfer?.files || []);
+        if (!files.length) return;
+        const dropPt = clientToWorld(ev.clientX, ev.clientY);
+        const htmlPath = firstHtmlPathOnCanvas();
+        let importedCount = 0;
+        for (let i = 0; i < files.length; i++) {
+          const f = files[i];
+          try {
+            const dataBase64 = await readFileAsBase64(f);
+            const res = await host.importAsset({ name: f.name, mime: f.type, dataBase64, targetDir: htmlPath });
+            if (res?.ok && res.path) {
+              const pt = { x: dropPt.x - 110 + i * 32, y: dropPt.y - 60 + i * 24 };
+              if (registerImportedAsset(res, pt)) importedCount++;
+            }
+          } catch (err) {
+            notify(`导入 ${f.name} 失败：${err?.message || err}`, true);
+          }
+        }
+        if (importedCount > 0) {
+          notify(`已导入 ${importedCount} 个素材节点，拖动右侧圆点连线到目标槽位即可替换`);
+        }
+      };
+      window.__ALLDE_ACTIVE_CANVAS_DROP__ = {
+        canAccept: (ev) => Boolean(st.isConnected && st.offsetParent !== null && (st.contains(ev.target) || ev.target === document.body || ev.target === document.documentElement)),
+        onDragOver: () => {
+          if (dropOverlay && dropOverlay.hidden) dropOverlay.hidden = false;
+        },
+        onDrop: (ev) => { void handleDropFiles(ev); }
+      };
+      st.addEventListener('dragleave', (ev) => {
+        if (!st.contains(ev.relatedTarget)) hideOverlay();
+      });
+      window.addEventListener('dragend', hideOverlay);
+      window.addEventListener('drop', hideOverlay);
+    };
+    setupStageDrop();
 
     function createEntry(item, meta) {
       const key = item.key;
@@ -4968,12 +5443,88 @@
       acts.append(btnOpen);
       if (btnReveal) acts.append(btnReveal);
       acts.append(btnFold);
+      if (item.isUserAsset) {
+        const btnDel = el('button', '✕', 'vc-card-btn is-subtle');
+        btnDel.type = 'button';
+        btnDel.title = '从画布移除此素材节点（不删除本地文件）';
+        btnDel.addEventListener('click', ev => {
+          ev.stopPropagation();
+          importedAssets.delete(key);
+          persistImportedAssets();
+          sync(lastSyncItems, lastNodePos);
+        });
+        acts.append(btnDel);
+      }
       head.append(badge, title, ownerTag, acts);
 
       const body = el('div', null, 'vc-card-body');
       const resize = el('div', null, 'vc-card-resize');
       resize.title = '拖动缩放预览卡片';
       card.append(head, body, resize);
+
+      // 图片 / 音频 / 视频素材节点：添加右侧输出连线端口，支持拖线到目标槽位实时替换
+      const isWireSource = meta.kind === 'image' || meta.kind === 'audio' || meta.kind === 'video';
+      if (isWireSource) {
+        const portOut = el('button', null, `vc-port-out is-${meta.kind}`);
+        portOut.type = 'button';
+        portOut.title = '按住拖动连线到目标素材槽或 HTML 预览卡即可实时替换';
+        portOut.setAttribute('aria-label', '连线替换素材');
+        card.append(portOut);
+        portOut.addEventListener('pointerdown', (ev) => {
+          if (ev.button !== 0) return;
+          ev.preventDefault();
+          ev.stopPropagation();
+          const st = getStageEl();
+          const connLayer = opts.getConnectLayer?.();
+          const g = layout.get(key);
+          if (!connLayer || !g) return;
+          const cardH = collapsedKeys.has(key) ? COLLAPSED_H : g.h;
+          const start = { x: g.x + g.w, y: g.y + cardH * 0.5 };
+          const pathEl = svg('path', { d: `M${start.x},${start.y} L${start.x},${start.y}`, class: `vc-wire-preview is-${meta.kind}` });
+          connLayer.append(pathEl);
+          wireState = { key, kind: meta.kind, path: entry.item.path, start, pathEl, hoverEl: null };
+          if (st) { st.classList.add('is-asset-wiring'); st.dataset.wireKind = meta.kind; }
+          const onMove = (me) => {
+            if (!wireState) return;
+            const wp = clientToWorld(me.clientX, me.clientY);
+            const dx = Math.max(40, Math.min(180, Math.abs(wp.x - start.x) * 0.5));
+            pathEl.setAttribute('d', `M${start.x},${start.y} C${start.x + dx},${start.y} ${wp.x - dx},${wp.y} ${wp.x},${wp.y}`);
+            const hit = document.elementFromPoint(me.clientX, me.clientY);
+            const target = hit?.closest?.(`[data-slot-accept="${meta.kind}"], .vc-card.is-html`) || null;
+            if (wireState.hoverEl && wireState.hoverEl !== target) wireState.hoverEl.classList.remove('is-wire-hover');
+            if (target) target.classList.add('is-wire-hover');
+            wireState.hoverEl = target;
+          };
+          const onUp = (ue) => {
+            window.removeEventListener('pointermove', onMove, true);
+            window.removeEventListener('pointerup', onUp, true);
+            window.removeEventListener('pointercancel', onUp, true);
+            if (st) { st.classList.remove('is-asset-wiring'); delete st.dataset.wireKind; }
+            if (wireState?.hoverEl) wireState.hoverEl.classList.remove('is-wire-hover');
+            const hit = document.elementFromPoint(ue.clientX, ue.clientY);
+            const slotEl = hit?.closest?.(`[data-slot-accept="${meta.kind}"]`);
+            const htmlCard = !slotEl ? hit?.closest?.('.vc-card.is-html') : null;
+            pathEl.remove();
+            const cur = wireState;
+            wireState = null;
+            if (!cur) return;
+            if (slotEl) {
+              const hp = slotEl.dataset.htmlPath;
+              const stype = slotEl.dataset.slotType;
+              const sid = slotEl.dataset.slotId;
+              const skind = slotEl.dataset.slotKind || '';
+              const ssrc = slotEl.dataset.slotSrc || '';
+              if (hp && stype && sid) void applySlotReplacement(hp, stype, sid, { kind: skind, src: ssrc }, cur.path);
+            } else if (htmlCard && htmlCard.dataset.vkey) {
+              const he = entries.get(htmlCard.dataset.vkey);
+              if (he?.item?.path) openQuickBindMenu(ue.clientX, ue.clientY, he.item.path, cur.kind, cur.path);
+            }
+          };
+          window.addEventListener('pointermove', onMove, true);
+          window.addEventListener('pointerup', onUp, true);
+          window.addEventListener('pointercancel', onUp, true);
+        });
+      }
 
       const entry = { key, item, meta, el: card, title, ownerTag, btnFold, body, rev: item.updatedAt || 0 };
 
@@ -5020,6 +5571,7 @@
         if (!dragState || dragState.key !== key) return;
         dragState = null;
         card.classList.remove('is-dragging');
+        if (importedAssets.has(key)) persistImportedAssets();
       };
       head.addEventListener('pointerup', endDrag);
       head.addEventListener('pointercancel', endDrag);
@@ -5059,7 +5611,8 @@
 
       // 按真实文件路径去重：同一文件被多个节点编辑时只展示 1 张预览卡，连线指向所有相关节点
       const byPath = new Map();
-      for (const item of list) {
+      const combinedList = [...list, ...importedAssets.values()];
+      for (const item of combinedList) {
         const meta = detectVisualKind(item.path);
         if (!meta) continue;
         const normKey = String(item.path || '').trim().replace(/\\/g, '/').toLowerCase();
@@ -5123,13 +5676,13 @@
             meta: { kind: 'html-audio', badge: 'SFX', label: '音效', w: 304, h: 316, editable: false }
           });
         }
-        if ((Array.isArray(info.levels) && info.levels.length) || (Array.isArray(info.visuals) && info.visuals.length)) {
+        if ((Array.isArray(info.slots) && info.slots.length) || (Array.isArray(info.levels) && info.levels.length) || (Array.isArray(info.visuals) && info.visuals.length)) {
           derivedList.push({
             item: {
               key: `${normKey}::visuals`,
               path: rec.item.path,
               title: info.levels?.length ? '视觉与关卡' : '画布与图形',
-              countTag: info.levels?.length ? `${info.levels.length} 关` : `${info.visuals.length} 项`,
+              countTag: info.slots?.length ? `${info.slots.length} 槽位` : (info.levels?.length ? `${info.levels.length} 关` : `${info.visuals.length} 项`),
               nodeId: rec.item.nodeId,
               parentCardKey: normKey,
               updatedAt: rev,
@@ -5264,6 +5817,7 @@
       sync,
       focus,
       updateConnectors,
+      pickAndImportAssets,
       resetLayout() {
         manualKeys.clear();
       },

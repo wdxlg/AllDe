@@ -96,7 +96,7 @@ function ensurePreviewServer() {
         if (req.method !== 'HEAD' && /^text\/html\b/i.test(mime) && st.size <= 4 * 1024 * 1024) {
           let htmlText = fs.readFileSync(absFile, 'utf8');
           const scrollStyle = '<style data-allde-scrollbar>:root{color-scheme:dark;scrollbar-width:thin;scrollbar-color:rgba(148,163,184,0.34) transparent}*{scrollbar-width:thin;scrollbar-color:rgba(148,163,184,0.34) transparent}::-webkit-scrollbar{width:6px;height:6px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:rgba(148,163,184,0.3);border-radius:999px}::-webkit-scrollbar-thumb:hover{background:rgba(148,163,184,0.52)}::-webkit-scrollbar-corner{background:transparent}</style>';
-          const inspectorScript = '<script data-allde-inspector>(function(){if(window.__alldeInspectorHooked)return;window.__alldeInspectorHooked=1;var hasExtFile=function(e){var dt=e&&e.dataTransfer;if(!dt)return false;var ts=dt.types?Array.prototype.slice.call(dt.types):[];return ts.indexOf("Files")>=0||ts.indexOf("text/uri-list")>=0||(dt.files&&dt.files.length>0);};var guardDrop=function(e){if(!hasExtFile(e))return;var t=e.target;if(t&&t.tagName==="INPUT"&&t.type==="file")return;e.preventDefault();if(e.type==="dragover"&&e.dataTransfer){try{e.dataTransfer.dropEffect="none";}catch(_){}}};window.addEventListener("dragover",guardDrop,true);window.addEventListener("drop",guardDrop,true);const ID=/^[A-Za-z_$][\\w$]*$/;window.addEventListener("message",function(e){var d=e&&e.data;if(!d)return;if(d.type==="allde:captureCanvas"){var dataUrl="";try{var cvs=document.querySelectorAll("canvas");var best=null,bestArea=0;for(var i=0;i<cvs.length;i++){var c=cvs[i],a=(c.width||0)*(c.height||0);if(a>bestArea){best=c;bestArea=a;}}if(best)dataUrl=best.toDataURL("image/png");}catch(_){}try{if(e.source&&e.source.postMessage)e.source.postMessage({type:"allde:canvasSnapshot",id:d.id,dataUrl:dataUrl},"*");}catch(_){}return;}if(d.type!=="allde:triggerSfx")return;var ok=false;try{var fn=null,ctx=window,name=String(d.name||""),obj=String(d.obj||"");if(obj&&ID.test(obj)&&ID.test(name)){var host=eval("typeof "+obj+"!==\\"undefined\\"?("+obj+"):window["+JSON.stringify(obj)+"]");if(host&&typeof host[name]==="function"){ctx=host;fn=host[name];}}else if(!obj&&ID.test(name)){var f=eval("typeof "+name+"!==\\"undefined\\"?("+name+"):window["+JSON.stringify(name)+"]");if(typeof f==="function")fn=f;}if(fn){var args=[];if(/win|star|level/i.test(name))args=[3];else if(/graze|combo/i.test(name))args=[0.8,2];else if(/shoot|fire|launch|charge|hit/i.test(name))args=[0.7];fn.apply(ctx,args);ok=true;if(/^start/i.test(name)){var stopName="stop"+name.slice(5);if(ID.test(stopName)){setTimeout(function(){try{var sf=eval("typeof "+stopName+"!==\\"undefined\\"?("+stopName+"):window["+JSON.stringify(stopName)+"]");if(typeof sf==="function")sf();}catch(_){}},850);}}}}catch(_){}try{if(e.source&&e.source.postMessage)e.source.postMessage({type:"allde:sfxResult",id:d.id,ok:ok},"*");}catch(_){}});})();</script>';
+          const inspectorScript = '<script data-allde-inspector>(function(){if(window.__alldeInspectorHooked)return;window.__alldeInspectorHooked=1;var hasExtFile=function(e){var dt=e&&e.dataTransfer;if(!dt)return false;var ts=dt.types?Array.prototype.slice.call(dt.types):[];return ts.indexOf("Files")>=0||ts.indexOf("text/uri-list")>=0||(dt.files&&dt.files.length>0);};var guardDrop=function(e){if(!hasExtFile(e))return;var t=e.target;if(t&&t.tagName==="INPUT"&&t.type==="file")return;e.preventDefault();if(e.type==="dragover"&&e.dataTransfer){try{e.dataTransfer.dropEffect="none";}catch(_){}}};window.addEventListener("dragover",guardDrop,true);window.addEventListener("drop",guardDrop,true);const ID=/^[A-Za-z_$][\\w$]*$/;window.addEventListener("message",function(e){var d=e&&e.data;if(!d)return;if(d.type==="allde:captureCanvas"){var dataUrl="";try{var cvs=document.querySelectorAll("canvas");var best=null,bestArea=0;for(var i=0;i<cvs.length;i++){var c=cvs[i],a=(c.width||0)*(c.height||0);if(a>bestArea){best=c;bestArea=a;}}if(best)dataUrl=best.toDataURL("image/png");}catch(_){}try{if(e.source&&e.source.postMessage)e.source.postMessage({type:"allde:canvasSnapshot",id:d.id,dataUrl:dataUrl},"*");}catch(_){}return;}if(d.type!=="allde:triggerSfx")return;var ok=false;try{var name=String(d.name||""),obj=String(d.obj||"");var ovKey=(obj?obj+".":"")+name;var ovMap=window.__ALLDE_SFX_OVERRIDES__;if(ovMap&&ovMap[ovKey]){var au=new Audio(ovMap[ovKey]);au.currentTime=0;au.play().catch(function(){});ok=true;}else{var fn=null,ctx=window;if(obj&&ID.test(obj)&&ID.test(name)){var host=eval("typeof "+obj+"!==\\"undefined\\"?("+obj+"):window["+JSON.stringify(obj)+"]");if(host&&typeof host[name]==="function"){ctx=host;fn=host[name];}}else if(!obj&&ID.test(name)){var f=eval("typeof "+name+"!==\\"undefined\\"?("+name+"):window["+JSON.stringify(name)+"]");if(typeof f==="function")fn=f;}if(fn){var args=[];if(/win|star|level/i.test(name))args=[3];else if(/graze|combo/i.test(name))args=[0.8,2];else if(/shoot|fire|launch|charge|hit/i.test(name))args=[0.7];fn.apply(ctx,args);ok=true;if(/^start/i.test(name)){var stopName="stop"+name.slice(5);if(ID.test(stopName)){setTimeout(function(){try{var sf=eval("typeof "+stopName+"!==\\"undefined\\"?("+stopName+"):window["+JSON.stringify(stopName)+"]");if(typeof sf==="function")sf();}catch(_){}},850);}}}}}catch(_){}try{if(e.source&&e.source.postMessage)e.source.postMessage({type:"allde:sfxResult",id:d.id,ok:ok},"*");}catch(_){}});})();</script>';
           if (!htmlText.includes('data-allde-scrollbar')) {
             htmlText = /<\/head>/i.test(htmlText)
               ? htmlText.replace(/<\/head>/i, m => scrollStyle + m)
@@ -227,6 +227,18 @@ export function richFrameVerdict(headers) {
   const m = csp.match(/(?:^|;)\s*frame-ancestors\s+([^;]*)/i);
   if (m) { const v = m[1].trim().toLowerCase(); if (!/(^|\s)(\*|https?:)(\s|$)/.test(v)) return { frameable: false, reason: 'frame-ancestors ' + (v || "'none'") }; }
   return { frameable: true };
+}
+
+function parseAssetOverrides(htmlText) {
+  const m = String(htmlText || '').match(/\/\*ALLDE_ASSETS_JSON:start\*\/([\s\S]*?)\/\*ALLDE_ASSETS_JSON:end\*\//);
+  if (!m) return { sfx: {}, visual: {} };
+  try {
+    const parsed = JSON.parse(m[1]);
+    return {
+      sfx: parsed?.sfx && typeof parsed.sfx === 'object' ? parsed.sfx : {},
+      visual: parsed?.visual && typeof parsed.visual === 'object' ? parsed.visual : {}
+    };
+  } catch { return { sfx: {}, visual: {} }; }
 }
 
 /** 静态解析本地 HTML 文件内的音效、配色变量、内嵌画布/SVG/图片与核心配置，供画布预览卡快捷试听与定位编辑。 */
@@ -468,6 +480,82 @@ function inspectHtmlFile(absPath) {
     }
   }
 
+  const overrides = parseAssetOverrides(text);
+  const slots = [];
+  const hasCanvas = visuals.some(v => v.kind === 'canvas');
+  slots.push({
+    id: 'bg:main',
+    kind: 'bg',
+    label: hasCanvas ? '画布 / 页面背景' : '页面背景',
+    desc: hasCanvas ? '替换游戏画布与页面背景图' : '替换页面背景图',
+    line: 1,
+    override: overrides.visual['bg:main'] || null
+  });
+  let imgSlotIdx = 0;
+  const imgSlotRe = /<img\b([^>]*)>/gi;
+  let ism;
+  while ((ism = imgSlotRe.exec(text)) && imgSlotIdx < 16) {
+    const attrs = ism[1] || '';
+    if (/data-allde-svg-slot=/i.test(attrs)) continue;
+    const srcM = attrs.match(/\bsrc\s*=\s*["']([^"']+)["']/i);
+    if (!srcM) continue;
+    imgSlotIdx++;
+    const altM = attrs.match(/\balt\s*=\s*["']([^"']+)["']/i);
+    const id = `img:${imgSlotIdx}`;
+    const src = srcM[1];
+    slots.push({
+      id,
+      kind: 'img',
+      label: (altM && altM[1].trim()) || (src.startsWith('data:') ? `内嵌图片 #${imgSlotIdx}` : path.basename(src.split('?')[0]) || `图片 #${imgSlotIdx}`),
+      src,
+      line: lineAt(ism.index),
+      override: overrides.visual[id] || null
+    });
+  }
+  let svgSlotIdx = 0;
+  for (const v of visuals) {
+    if (v.kind !== 'svg') continue;
+    svgSlotIdx++;
+    const id = `svg:${svgSlotIdx}`;
+    slots.push({
+      id,
+      kind: 'svg',
+      label: v.name || `SVG #${svgSlotIdx}`,
+      line: v.line || 1,
+      override: overrides.visual[id] || null
+    });
+  }
+  for (const [sid, ov] of Object.entries(overrides.visual || {})) {
+    if (sid.startsWith('svg:') && !slots.some(s => s.id === sid)) {
+      slots.push({
+        id: sid,
+        kind: 'svg',
+        label: `SVG #${sid.slice(4)}`,
+        line: 1,
+        override: ov
+      });
+    }
+  }
+  const urlSeen = new Set();
+  let urlSlotIdx = 0;
+  const cssImgRe = /(?:url\s*\(\s*['"]?([^'")\s]+\.(?:png|jpe?g|webp|gif|svg|avif)(?:\?[^'")\s]*)?)['"]?\s*\)|\.src\s*=\s*['"]([^'"]+\.(?:png|jpe?g|webp|gif|svg|avif)(?:\?[^'"]*)?)['"])/gi;
+  let um;
+  while ((um = cssImgRe.exec(text)) && urlSlotIdx < 12) {
+    const u = (um[1] || um[2] || '').trim();
+    if (!u || u.startsWith('data:') || urlSeen.has(u)) continue;
+    urlSeen.add(u);
+    urlSlotIdx++;
+    const id = `url:${urlSlotIdx}`;
+    slots.push({
+      id,
+      kind: 'url',
+      label: path.basename(u.split('?')[0]) || `贴图 #${urlSlotIdx}`,
+      src: u,
+      line: lineAt(um.index),
+      override: overrides.visual[id] || null
+    });
+  }
+
   return {
     ok: true,
     path: absPath,
@@ -476,8 +564,217 @@ function inspectHtmlFile(absPath) {
     palette,
     visuals,
     configs,
-    levels
+    levels,
+    slots,
+    overrides
   };
+}
+
+function defaultAssetsBaseDir(targetDir) {
+  if (targetDir) {
+    try {
+      const resolved = path.resolve(str(targetDir));
+      const st = fs.statSync(resolved);
+      const base = st.isDirectory() ? resolved : path.dirname(resolved);
+      return path.join(base, 'assets');
+    } catch {}
+  }
+  const ws = (globalThis.__ocActiveFolder?.() ?? vscode.workspace.workspaceFolders?.[0])?.uri?.fsPath;
+  if (ws) return path.join(ws, 'allde-assets');
+  return path.join(os.tmpdir(), 'allde-assets');
+}
+
+function safeAssetFilename(rawName) {
+  const base = path.basename(str(rawName || 'asset.bin')).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').trim();
+  return base || ('asset_' + Date.now() + '.bin');
+}
+
+function ensureAssetInDir(srcPath, destDir, preferredName) {
+  fs.mkdirSync(destDir, { recursive: true });
+  const cleanName = safeAssetFilename(preferredName || path.basename(srcPath));
+  const ext = path.extname(cleanName);
+  const stem = cleanName.slice(0, cleanName.length - ext.length) || 'asset';
+  let dest = path.join(destDir, cleanName);
+  if (path.resolve(dest).toLowerCase() === path.resolve(srcPath).toLowerCase()) return dest;
+  if (fs.existsSync(dest)) {
+    try {
+      const s1 = fs.statSync(srcPath);
+      const s2 = fs.statSync(dest);
+      if (s1.size === s2.size) return dest;
+    } catch {}
+    dest = path.join(destDir, `${stem}_${Date.now().toString(36)}${ext}`);
+  }
+  fs.copyFileSync(srcPath, dest);
+  return dest;
+}
+
+function importAssetToWorkspace(input, webview) {
+  const targetDir = str(input.targetDir || input.htmlPath || '');
+  const destDir = defaultAssetsBaseDir(targetDir);
+  fs.mkdirSync(destDir, { recursive: true });
+  let destPath = '';
+  if (input.sourcePath && fs.existsSync(str(input.sourcePath))) {
+    const src = richLocalPath(str(input.sourcePath));
+    destPath = isPathInsideDir(path.dirname(destDir), src) ? src : ensureAssetInDir(src, destDir, input.name);
+  } else if (typeof input.dataBase64 === 'string' && input.dataBase64.length) {
+    const raw = input.dataBase64.replace(/^data:[^;]+;base64,/, '');
+    const buf = Buffer.from(raw, 'base64');
+    if (buf.length > 25 * 1024 * 1024) richFail('RICH_TOO_LARGE', '素材文件不能超过 25MB。');
+    const cleanName = safeAssetFilename(input.name);
+    const ext = path.extname(cleanName);
+    const stem = cleanName.slice(0, cleanName.length - ext.length) || 'asset';
+    destPath = path.join(destDir, cleanName);
+    if (fs.existsSync(destPath)) {
+      try {
+        if (fs.statSync(destPath).size !== buf.length) {
+          destPath = path.join(destDir, `${stem}_${Date.now().toString(36)}${ext}`);
+        }
+      } catch {}
+    }
+    fs.writeFileSync(destPath, buf);
+  } else {
+    richFail('RICH_BAD_ASSET', '缺少有效的素材数据或路径。');
+  }
+  const st = fs.statSync(destPath);
+  const ws = (globalThis.__ocActiveFolder?.() ?? vscode.workspace.workspaceFolders?.[0])?.uri?.fsPath || '';
+  const relPath = ws && isPathInsideDir(ws, destPath) ? path.relative(ws, destPath).replace(/\\/g, '/') : path.basename(destPath);
+  return {
+    ok: true,
+    path: destPath,
+    relPath,
+    name: path.basename(destPath),
+    url: webview.asWebviewUri(vscode.Uri.file(destPath)).toString(),
+    size: st.size,
+    mtime: st.mtimeMs,
+    mime: richMime(destPath) || str(input.mime || 'application/octet-stream')
+  };
+}
+
+function buildAssetOverrideScript(overrides) {
+  const sfxEntries = overrides?.sfx && typeof overrides.sfx === 'object' ? overrides.sfx : {};
+  const visEntries = overrides?.visual && typeof overrides.visual === 'object' ? overrides.visual : {};
+  if (!Object.keys(sfxEntries).length && !Object.keys(visEntries).length) return '';
+  const safeJson = JSON.stringify({ sfx: sfxEntries, visual: visEntries }).replace(/<\/script/gi, '<\\/script');
+  return `<script data-allde-assets>(function(){var OV=/*ALLDE_ASSETS_JSON:start*/${safeJson}/*ALLDE_ASSETS_JSON:end*/;window.__ALLDE_ASSET_OVERRIDES__=OV;var sfxMap={};for(var k in (OV.sfx||{})){if(OV.sfx[k]&&OV.sfx[k].url)sfxMap[k]=OV.sfx[k].url;}window.__ALLDE_SFX_OVERRIDES__=sfxMap;var playUrl=function(u){try{var a=new Audio(u);a.currentTime=0;a.play().catch(function(){});}catch(_){}};var ID=/^[A-Za-z_$][\\w$]*$/;var patchSfx=function(){for(var key in sfxMap){var url=sfxMap[key];var parts=key.split(".");try{if(parts.length===2&&ID.test(parts[0])&&ID.test(parts[1])){var host=eval("typeof "+parts[0]+"!==\\"undefined\\"?("+parts[0]+"):window["+JSON.stringify(parts[0])+"]");if(host&&typeof host[parts[1]]==="function"&&!host[parts[1]].__alldeOv){var fn=(function(u){return function(){playUrl(u);};})(url);fn.__alldeOv=true;host[parts[1]]=fn;}}else if(parts.length===1&&ID.test(parts[0])){if(typeof window[parts[0]]==="function"&&!window[parts[0]].__alldeOv){var fn2=(function(u){return function(){playUrl(u);};})(url);fn2.__alldeOv=true;window[parts[0]]=fn2;}}}catch(_){}}};patchSfx();document.addEventListener("DOMContentLoaded",patchSfx);setTimeout(patchSfx,120);var bgOv=OV.visual&&OV.visual["bg:main"]&&OV.visual["bg:main"].url;if(bgOv){var st=document.querySelector("style[data-allde-bg]")||document.createElement("style");st.setAttribute("data-allde-bg","1");st.textContent="html,body{background-image:url("+JSON.stringify(bgOv)+")!important;background-size:cover!important;background-position:center!important;background-attachment:fixed!important;}canvas{background:transparent!important;}";(document.head||document.documentElement).appendChild(st);var bgImg=new Image();bgImg.src=bgOv;if(!window.__ALLDE_BG_HOOKED__){window.__ALLDE_BG_HOOKED__=true;var origFill=CanvasRenderingContext2D.prototype.fillRect;CanvasRenderingContext2D.prototype.fillRect=function(x,y,w,h){origFill.call(this,x,y,w,h);try{var c=this.canvas;if(c&&bgImg.complete&&bgImg.naturalWidth>0&&x<=2&&y<=2&&w>=c.width*0.92&&h>=c.height*0.92){var scale=Math.max(w/bgImg.naturalWidth,h/bgImg.naturalHeight);var dw=bgImg.naturalWidth*scale,dh=bgImg.naturalHeight*scale;var dx=(w-dw)/2,dy=(h-dh)/2;this.save();this.globalAlpha=0.88;this.drawImage(bgImg,dx,dy,dw,dh);this.fillStyle="rgba(4,8,20,0.26)";origFill.call(this,x,y,w,h);this.restore();}}catch(_){}};}}})();</script>`;
+}
+
+function upsertAssetScript(htmlText, overrides) {
+  let out = String(htmlText || '').replace(/\r?\n?<script\s+data-allde-assets\b[^>]*>[\s\S]*?<\/script>/gi, '');
+  const block = buildAssetOverrideScript(overrides);
+  if (!block) return out;
+  if (/<\/body>/i.test(out)) return out.replace(/<\/body>/i, m => '\n' + block + '\n' + m);
+  return out + '\n' + block;
+}
+
+function replaceHtmlAsset(input) {
+  const htmlPath = richLocalPath(str(input.htmlPath));
+  const rawAsset = richLocalPath(str(input.assetPath));
+  const htmlDir = path.dirname(htmlPath);
+  const finalAsset = isPathInsideDir(htmlDir, rawAsset)
+    ? rawAsset
+    : ensureAssetInDir(rawAsset, path.join(htmlDir, 'assets'));
+  const relUrl = './' + path.relative(htmlDir, finalAsset).replace(/\\/g, '/');
+  let htmlText = fs.readFileSync(htmlPath, 'utf8');
+  const overrides = parseAssetOverrides(htmlText);
+  const slotType = str(input.slotType);
+  const slotId = str(input.slotId);
+  const slotMeta = input.slotMeta && typeof input.slotMeta === 'object' ? input.slotMeta : {};
+
+  if (slotType === 'audio') {
+    if (slotMeta.kind === 'tag' && slotMeta.src) {
+      const escaped = String(slotMeta.src).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      htmlText = htmlText.replace(new RegExp(`(<audio\\b[^>]*\\bsrc\\s*=\\s*["'])${escaped}(["'])`, 'i'), `$1${relUrl}$2`);
+    }
+    overrides.sfx[slotId] = { url: relUrl, assetPath: finalAsset, name: path.basename(finalAsset), origSrc: slotMeta.src || '' };
+  } else if (slotType === 'visual') {
+    if (slotId === 'bg:main') {
+      overrides.visual['bg:main'] = { url: relUrl, assetPath: finalAsset, name: path.basename(finalAsset) };
+    } else if (slotId.startsWith('img:')) {
+      const targetIdx = Number(slotId.slice(4)) || 1;
+      let seen = 0;
+      htmlText = htmlText.replace(/<img\b([^>]*)>/gi, (whole, attrs) => {
+        if (/data-allde-svg-slot=/i.test(attrs)) return whole;
+        if (!/\bsrc\s*=\s*["'][^"']+["']/i.test(attrs)) return whole;
+        seen++;
+        if (seen !== targetIdx) return whole;
+        const origM = attrs.match(/\bdata-allde-orig-src\s*=\s*["']([^"']+)["']/i);
+        const curM = attrs.match(/\bsrc\s*=\s*["']([^"']+)["']/i);
+        const origSrc = origM ? origM[1] : (curM ? curM[1] : '');
+        let nextAttrs = attrs.replace(/\bsrc\s*=\s*["'][^"']+["']/i, `src="${relUrl}"`);
+        if (!origM && origSrc) nextAttrs = ` data-allde-orig-src="${origSrc.replace(/"/g, '&quot;')}"` + nextAttrs;
+        overrides.visual[slotId] = { url: relUrl, assetPath: finalAsset, name: path.basename(finalAsset), origSrc };
+        return `<img${nextAttrs}>`;
+      });
+    } else if (slotId.startsWith('svg:')) {
+      const existingRe = new RegExp(`<img\\b[^>]*data-allde-svg-slot=["']${slotId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["'][^>]*>`, 'i');
+      if (existingRe.test(htmlText)) {
+        htmlText = htmlText.replace(existingRe, (m) => m.replace(/\bsrc\s*=\s*["'][^"']+["']/i, `src="${relUrl}"`));
+      } else {
+        const targetIdx = Number(slotId.slice(4)) || 1;
+        let seen = 0;
+        htmlText = htmlText.replace(/<svg\b[^>]*>[\s\S]{1,3500}?<\/svg>/gi, (whole) => {
+          seen++;
+          if (seen !== targetIdx) return whole;
+          return `<img data-allde-svg-slot="${slotId}" src="${relUrl}" style="max-width:100%;max-height:100%;object-fit:contain"><template data-allde-orig-svg="${slotId}">${whole}</template>`;
+        });
+      }
+      overrides.visual[slotId] = { url: relUrl, assetPath: finalAsset, name: path.basename(finalAsset) };
+    } else if (slotId.startsWith('url:')) {
+      const prevOv = overrides.visual[slotId];
+      const findStr = (prevOv && prevOv.url) || str(slotMeta.src);
+      const origSrc = (prevOv && prevOv.origSrc) || str(slotMeta.src);
+      if (findStr) {
+        htmlText = htmlText.split(findStr).join(relUrl);
+        overrides.visual[slotId] = { url: relUrl, assetPath: finalAsset, name: path.basename(finalAsset), origSrc };
+      }
+    }
+  }
+  htmlText = upsertAssetScript(htmlText, overrides);
+  fs.writeFileSync(htmlPath, htmlText, 'utf8');
+  const st = fs.statSync(htmlPath);
+  return { ok: true, htmlPath, assetPath: finalAsset, relUrl, overrides, mtime: st.mtimeMs };
+}
+
+function resetHtmlAsset(input) {
+  const htmlPath = richLocalPath(str(input.htmlPath));
+  let htmlText = fs.readFileSync(htmlPath, 'utf8');
+  const overrides = parseAssetOverrides(htmlText);
+  const slotType = str(input.slotType);
+  const slotId = str(input.slotId);
+  if (slotType === 'audio') {
+    const prev = overrides.sfx[slotId];
+    if (prev?.origSrc && prev?.url) htmlText = htmlText.split(prev.url).join(prev.origSrc);
+    delete overrides.sfx[slotId];
+  } else if (slotType === 'visual') {
+    const prev = overrides.visual[slotId];
+    if (slotId.startsWith('img:')) {
+      const targetIdx = Number(slotId.slice(4)) || 1;
+      let seen = 0;
+      htmlText = htmlText.replace(/<img\b([^>]*)>/gi, (whole, attrs) => {
+        if (/data-allde-svg-slot=/i.test(attrs)) return whole;
+        if (!/\bsrc\s*=\s*["'][^"']+["']/i.test(attrs)) return whole;
+        seen++;
+        if (seen !== targetIdx) return whole;
+        const origM = attrs.match(/\bdata-allde-orig-src\s*=\s*["']([^"']+)["']/i);
+        if (!origM) return whole;
+        const nextAttrs = attrs
+          .replace(/\bsrc\s*=\s*["'][^"']+["']/i, `src="${origM[1]}"`)
+          .replace(/\s*\bdata-allde-orig-src\s*=\s*["'][^"']*["']/i, '');
+        return `<img${nextAttrs}>`;
+      });
+    } else if (slotId.startsWith('svg:')) {
+      const escId = slotId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const re = new RegExp(`<img\\b[^>]*data-allde-svg-slot=["']${escId}["'][^>]*><template\\s+data-allde-orig-svg=["']${escId}["']>([\\s\\S]*?)<\\/template>`, 'i');
+      htmlText = htmlText.replace(re, '$1');
+    } else if (slotId.startsWith('url:') && prev?.origSrc && prev?.url) {
+      htmlText = htmlText.split(prev.url).join(prev.origSrc);
+    }
+    delete overrides.visual[slotId];
+  }
+  htmlText = upsertAssetScript(htmlText, overrides);
+  fs.writeFileSync(htmlPath, htmlText, 'utf8');
+  const st = fs.statSync(htmlPath);
+  return { ok: true, htmlPath, overrides, mtime: st.mtimeMs };
 }
 
 /**
@@ -512,6 +809,27 @@ export async function richAction(context, webview, input = {}) {
     case 'inspectHtml': {
       const p = richLocalPath(input.path);
       return inspectHtmlFile(p);
+    }
+    case 'importAsset': {
+      return importAssetToWorkspace(input, webview);
+    }
+    case 'pickAsset': {
+      const kind = str(input.kind || 'all');
+      const filters = kind === 'audio'
+        ? { '音频素材': ['mp3', 'wav', 'ogg', 'm4a', 'flac', 'aac', 'opus'], '所有文件': ['*'] }
+        : kind === 'image'
+          ? { '图片素材': ['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg', 'bmp', 'avif'], '所有文件': ['*'] }
+          : { '媒体素材': ['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg', 'mp3', 'wav', 'ogg', 'm4a', 'flac', 'mp4', 'webm', 'html'], '所有文件': ['*'] };
+      const picked = await vscode.window.showOpenDialog({ canSelectMany: input.multiple !== false, openLabel: '导入到画布', filters });
+      if (!picked || !picked.length) return { ok: true, cancelled: true, assets: [] };
+      const assets = picked.map(u => importAssetToWorkspace({ sourcePath: u.fsPath, targetDir: input.targetDir || input.htmlPath || '' }, webview));
+      return { ok: true, assets };
+    }
+    case 'replaceAsset': {
+      return replaceHtmlAsset(input);
+    }
+    case 'resetAsset': {
+      return resetHtmlAsset(input);
     }
     case 'open': {
       const p = richLocalPath(input.path);
