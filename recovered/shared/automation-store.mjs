@@ -1345,7 +1345,7 @@ export class AutomationService {
     return {started:true,rules:compact,acknowledged:rules.map(value=>({workspace_id:value.workspace_id,rules_hash:value.rules_hash})),
       next_steps:allUnchanged?['规则、人设与记忆未变化，沿用本会话已加载内容继续执行。']:[
         '遵守 rules[].text'+(ocAnyShort?'（text_same_as 同所指作用域；text_unchanged 表示已加载，需全文传 full=true）':'')+' 与 memory_sync.text；上述作用域已确认。',
-        '消息桥接（D / duty_takeover）或接班（handoff action="takeover"）直接调用；简单问答、单文件小改或 1–2 条命令勿建卡；仅 ≥3 阶段复杂多文件任务调 set_todos(new_task=true) 并收尾，按需 list_skills；跨工作区或收到 RULES_ACK_REQUIRED/RULES_STALE 时重调 start。'],
+        '接班（handoff action="takeover"）直接调用；简单问答、单文件小改或 1–2 条命令勿建卡；仅 ≥3 阶段复杂多文件任务调 set_todos(new_task=true) 并收尾，按需 list_skills；跨工作区或收到 RULES_ACK_REQUIRED/RULES_STALE 时重调 start。'],
       acknowledgement_is_not_proof_of_understanding:true};
   }
   acknowledge(owner,id,hash){const rules=this.effective(id||this.currentWorkspaceId(),owner),key=this.key(owner,rules.workspace_id);if(this.issued.get(key)!==hash||hash!==rules.rules_hash)fail('RULES_STALE',`规则作用域 workspace_id=${JSON.stringify(rules.workspace_id)} 的确认已过期或尚未读取。请调用 start(${JSON.stringify({workspace_id:rules.workspace_id})}) 一步读取并确认最新规则。`,{workspace_id:rules.workspace_id,rules_hash:rules.rules_hash,start_tool:'start',start_arguments:{workspace_id:rules.workspace_id}});this.acknowledged.set(key,hash);(this.ackTaskHashes??=new Map()).set(key,rules.task_rules_hash);this.policy.persistAck(this.ackIdentity(owner),rules.workspace_id,hash);this.touch(owner);return {workspace_id:rules.workspace_id,rules_hash:hash,acknowledged:true};}
