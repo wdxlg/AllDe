@@ -64,6 +64,7 @@
     "resources/app/extensions/allde/themes/facet-night-electric.json"
   ],
   "scripts": [
+    "resources/app/extensions/allde/media/task-workbench/allde-select.js",
     "resources/app/extensions/allde/media/task-workbench/rules.js",
     "resources/app/extensions/allde/media/task-workbench/persona.js",
     "resources/app/extensions/allde/media/task-workbench/collaboration.js",
