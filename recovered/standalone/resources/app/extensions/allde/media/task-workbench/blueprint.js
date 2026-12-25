@@ -486,14 +486,6 @@ window.mountBlueprint = function (api) {
   }
 
   const CUSTOM_NODE_STORAGE_KEY = 'allde:blueprint:custom-nodes:v1';
-  const PRESET_BLUEPRINT_NODES = [
-    { key: 'preset_plan', name: '需求规划', iconText: '规', color: '#38bdf8', roleText: '拆解目标、定义方案与接口约定', task: '分析当前目标与前置上下文，拆解执行步骤、文件范围与接口约定。', readOnly: true, tag: '规划' },
-    { key: 'preset_code', name: '功能实现', iconText: '码', color: '#22c55e', roleText: '按前置方案编写或修改核心代码', task: '根据前置节点的方案与约定，完成核心功能代码实现与集成。', readOnly: false, tag: '编码' },
-    { key: 'preset_ui', name: '界面交互', iconText: '视', color: '#a855f7', roleText: '页面布局、视觉样式与交互动效', task: '实现或优化界面布局、视觉样式、交互动效与响应式细节。', readOnly: false, tag: '设计' },
-    { key: 'preset_test', name: '测试校验', iconText: '测', color: '#f59e0b', roleText: '运行验证、边界检查与回归测试', task: '验证前置节点改动，检查语法、边界条件与异常路径并记录结果。', readOnly: false, tag: '验证' },
-    { key: 'preset_review', name: '代码审查', iconText: '审', color: '#f43f5e', roleText: '只读审阅改动，指出风险与缺陷', task: '只读审阅前置节点的改动与产物，指出潜在缺陷、性能或安全风险。', readOnly: true, tag: '只读' },
-    { key: 'preset_deliver', name: '汇总交付', iconText: '交', color: '#14b8a6', roleText: '整合前置产物并输出最终交付', task: '汇总各前置节点结果，核对完整度并整理最终交付说明。', readOnly: false, tag: '交付' }
-  ];
   function loadCustomNodeTemplates() {
     try {
       const raw = localStorage.getItem(CUSTOM_NODE_STORAGE_KEY);
@@ -626,6 +618,71 @@ window.mountBlueprint = function (api) {
     ]);
   }
 
+  function openNodeRolePicker(n, anchor) {
+    if (!n) return;
+    if (busy(n)) {
+      toast('节点正在执行，请先停止后再修改岗位。', true);
+      return;
+    }
+    const r = anchor?.getBoundingClientRect?.();
+    const cx = r ? r.left : innerWidth / 2;
+    const cy = r ? r.bottom + 4 : innerHeight / 2;
+    const members = state?.collabMembers || [];
+    const items = [
+      { head: `岗位 / 承接成员 · ${displayNameOf(n)}` },
+      {
+        label: `${!n.collabMemberId ? '✓ ' : '　'}默认（不指定成员）`,
+        run: () => void send('edit', { nodeId: n.id, collabMemberId: '' })
+      },
+      ...members.map(m => ({
+        label: `${n.collabMemberId === m.id ? '✓ ' : '　'}${[m.name, m.roleName].filter(Boolean).join(' · ')}`,
+        run: () => void send('edit', { nodeId: n.id, collabMemberId: m.id })
+      })),
+      { sep: true },
+      {
+        label: '编辑节点名称与任务说明…',
+        run: () => editNode(n.id)
+      }
+    ];
+    stage.showMenu(cx, cy, items);
+  }
+
+  async function openNodeModelPicker(n, anchor) {
+    if (!n) return;
+    if (busy(n)) {
+      toast('节点正在执行，请先停止后再切换模型。', true);
+      return;
+    }
+    const r = anchor?.getBoundingClientRect?.();
+    const cx = r ? r.left : innerWidth / 2;
+    const cy = r ? r.bottom + 4 : innerHeight / 2;
+    let models = [];
+    try {
+      const res = await call('blueprint', { op: 'listModels' });
+      if (Array.isArray(res?.models)) models = res.models;
+    } catch {}
+    const curVendor = n.model?.vendor || '';
+    const curId = n.model?.id || '';
+    const items = [
+      { head: `模型 · ${displayNameOf(n)}` },
+      {
+        label: `${!n.model ? '✓ ' : '　'}跟随对话（默认）`,
+        run: () => void send('edit', { nodeId: n.id, model: null })
+      },
+      ...models.map(m => {
+        const active = curVendor === m.vendor && curId === m.id;
+        return {
+          label: `${active ? '✓ ' : '　'}${m.name || m.id}`,
+          run: () => void send('edit', { nodeId: n.id, model: { vendor: m.vendor, id: m.id, name: m.name || m.id } })
+        };
+      })
+    ];
+    if (!models.length) {
+      items.push({ label: '暂无可选模型', disabled: true });
+    }
+    stage.showMenu(cx, cy, items);
+  }
+
   // ---------------- Version Switcher & Reset Popover ----------------
   let verTargetNode = null;
   function openVersionPopover(nodeId, anchor) {
@@ -696,30 +753,15 @@ window.mountBlueprint = function (api) {
     primaryWidgetLabel: '岗位',
     runningChipLabel: '工作中',
     hideExistingInAddPop: true,
-    addPopPlaceholder: '搜索常用节点或我的自定义节点…',
+    addPopPlaceholder: '搜索我的自定义节点…',
     addPopMenuLabel: '添加自定义节点…',
     newNodeLabel: '＋ 新建空白自定义节点…',
     getAddPopTabs: (pendingWire) => pendingWire
-      ? [['all', '全部'], ['member', '连到已有节点'], ['preset', '常用节点'], ['custom', '我的自定义']]
-      : [['all', '全部'], ['preset', '常用节点'], ['custom', '我的自定义']],
+      ? [['all', '全部'], ['member', '连到已有节点'], ['custom', '自定义节点']]
+      : [['all', '全部'], ['custom', '自定义节点']],
     getPlaceableEntries(pendingWire, at) {
       if (!project || ui('add').disabled) return [];
       const out = [];
-      for (const tpl of PRESET_BLUEPRINT_NODES) {
-        out.push({
-          cat: 'preset',
-          groupLabel: '常用节点（点击放置并可连线）',
-          key: tpl.key,
-          name: tpl.name,
-          iconText: tpl.iconText,
-          color: tpl.color,
-          roleText: tpl.roleText,
-          sub: tpl.roleText,
-          tag: tpl.tag,
-          noteText: tpl.task,
-          onPick: (pickAt, wire) => placeBlueprintTemplate(tpl, pickAt || at, wire)
-        });
-      }
       const customs = loadCustomNodeTemplates();
       for (const tpl of customs) {
         out.push({
@@ -773,9 +815,11 @@ window.mountBlueprint = function (api) {
           enabled: !n.skipped,
           primaryLabel: '岗位',
           primaryValue: roleDisplayOf(n),
-          primaryEditable: false,
+          primaryEditable: !isProposed,
+          onPrimaryClick: anchor => openNodeRolePicker(n, anchor),
           modelValue: n.model?.name || n.model?.id || '跟随对话',
-          modelEditable: false,
+          modelEditable: !isProposed,
+          onModelClick: anchor => { void openNodeModelPicker(n, anchor); },
           liveActivity: liveActivityOf(n, s),
           tone: toneOf(s),
           statusText: nodeHeaderState(s),

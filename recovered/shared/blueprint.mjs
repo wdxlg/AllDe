@@ -2922,6 +2922,14 @@ export function createBlueprint({
     const { op, id, nodeId } = input;
     if (op === 'open' || op === 'state') return snapshot();
     if (op === 'input') return layoutInput(input);
+    if (op === 'listModels') {
+      const list = await modelOptions();
+      return {
+        models: (Array.isArray(list) ? list : [])
+          .filter(m => m && m.vendor && m.id)
+          .map(m => ({ vendor: m.vendor, id: m.id, name: m.name || m.id }))
+      };
+    }
 
     // 1. Cross-module: Fork an active Main Chat session directly into Blueprint as completed root N0
     if (op === 'forkFromChat') {
@@ -3564,6 +3572,25 @@ export function createBlueprint({
         else n.readOnly = true;
       }
       if (input.collabMemberId !== undefined) n.collabMemberId = text(input.collabMemberId, 120);
+      if (input.model === null) {
+        delete n.model;
+        delete n.modelConfig;
+      } else if (input.model && typeof input.model === 'object' && input.model.vendor && input.model.id) {
+        const nextModel = {
+          vendor: text(input.model.vendor, 80),
+          id: text(input.model.id, 160),
+          name: text(input.model.name || input.model.id, 160)
+        };
+        const prevModel = n.model || current.model;
+        if (prevModel && (prevModel.vendor !== nextModel.vendor || prevModel.id !== nextModel.id)) {
+          delete n.modelConfig;
+        }
+        if (nextModel.vendor !== current.model?.vendor || nextModel.id !== current.model?.id) {
+          n.model = nextModel;
+        } else {
+          delete n.model;
+        }
+      }
       if (n.proposed && n.proposalId) {
         const prop = (current.proposals || []).find(pr => pr.id === n.proposalId);
         const pItem = prop?.nodes?.find(it => it.nodeId === n.id || it.number === n.number);
