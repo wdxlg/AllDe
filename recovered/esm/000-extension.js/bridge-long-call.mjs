@@ -45,7 +45,7 @@ export function isWaitLikeTool(name, args) {
   if (t === "duty_wait" || t === "chat_wait") return true;
   if (t === "D" || t === "duty") {
     const act = String(a.action || a.status || "").trim().toLowerCase();
-    const hasTid = Boolean(String(a.task_id || "").trim());
+    const hasTid = Boolean(String(a.T_id || a.task_id || "").trim());
     if (act === "w" || act === "wait" || (!act && !hasTid)) return true;
   }
   return false;

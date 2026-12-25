@@ -744,7 +744,7 @@ var BridgeToolDispatcher = class {
     const commandOwnerId = extra.commandOwnerId ?? NATIVE_MANAGED_COMMAND_OWNER_ID;
     const isTopLevelRemote = !extra._batchSubCall && !this.isNativeChatOwner(commandOwnerId);
     const isUnifiedDuty = rawToolName === "D" || rawToolName === "duty";
-    const dutyAct = isUnifiedDuty ? String(args?.action || args?.status || (args?.task_id ? "done" : "wait")).toLowerCase() : "";
+    const dutyAct = isUnifiedDuty ? String(args?.action || args?.status || (args?.T_id || args?.task_id ? "done" : "wait")).toLowerCase() : "";
     const isWaitPoll = rawToolName === "duty_wait" || rawToolName === "chat_wait" || rawToolName === "bridge_wait_messages" || rawToolName === "bridge_wait_team" || (rawToolName === "duty_report" && (args?.status === "progress" || args?.status === "check" || args?.status === "P" || args?.status === "C")) || (isUnifiedDuty && (dutyAct === "w" || dutyAct === "wait" || dutyAct === "p" || dutyAct === "progress" || dutyAct === "c" || dutyAct === "check" || dutyAct === "s" || dutyAct === "script")) || (rawToolName === "bridge_ask_user" && args?.mode === "check");
     const run = async () => {
       const stepBudget = isTopLevelRemote && !isWaitPoll ? this.beginStepBudgetTracking(commandOwnerId, args, extra) : null;
@@ -766,6 +766,18 @@ var BridgeToolDispatcher = class {
             stripped = { ...cleanArgs };
             delete stripped.seat_token;
           }
+          if (typeof (stripped || cleanArgs).seat === "string" && !this.toolDeclaresArgument(rawToolName, "seat")) {
+            const stv = (stripped || cleanArgs).seat.trim();
+            if (!dutySeatToken && stv) dutySeatToken = stv;
+            stripped = stripped ? { ...stripped } : { ...cleanArgs };
+            delete stripped.seat;
+          }
+          if (typeof (stripped || cleanArgs).S === "string" && !this.toolDeclaresArgument(rawToolName, "S") && /^dseat_/i.test((stripped || cleanArgs).S.trim())) {
+            const sv = (stripped || cleanArgs).S.trim();
+            if (!dutySeatToken && sv) dutySeatToken = sv;
+            stripped = stripped ? { ...stripped } : { ...cleanArgs };
+            delete stripped.S;
+          }
           if (typeof (stripped || cleanArgs).duty_name === "string" && !this.toolDeclaresArgument(rawToolName, "duty_name")) {
             const dn = (stripped || cleanArgs).duty_name.trim();
             if (!dutyName && dn) dutyName = dn;
@@ -774,7 +786,7 @@ var BridgeToolDispatcher = class {
           }
           if (stripped) cleanArgs = stripped;
         }
-        const split = splitCardRef(cleanArgs, (key) => this.toolDeclaresArgument(rawToolName, key));
+        const split = splitCardRef(cleanArgs, (key) => (isUnifiedDuty && key === "task_id") || this.toolDeclaresArgument(rawToolName, key));
         cleanArgs = split.args;
         if (split.ref) cardRef = split.ref;
       }
@@ -1765,7 +1777,7 @@ var BridgeToolDispatcher = class {
     const waitingExceptions = new Set(["bridge_ask_user", "report_progress", SEND_NOTIFICATION_TOOL_NAME,
       "start", "cancel_command"]);
     // A pending task-board question must not lock out its owner's duty reconnect/check/leave.
-    const dutyControl = (toolName === "D" || toolName === "duty") ? String(args?.action || args?.status || (args?.task_id ? "check" : "wait")).toLowerCase()
+    const dutyControl = (toolName === "D" || toolName === "duty") ? String(args?.action || args?.status || (args?.T_id || args?.task_id ? "check" : "wait")).toLowerCase()
       : toolName === "duty_report" ? String(args?.status || "").toLowerCase() : toolName === "duty_wait" ? "wait" : toolName === "duty_leave" ? "leave" : "";
     if (waiting && !waitingExceptions.has(toolName) && !["w", "wait", "c", "check", "l", "leave", "f", "failed"].includes(dutyControl)) {
       const message = `WAITING_FOR_USER_ANSWERS: 本任务有 ${waiting.pending} 道未回答、${waiting.undelivered} 道尚未经 MCP 回传的决策。全部回答并通过 bridge_ask_user(mode=check, task_id=${waiting.taskId}, ${waiting.batchId ? `batch_id=${waiting.batchId}` : `question_id=${waiting.questionId}`}) 取得 status=answered 后才允许继续；当前工具 ${toolName} 已拒绝执行。`;

@@ -239,7 +239,7 @@ export function clampBridgeWaitArgs(toolName, args, capMs = GEMINI_GATEWAY_CAP_M
   }
   if (t === "D" || t === "duty") {
     const act = String(args.action || args.status || "").trim().toLowerCase();
-    const isWait = act === "w" || act === "wait" || (!act && !args.task_id);
+    const isWait = act === "w" || act === "wait" || (!act && !args.T_id && !args.task_id);
     if (isWait && args.watch !== true) {
       return { ...args, timeout_ms: clampNum(args.timeout_ms, cap) };
     }
