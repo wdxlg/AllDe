@@ -19,7 +19,7 @@ window.mountBlueprint = function (api) {
   const MAX_NODES = 48;
   const status = {
     ready: '待执行', running: '进行中', stopping: '暂停中', done: '已完成', paused: '已暂停', error: '失败',
-    wait: '等待前置', ask: '待回答', confirm: '待审批', review: '待确认分工', skipped: '已跳过',
+    wait: '等待前置', ask: '待回答', confirm: '待审批', review: '待确认分工', proposed: '待确认', skipped: '已跳过',
     storage: '存储异常', unavailable: '目录不可用'
   };
   const summaryState = el('span', 'bp-run-state'), summaryInfo = el('span');
@@ -54,12 +54,13 @@ window.mountBlueprint = function (api) {
     if (project?.proposals?.some(pr => pr.fromNodeId === n.id) && n.state === 'done') {
       return 'review';
     }
+    if (n.proposed && n.state === 'ready') return 'proposed';
     return n.state === 'ready' && !ready(n) ? 'wait' : n.state;
   }
 
   function toneOf(s) {
     if (s === 'running' || s === 'stopping') return 'running';
-    if (s === 'ask' || s === 'confirm' || s === 'review') return 'ask';
+    if (s === 'ask' || s === 'confirm' || s === 'review' || s === 'proposed') return 'ask';
     if (s === 'done') return 'done';
     if (s === 'error') return 'error';
     return 'idle';
@@ -402,7 +403,7 @@ window.mountBlueprint = function (api) {
     if (s === 'stopping') return '暂停中';
     if (s === 'ask') return '待回答';
     if (s === 'confirm') return '待审批';
-    if (s === 'review') return '待确认';
+    if (s === 'review' || s === 'proposed') return '待确认';
     if (s === 'error') return '失败';
     if (s === 'done') return '已完成';
     return '';
@@ -553,10 +554,12 @@ window.mountBlueprint = function (api) {
 
       for (const n of nodes()) {
         const s = visual(n);
+        const isProposed = Boolean(n.proposed);
         out.push({
           id: n.id,
           baseId: n.id,
           name: displayNameOf(n),
+          pending: isProposed,
           enabled: !n.skipped,
           primaryLabel: '岗位',
           primaryValue: roleDisplayOf(n),
@@ -567,11 +570,17 @@ window.mountBlueprint = function (api) {
             n.collabMemberName ? `协作成员：${n.collabMemberName}` : '',
             n.readOnly ? '只读' : ''
           ].filter(Boolean).join(' · '),
-          cardTip: [
-            `${displayNameOf(n)}${status[s] ? ' · ' + status[s] : ''}${n.collabMemberName ? ' · @' + n.collabMemberName : ''}`,
-            n.task || '',
-            '单击对话 · 点右侧圆点分叉下游节点 · 右键更多操作'
-          ].filter(Boolean).join('\n'),
+          cardTip: isProposed
+            ? [
+                `待确认节点 · ${displayNameOf(n)}${n.collabMemberName ? ' · @' + n.collabMemberName : ''}`,
+                n.task || '',
+                '单击打开对话 · 右上角「确认分工并执行」生效'
+              ].filter(Boolean).join('\n')
+            : [
+                `${displayNameOf(n)}${status[s] ? ' · ' + status[s] : ''}${n.collabMemberName ? ' · @' + n.collabMemberName : ''}`,
+                n.task || '',
+                '单击对话 · 点右侧圆点分叉下游节点 · 右键更多操作'
+              ].filter(Boolean).join('\n'),
           inDisabled: busy(n),
           outDisabled: false,
           peerDisabled: true,
@@ -586,6 +595,7 @@ window.mountBlueprint = function (api) {
       for (const prop of project?.proposals || []) {
         for (const it of prop.nodes || []) {
           if (it.delete || it.editId) continue;
+          if ((it.nodeId && find(it.nodeId)) || nodes().some(x => x.proposalId === prop.id && x.number === it.number)) continue;
           const pid = 'propnode_' + it.number;
           proposalMap.set(pid, { ...it, proposalId: prop.id });
           out.push({
@@ -620,11 +630,12 @@ window.mountBlueprint = function (api) {
       for (const prop of project?.proposals || []) {
         for (const it of prop.nodes || []) {
           if (!it.delete && !it.editId && it.number) {
-            numToId.set(it.number, 'propnode_' + it.number);
+            if (!numToId.has(it.number)) numToId.set(it.number, 'propnode_' + it.number);
           }
         }
         for (const it of prop.nodes || []) {
           if (it.delete || it.editId || !it.afterNumber || it.afterNumber === 'ROOT') continue;
+          if ((it.nodeId && find(it.nodeId)) || nodes().some(x => x.proposalId === prop.id && x.number === it.number)) continue;
           const fromId = numToId.get(it.afterNumber);
           if (fromId) out.push({ from: fromId, to: 'propnode_' + it.number, type: 'manage' });
         }
@@ -726,17 +737,29 @@ window.mountBlueprint = function (api) {
       const items = [];
       if (selIds.length === 1) {
         const isBusy = busy(n);
-        items.push(
-          { head: displayNameOf(n) },
-          { label: '打开对话', key: '单击', run: () => { focusInput = true; inspect(nodeId, 'chat'); } },
-          { label: '在新页面打开对话', key: '中键', run: () => openStandaloneBlueprint({ mode: 'node', projectId: project.id, nodeId, title: displayNameOf(n) }) },
-          {
-            label: isBusy ? '停止此节点' : '启动此节点',
-            run: () => isBusy ? void send('pause', { nodeId }) : void send('startNode', { nodeId })
-          },
-          { label: '从此处分叉下游节点…', disabled: ui('add').disabled, run: () => addNode(nodeId) },
-          { label: '编辑任务与承接成员…', disabled: !canEditTask(n), run: () => editNode(nodeId) },
-          {
+        if (n.proposed && n.proposalId) {
+          items.push(
+            { head: `待确认节点 · ${displayNameOf(n)}` },
+            { label: '打开对话', key: '单击', run: () => { focusInput = true; inspect(nodeId, 'chat'); } },
+            { label: '在新页面打开对话', key: '中键', run: () => openStandaloneBlueprint({ mode: 'node', projectId: project.id, nodeId, title: displayNameOf(n) }) },
+            { label: '编辑任务与承接成员…', disabled: !canEditTask(n), run: () => editNode(nodeId) },
+            { label: '确认方案并启动', run: () => void send('proposalConfirm', { proposalId: n.proposalId, autoStart: true }) },
+            { label: '仅确认摆上画布', run: () => void send('proposalConfirm', { proposalId: n.proposalId, autoStart: false }) },
+            '-',
+            { label: '从方案中移除', danger: true, run: () => void send('proposalUpdate', { proposalId: n.proposalId, action: 'removeItem', itemNumber: n.number }) }
+          );
+        } else {
+          items.push(
+            { head: displayNameOf(n) },
+            { label: '打开对话', key: '单击', run: () => { focusInput = true; inspect(nodeId, 'chat'); } },
+            { label: '在新页面打开对话', key: '中键', run: () => openStandaloneBlueprint({ mode: 'node', projectId: project.id, nodeId, title: displayNameOf(n) }) },
+            {
+              label: isBusy ? '停止此节点' : '启动此节点',
+              run: () => isBusy ? void send('pause', { nodeId }) : void send('startNode', { nodeId })
+            },
+            { label: '从此处分叉下游节点…', disabled: ui('add').disabled, run: () => addNode(nodeId) },
+            { label: '编辑任务与承接成员…', disabled: !canEditTask(n), run: () => editNode(nodeId) },
+            {
             label: n.workItemNumber ? `查看关联工作项 #${n.workItemNumber}` : '转为「工作」待办事项',
             run: async () => {
               if (n.workItemId) {
@@ -750,8 +773,9 @@ window.mountBlueprint = function (api) {
           '-',
           { label: '重命名', key: 'F2', disabled: isBusy, run: () => stage.startNodeRename(nodeId) },
           { label: n.skipped ? '恢复启用' : '跳过此节点', key: 'Ctrl+B', disabled: !canToggle([nodeId]), run: () => void toggleSkip([nodeId]) },
-          { label: '删除节点…', key: 'Del', danger: true, disabled: !canRemove([nodeId]), run: () => removeNodes([nodeId]) }
-        );
+            { label: '删除节点…', key: 'Del', danger: true, disabled: !canRemove([nodeId]), run: () => removeNodes([nodeId]) }
+          );
+        }
       } else {
         const internalManage = selIds.filter(k => editable(find(k)) && (find(k)?.deps || []).some(dep => selIds.includes(dep)));
         items.push(

@@ -220,6 +220,7 @@ function makeNode(p, opts = {}) {
     summary: text(opts.summary || '', 160),
     readOnly: Boolean(opts.readOnly),
     skipped: Boolean(opts.skipped),
+    ...(opts.proposed ? { proposed: true, proposalId: text(opts.proposalId || '', 64) } : {}),
     collabMemberId: text(opts.collabMemberId || '', 120),
     workItemId: text(opts.workItemId || '', 120) || null,
     workItemNumber: Number.isInteger(opts.workItemNumber) ? opts.workItemNumber : null,
@@ -235,8 +236,69 @@ function makeNode(p, opts = {}) {
   };
 }
 
+function materializeProposals(p) {
+  if (!p || !Array.isArray(p.proposals) || !p.proposals.length) return false;
+  let changed = false;
+  const numToNode = new Map((p.nodes || []).map(x => [x.number, x]));
+  const idToNode = new Map((p.nodes || []).map(x => [x.id, x]));
+  for (const prop of p.proposals) {
+    if (!prop || !Array.isArray(prop.nodes)) continue;
+    const createdNow = [];
+    for (const it of prop.nodes) {
+      if (!it || it.delete || it.editId) continue;
+      const byNum = it.number ? numToNode.get(it.number) : null;
+      let node = (it.nodeId && idToNode.get(it.nodeId))
+        || (byNum && byNum.proposalId === prop.id ? byNum : null);
+      if (!node) {
+        node = makeNode(p, {
+          id: it.nodeId || undefined,
+          number: it.number,
+          name: it.name,
+          task: it.task,
+          parent: null,
+          readOnly: it.readOnly,
+          collabMemberId: it.collabMemberId || '',
+          proposed: true,
+          proposalId: prop.id
+        });
+        p.nodes.push(node);
+        idToNode.set(node.id, node);
+        numToNode.set(node.number, node);
+        it.nodeId = node.id;
+        it.number = node.number;
+        createdNow.push({ it, node });
+        changed = true;
+      } else {
+        if (!node.proposed || node.proposalId !== prop.id) {
+          node.proposed = true;
+          node.proposalId = prop.id;
+          changed = true;
+        }
+        if (it.nodeId !== node.id) { it.nodeId = node.id; changed = true; }
+      }
+    }
+    for (const { it, node } of createdNow) {
+      if (!it.afterNumber) continue;
+      if (it.afterNumber === 'ROOT') {
+        node.parent = null;
+        node.deps = [];
+      } else {
+        const parentNode = numToNode.get(it.afterNumber) || idToNode.get(prop.fromNodeId);
+        if (parentNode && parentNode.id !== node.id) {
+          node.parent = parentNode.id;
+          node.deps = [parentNode.id];
+        }
+      }
+    }
+  }
+  return changed;
+}
+
 function normalizeProjectTree(p) {
   if (!p || !Array.isArray(p.nodes)) return;
+  p.proposals = Array.isArray(p.proposals) ? p.proposals : [];
+  materializeProposals(p);
+  const validPropIds = new Set(p.proposals.map(pr => pr?.id).filter(Boolean));
   let maxSeq = Number.isInteger(p.nextSeq) ? p.nextSeq - 1 : -1;
   for (const n of p.nodes) {
     const s = parseNumberSeq(n.number);
@@ -261,6 +323,10 @@ function normalizeProjectTree(p) {
     delete n.allowedTools;
     n.readOnly = Boolean(n.readOnly || n.kind === 'think' || n.kind === 'plan');
     delete n.kind;
+    if (n.proposed && (!n.proposalId || !validPropIds.has(n.proposalId))) {
+      delete n.proposed;
+      delete n.proposalId;
+    }
     n.collabMemberId = text(n.collabMemberId || '', 120);
     n.workItemId = text(n.workItemId || '', 120) || null;
     n.workItemNumber = Number.isInteger(n.workItemNumber) ? n.workItemNumber : null;
@@ -388,6 +454,7 @@ function prerequisites(p, n) {
 function nodeStateCn(n) {
   if (n.skipped) return '已跳过';
   if (n.needsInput) return '待确认';
+  if (n.proposed && n.state === 'ready') return '待确认';
   if (n.state === 'running' || n.state === 'stopping') return '进行中';
   if (n.state === 'done') return '已完成';
   if (n.state === 'paused') return '已暂停';
@@ -690,6 +757,8 @@ export function createBlueprint({
 }) {
   const projects = context.workspaceState.get(STORE, []).filter(p => p?.id && Array.isArray(p.nodes));
   const active = new Map();
+  const launching = new Set();
+  const isNodeBusy = id => active.has(id) || launching.has(id);
   const pendingPeerByNodeKey = new Map();
   const queuedNotesByNodeKey = new Map();
   const liveReviewIds = new Set();
@@ -910,6 +979,8 @@ export function createBlueprint({
       createdAt: Date.now(),
       nodes: items
     }];
+    materializeProposals(p);
+    normalizeProjectTree(p);
     p.review = true;
     n.tools = (n.tools || []).filter(t => !(t.name === PROPOSE_NODES_TOOL_NAME && t.error && !t.errorMessage));
     return true;
@@ -1225,8 +1296,11 @@ export function createBlueprint({
 
   function composerPlaceholder(p, n) {
     if (!n) return '描述你想做的事，AI 会先陪你想明白或摆出蓝图分工…';
-    if (active.has(n.id)) return `正在运行 ${n.number}「${n.name}」——可直接插话引导或点停止…`;
+    if (isNodeBusy(n.id)) return `正在运行 ${n.number}「${n.name}」——可直接插话引导或点停止…`;
     if (n.state === 'paused') return `输入补充消息继续，或直接点发送恢复 ${n.number}…`;
+    if (n.proposed && !((Number(n.requestCount) || 0) > 0 || n.messages?.length)) {
+      return `待确认节点：可直接和 ${n.number}「${n.name}」提前对话，或点右上角「确认分工并执行」…`;
+    }
     if (!((Number(n.requestCount) || 0) > 0 || n.messages?.length)) {
       return `直接点发送启动 ${n.number}「${n.name}」，或补充交代与 @文件…`;
     }
@@ -1498,6 +1572,7 @@ export function createBlueprint({
 
   async function startNodeViaChat(p, n, { prompt, fromGoalResource, modelConfig, peerMeta, waitForReply } = {}) {
     checkRoot(p.root);
+    if (isNodeBusy(n.id)) return null;
     bridge.blueprintChat?.setNodeTurnHooks?.({
       beginTurn: beginNodeTurn,
       onStateChange: onNodeSessionState
@@ -1512,19 +1587,24 @@ export function createBlueprint({
     if (peerMeta && typeof peerMeta === 'object') {
       pendingPeerByNodeKey.set(k, peerMeta);
     }
-    return await bridge.blueprintChat?.nodeSession?.({
-      op: 'send',
-      key: k,
-      root: p.root,
-      config: nodeSessionConfig(p, n),
-      model: targetModel,
-      modelConfig: modelConfig || n.modelConfig || mem?.modelConfig || n.chat?.modelConfig || (sameAsProject ? p.modelConfig || p.chat?.modelConfig : undefined),
-      prompt: sendPrompt,
-      fromGoalResource,
-      serializedData,
-      peerMeta,
-      waitForReply: Boolean(waitForReply)
-    });
+    launching.add(n.id);
+    try {
+      return await bridge.blueprintChat?.nodeSession?.({
+        op: 'send',
+        key: k,
+        root: p.root,
+        config: nodeSessionConfig(p, n),
+        model: targetModel,
+        modelConfig: modelConfig || n.modelConfig || mem?.modelConfig || n.chat?.modelConfig || (sameAsProject ? p.modelConfig || p.chat?.modelConfig : undefined),
+        prompt: sendPrompt,
+        fromGoalResource,
+        serializedData,
+        peerMeta,
+        waitForReply: Boolean(waitForReply)
+      });
+    } finally {
+      launching.delete(n.id);
+    }
   }
 
   function deliverOrQueueNote(p, { fromNode, toNode, text: noteBody, wantReply = false, hopDepth = 1, isReplyBack = false }) {
@@ -1548,12 +1628,14 @@ export function createBlueprint({
     const dispatchNow = () => {
       if (disposed) return;
       void startNodeViaChat(p, toNode, { prompt: header, peerMeta }).catch(err => {
-        toNode.state = 'error';
-        toNode.error = text(String(err?.message || err), 1400);
-        publish(true);
+        if (!active.has(toNode.id)) {
+          toNode.state = 'error';
+          toNode.error = text(String(err?.message || err), 1400);
+          publish(true);
+        }
       });
     };
-    if (active.has(toNode.id)) {
+    if (isNodeBusy(toNode.id)) {
       const q = queuedNotesByNodeKey.get(k) || [];
       q.push({ dispatchNow });
       queuedNotesByNodeKey.set(k, q);
@@ -1563,7 +1645,7 @@ export function createBlueprint({
   }
 
   function drainQueuedNotes(p, n) {
-    if (disposed || active.has(n.id)) return false;
+    if (disposed || isNodeBusy(n.id)) return false;
     const k = nodeKey(p, n);
     const q = queuedNotesByNodeKey.get(k);
     if (!q?.length) return false;
@@ -1577,15 +1659,17 @@ export function createBlueprint({
     if (!auto || disposed || !targetProj) return;
     let launched = false;
     for (const n of targetProj.nodes) {
-      if (!auto || active.has(n.id) || n.skipped || n.state !== 'ready' || !readyIn(targetProj, n)) continue;
+      if (!auto || isNodeBusy(n.id) || n.skipped || n.proposed || n.state !== 'ready' || !readyIn(targetProj, n)) continue;
       launched = true;
       void startNodeViaChat(targetProj, n, { prompt: emptyPromptForNode(targetProj, n) || n.task }).catch(err => {
-        n.state = 'error';
-        n.error = text(String(err?.message || err), 1400);
-        publish(true);
+        if (!active.has(n.id)) {
+          n.state = 'error';
+          n.error = text(String(err?.message || err), 1400);
+          publish(true);
+        }
       });
     }
-    const projBusy = [...active.values()].some(v => v.projectId === targetProj.id);
+    const projBusy = [...active.values()].some(v => v.projectId === targetProj.id) || targetProj.nodes.some(n => launching.has(n.id));
     if (!launched && !projBusy) {
       auto = false;
       publish();
@@ -1727,8 +1811,22 @@ export function createBlueprint({
           nodes: items
         };
         p.proposals ||= [];
+        if (existingIdx >= 0) {
+          const staleIds = new Set(p.nodes.filter(x => x.proposed && x.proposalId === propId).map(x => x.id));
+          if (staleIds.size) {
+            for (const remId of staleIds) {
+              const remNode = findIn(p, remId);
+              if (active.has(remId)) pause(remId);
+              void removeNodeSessionData(p.id, remId, remNode?.versions);
+              if (p.positions) delete p.positions[remId];
+            }
+            p.nodes = p.nodes.filter(x => !staleIds.has(x.id));
+          }
+        }
         if (existingIdx >= 0) p.proposals[existingIdx] = proposal;
         else p.proposals.push(proposal);
+        materializeProposals(p);
+        normalizeProjectTree(p);
         p.review = true;
         liveReviewIds.add(p.id);
         onProposalCreated?.();
@@ -1883,21 +1981,34 @@ export function createBlueprint({
           }
           continue;
         }
-        const created = makeNode(p, {
-          number: it.number,
-          name: it.name,
-          task: it.task,
-          parent: null,
-          readOnly: it.readOnly,
-          collabMemberId: it.collabMemberId || ''
-        });
-        p.nodes.push(created);
-        numToNode.set(created.number, created);
-        createdIds.push(created.id);
+        const existingProposed = (it.nodeId && findIn(p, it.nodeId))
+          || p.nodes.find(x => x.proposalId === prop.id && x.number === it.number);
+        if (existingProposed) {
+          delete existingProposed.proposed;
+          delete existingProposed.proposalId;
+          numToNode.set(existingProposed.number, existingProposed);
+          createdIds.push(existingProposed.id);
+        } else {
+          const created = makeNode(p, {
+            number: it.number,
+            name: it.name,
+            task: it.task,
+            parent: null,
+            readOnly: it.readOnly,
+            collabMemberId: it.collabMemberId || ''
+          });
+          p.nodes.push(created);
+          numToNode.set(created.number, created);
+          createdIds.push(created.id);
+        }
+      }
+
+      for (const x of p.nodes) {
+        if (x.proposalId === prop.id) { delete x.proposed; delete x.proposalId; }
       }
 
       for (const it of prop.nodes || []) {
-        if (it.delete || !it.afterNumber) continue;
+        if (it.delete || !it.afterNumber || it.nodeId) continue;
         const targetNode = numToNode.get(it.number);
         if (!targetNode) continue;
         if (it.afterNumber === 'ROOT') {
@@ -1924,16 +2035,6 @@ export function createBlueprint({
 
     if (autoStart) {
       auto = true;
-      for (const cid of createdIds) {
-        const cn = findIn(p, cid);
-        if (cn && !active.has(cn.id) && cn.state === 'ready' && readyIn(p, cn)) {
-          void startNodeViaChat(p, cn, { prompt: emptyPromptForNode(p, cn) }).catch(err => {
-            cn.state = 'error';
-            cn.error = text(String(err?.message || err), 1400);
-            publish(true);
-          });
-        }
-      }
       scheduleAutoNodes(p);
     }
     publish(true);
@@ -1984,6 +2085,7 @@ export function createBlueprint({
     const permissionMode = nodeSessionConfig(p, n).perm?.mode || (readOnly ? 'readonly' : 'ask');
 
     active.set(n.id, { projectId: p.id, readOnly, started: now, peerMeta: peerFromPending });
+    launching.delete(n.id);
     p.runSeq = (Number(p.runSeq) || 0) + 1;
     p.lastRequestStarted = now;
     p.lastOutcome = 'running';
@@ -2443,6 +2545,16 @@ export function createBlueprint({
         if (!n.parent && n.deps[0]) n.parent = n.deps[0];
       }
       if (current.positions) for (const remId of toDelete) delete current.positions[remId];
+      if (Array.isArray(current.proposals) && current.proposals.length) {
+        for (const prop of current.proposals) {
+          prop.nodes = (prop.nodes || []).filter(it => !toDelete.has(it.nodeId));
+        }
+        current.proposals = current.proposals.filter(pr => pr.nodes?.length);
+        if (!current.proposals.length) {
+          current.review = false;
+          liveReviewIds.delete(current.id);
+        }
+      }
       bumpStruct(current);
       return;
     }
@@ -2977,12 +3089,25 @@ export function createBlueprint({
     }
     if (op === 'proposalReject') {
       const propId = input.proposalId;
+      const dropIds = new Set(
+        (current.nodes || [])
+          .filter(x => x.proposed && (!propId || x.proposalId === propId))
+          .map(x => x.id)
+      );
+      for (const remId of dropIds) {
+        const remNode = find(remId);
+        if (active.has(remId)) pause(remId);
+        void removeNodeSessionData(current.id, remId, remNode?.versions);
+        if (current.positions) delete current.positions[remId];
+      }
+      if (dropIds.size) current.nodes = current.nodes.filter(x => !dropIds.has(x.id));
       if (propId) current.proposals = (current.proposals || []).filter(pr => pr.id !== propId);
       else current.proposals = [];
       if (!current.proposals?.length) {
         current.review = false;
         liveReviewIds.delete(current.id);
       }
+      bumpStruct(current);
       syncBlueprintDiskFiles(current, attachmentStore, resolveCollabMember);
       publish(true);
       return snapshot();
@@ -2991,6 +3116,16 @@ export function createBlueprint({
       const prop = (current.proposals || []).find(pr => pr.id === input.proposalId) || current.proposals?.[0];
       must(prop, '未找到待确认方案。');
       if (input.action === 'removeItem') {
+        const removedItems = (prop.nodes || []).filter(it => (it.number || it.targetNumber) === input.itemNumber);
+        for (const rm of removedItems) {
+          const mat = (rm.nodeId && find(rm.nodeId)) || current.nodes.find(x => x.proposed && x.proposalId === prop.id && x.number === rm.number);
+          if (mat) {
+            if (active.has(mat.id)) pause(mat.id);
+            void removeNodeSessionData(current.id, mat.id, mat.versions);
+            if (current.positions) delete current.positions[mat.id];
+            current.nodes = current.nodes.filter(x => x.id !== mat.id);
+          }
+        }
         prop.nodes = (prop.nodes || []).filter(it => (it.number || it.targetNumber) !== input.itemNumber);
         if (!prop.nodes.length) {
           current.proposals = current.proposals.filter(pr => pr.id !== prop.id);
@@ -3004,6 +3139,25 @@ export function createBlueprint({
         if (typeof input.readOnly === 'boolean') it.readOnly = input.readOnly;
         if (input.collabMemberId !== undefined) it.collabMemberId = text(input.collabMemberId, 120);
         if (input.afterNumber) it.afterNumber = input.afterNumber;
+        const mat = (it.nodeId && find(it.nodeId)) || current.nodes.find(x => x.proposed && x.proposalId === prop.id && x.number === it.number);
+        if (mat && !isNodeBusy(mat.id)) {
+          mat.name = it.name;
+          mat.task = it.task;
+          mat.readOnly = Boolean(it.readOnly);
+          if (input.collabMemberId !== undefined) mat.collabMemberId = it.collabMemberId;
+          if (input.afterNumber) {
+            if (input.afterNumber === 'ROOT') {
+              mat.parent = null;
+              mat.deps = [];
+            } else {
+              const pNode = find(input.afterNumber);
+              if (pNode && pNode.id !== mat.id) {
+                mat.parent = pNode.id;
+                mat.deps = [pNode.id];
+              }
+            }
+          }
+        }
       } else if (input.action === 'addItem') {
         const assigned = allocateNodeNumber(current);
         prop.nodes.push({
@@ -3015,7 +3169,10 @@ export function createBlueprint({
           readOnly: Boolean(input.readOnly),
           collabMemberId: text(input.collabMemberId || '', 120)
         });
+        materializeProposals(current);
+        normalizeProjectTree(current);
       }
+      bumpStruct(current);
       syncBlueprintDiskFiles(current, attachmentStore, resolveCollabMember);
       publish(true);
       return snapshot();
@@ -3024,7 +3181,7 @@ export function createBlueprint({
       checkRoot(current.root);
       const n = find(nodeId);
       must(n, '请先选择节点。');
-      must(!active.has(n.id), `${n.number}「${n.name}」正在运行中。`);
+      must(!isNodeBusy(n.id), `${n.number}「${n.name}」正在运行中。`);
       if (n.skipped) n.skipped = false;
       const prompt = text(input.prompt || emptyPromptForNode(current, n) || n.task || current.goal || `开始执行 ${n.number}「${n.name}」`, 16000);
       await startNodeViaChat(current, n, { prompt });
@@ -3055,13 +3212,15 @@ export function createBlueprint({
         liveReviewIds.delete(current.id);
       }
       for (const n of current.nodes) {
-        if (n.skipped || active.has(n.id)) continue;
+        if (n.skipped || n.proposed || isNodeBusy(n.id)) continue;
         if (n.state === 'paused' || n.state === 'error') {
           if ((Number(n.requestCount) || 0) > 0 || n.messages?.length) {
             void startNodeViaChat(current, n, { prompt: '继续' }).catch(err => {
-              n.state = 'error';
-              n.error = text(String(err?.message || err), 1400);
-              publish(true);
+              if (!active.has(n.id)) {
+                n.state = 'error';
+                n.error = text(String(err?.message || err), 1400);
+                publish(true);
+              }
             });
           } else {
             n.state = 'ready';
@@ -3206,6 +3365,11 @@ export function createBlueprint({
       const name = text(input.name, 36);
       must(name, '节点名称不能为空。');
       n.name = name;
+      if (n.proposed && n.proposalId) {
+        const prop = (current.proposals || []).find(pr => pr.id === n.proposalId);
+        const pItem = prop?.nodes?.find(it => it.nodeId === n.id || it.number === n.number);
+        if (pItem) pItem.name = name;
+      }
       bumpStruct(current);
       publish(true);
     } else if (op === 'edit') {
@@ -3220,6 +3384,16 @@ export function createBlueprint({
         else n.readOnly = true;
       }
       if (input.collabMemberId !== undefined) n.collabMemberId = text(input.collabMemberId, 120);
+      if (n.proposed && n.proposalId) {
+        const prop = (current.proposals || []).find(pr => pr.id === n.proposalId);
+        const pItem = prop?.nodes?.find(it => it.nodeId === n.id || it.number === n.number);
+        if (pItem) {
+          pItem.name = n.name;
+          pItem.task = n.task;
+          pItem.readOnly = Boolean(n.readOnly);
+          pItem.collabMemberId = n.collabMemberId || '';
+        }
+      }
       bumpStruct(current);
       void bridge.blueprintChat?.nodeSession?.({
         op: 'ensure',
