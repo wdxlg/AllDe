@@ -29,7 +29,6 @@ import {
   clampBridgeWaitArgs,
   describeLazyBridgeTools,
   filterLazyBridgeTools,
-  hideLegacyMcpTools,
   isShortDeadlineClient,
   searchLazyBridgeTools
 } from "./bridge-lazy-tools.mjs";
@@ -760,7 +759,7 @@ var BridgeMcpTransport = class {
         external = await this.externalToolsFast(reserved);
       } catch {
       }
-      return hideLegacyMcpTools([
+      return [
         ...builtin.map((tool) => ({
           name: tool.name,
           title: tool.title ?? tool.name,
@@ -787,11 +786,11 @@ var BridgeMcpTransport = class {
         ...(workbenchControlEnabled() && !reserved.has(WORKBENCH_CONTROL_TOOL_NAME) && !builtin.some((tool) => tool.name === WORKBENCH_CONTROL_TOOL_NAME) ? [workbenchControlToolDefinition()] : []),
         ...(multicaRuntime().opsToolVisible() && !reserved.has("allde_ops") ? [multicaRuntime().opsTool()] : []),
         ...(!reserved.has(LONG_CALL_TOOL_NAME) && !builtin.some((tool) => tool.name === LONG_CALL_TOOL_NAME) ? [longCallToolDefinition()] : [])
-      ]);
+      ];
     };
     server.setRequestHandler("tools/list", async () => observe(async () => {
       const ocAllTools = await collectAllTools(); /*meow:slimret*/
-      const advertised = this.lazyToolMode() ? filterLazyBridgeTools(hideLegacyMcpTools(ocAllTools)) : ocAllTools;
+      const advertised = this.lazyToolMode() ? filterLazyBridgeTools(ocAllTools) : ocAllTools;
       return { tools: this.ocSlimTools(advertised) }; /*meow:slimend*/
     }));
     // Clients that ignore initialize instructions can still discover onboarding through prompts/resources.
@@ -815,7 +814,7 @@ var BridgeMcpTransport = class {
       if (globalThis.__ocUpdatingShutdown) return { isError: true, content: [{ type: 'text', text: 'UPDATE_IN_PROGRESS: 正在切换版本，本次调用未执行。请等待重新连接。' }] };
       if (toolName === "tool_search") {
         const all = await collectAllTools();
-        const hits = searchLazyBridgeTools(hideLegacyMcpTools(all), args?.query, args?.limit);
+        const hits = searchLazyBridgeTools(all, args?.query, args?.limit);
         const text = hits.length
           ? hits.map((h) => `- ${h.name}${h.listed ? " [已直列]" : " [按需]"}：${h.summary}`).join("\n")
           : "未找到匹配的工具；可省略 query 列出全部工具。";
@@ -825,7 +824,7 @@ var BridgeMcpTransport = class {
         const names = Array.isArray(args?.names) ? args.names : typeof args?.name === "string" ? [args.name] : [];
         if (!names.length) return { isError: true, content: [{ type: "text", text: "INVALID_ARGUMENTS: tool_describe 需要 names 数组。" }] };
         const all = await collectAllTools();
-        const desc = describeLazyBridgeTools(hideLegacyMcpTools(all), names);
+        const desc = describeLazyBridgeTools(all, names);
         const lines = desc.tools.map((t) => `### ${t.name}\n${t.description}\n参数 Schema：\n${JSON.stringify(t.inputSchema, null, 2)}`);
         if (desc.missing.length) lines.push(`未找到的工具：${desc.missing.join(", ")}`);
         return { content: [{ type: "text", text: lines.join("\n\n") || "未找到对应工具。" }], structuredContent: desc };

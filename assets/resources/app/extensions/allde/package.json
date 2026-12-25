@@ -1748,7 +1748,7 @@
           "type": "string",
           "default": "",
           "scope": "application",
-          "markdownDescription": "「复制连接提示词」放在 MCP 地址后面的文字。留空用内置默认文字。"
+          "markdownDescription": "「复制值守提示词」放在 MCP 地址后面的文字。留空用内置默认文字。"
         },
         "allde.bridge.dutyGraceMinutes": {
           "type": "number",

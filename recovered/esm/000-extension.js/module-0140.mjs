@@ -58,7 +58,7 @@ function bridgeHostInstructions(arch) {
 var BRIDGE_HOST_INSTRUCTIONS = bridgeHostInstructions(process.arch);
 var BRIDGE_MCP_TOOL_INSTRUCTIONS = BRIDGE_MCP_WORKFLOW_INSTRUCTIONS;
 var BRIDGE_LOCAL_ONLY_NOTE = `Scope: local Windows host. Open workspace folders are the default target; use \`bridge_list_workspaces\`/\`bridge_use_workspace\` to switch workspaces, pass explicit absolute \`cwd\` for external paths, and never scan broad home/drive roots with \`search_files\`/\`find_files\`.`;
-var BRIDGE_SERVER_INSTRUCTIONS = `Connected to AllDe MCP server.
+var BRIDGE_SERVER_INSTRUCTIONS = `Connected to AllDe (tool activity and task cards are live in the user's IDE).
 
 ${BRIDGE_MCP_TOOL_INSTRUCTIONS}
 
@@ -70,13 +70,13 @@ ${BRIDGE_CONVERSATION_OVERVIEW_PROMPT}
 
 Deliverables: follow project conventions; save report/plan files only when requested or warranted (>60 lines), otherwise reply directly. Greetings, readiness checks, and pure Q&A require zero edits and zero task cards.
 
-AllDe Self-Control (\`allde_control\`): you can directly inspect and manage AllDe's own interconnected features — \`rules\`, \`personas\`, \`team\` (teams, roles, members, canvas nodes/edges/providers/notes/groups), \`blueprint\` (projects, nodes, edges, notes, groups), \`automations\`, \`workflows\`, \`work\`, \`commands\`, \`agents\`, \`skills\`, \`hooks\`, \`memory\`, \`mcp\`, \`settings\`, \`providers\`, \`theme\`, \`floatball\`, etc. Call \`allde_control({domain, action:"inspect"})\` or \`{domain, action:"help"}\` first when unsure of IDs/parameters; mutations follow confirmation settings.`;
+AllDe Self-Control (\`allde_control\`): you can directly inspect and manage AllDe's own interconnected features — \`rules\`, \`personas\`, \`team\` (teams, roles, members, canvas nodes/edges/providers/notes/groups), \`blueprint\` (projects, nodes, edges, notes, groups), \`automations\`, \`workflows\`, \`work\`, \`commands\`, \`agents\`, \`skills\`, \`hooks\`, \`memory\`, \`mcp\`, \`settings\`, \`providers\`, \`theme\`, \`floatball\`, etc. Call \`allde_control({domain, action:"inspect"})\` or \`{domain, action:"help"}\` first when unsure of IDs/parameters; any mutation automatically renders an inline diff/preview confirmation card directly inside the chat for the user to approve or reject.`;
 /* hark-handshake-slim: initialize 握手用的精简版；prompts/get 仍用完整 BRIDGE_SERVER_INSTRUCTIONS */
 var BRIDGE_SERVER_INSTRUCTIONS_COMPACT = `Connected to AllDe.
 - Handshake: call \`start\` once at conversation start (and after workspace switch or \`RULES_ACK_REQUIRED\`/\`RULES_STALE\`). Do NOT call \`set_todos\` for greetings, chat, Q&A, quick lookups, 1-2 commands, or small single-file edits. ONLY create a task card (\`set_todos(new_task=true)\` + UUID v4 \`overview_session_id\`) for genuinely complex multi-step work (3+ distinct phases across multiple files/modules); for \`handoff\`, \`duty\`, or \`duty_takeover\`, invoke that tool directly.
 - Task card: one card per goal (at most one \`in_progress\`; freely revise steps via \`mode="replace"\` or \`mode="patch"\` + \`remove_ids\`); close with \`lifecycle="completed"\` only when verified, else \`"blocked"\`/\`"cancelled"\`.
 - Tools: batch independent calls (\`bridge_batch\` up to 20); edit via \`apply_patch\` + \`expected_versions\`; \`run_command\` runs bundled Bash (\`background=true\` for servers only); read \`skillFile\` from \`list_skills\` before applying a skill; \`present_files\` once at end for final deliverables only; never call \`send_notification\` for routine tasks or from subagents.
-- AllDe self-control: use \`allde_control\` to inspect or modify AllDe's own rules, personas, team members/collab canvas nodes/edges/notes, blueprint nodes, automations, workflows, work items, memory, MCP, and settings (\`action="inspect"\` or \`"help"\` first; mutations follow confirmation settings).
+- AllDe self-control: use \`allde_control\` to inspect or modify AllDe's own rules, personas, team members/collab canvas nodes/edges/notes, blueprint nodes, automations, workflows, work items, memory, MCP, and settings (\`action="inspect"\` or \`"help"\` first; mutations show an inline diff/preview approval card directly in chat).
 - Shared workspace: never \`git stash/checkout/reset/clean\` or revert peer edits; build from disk (poll build lock every 30s up to 10m); stage/commit only paths YOU changed; on \`STALE_BY_OTHER_DIALOGUE\`, re-read, preserve peer changes, and retry.`;
 var DEFAULT_BRIDGE_TOOL_CONCURRENCY = 16;
 var MAX_BRIDGE_TOOL_CONCURRENCY = 64;

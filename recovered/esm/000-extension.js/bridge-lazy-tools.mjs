@@ -25,13 +25,14 @@ export const LAZY_BRIDGE_CORE_TOOLS = new Set([
   "bridge_memory_recall",
   "allde_control",
   "allde_ai_chat",
-  "task_queue",
+  "D",
   "wait_result"
 ]);
 
 export const LAZY_BRIDGE_META_NAMES = new Set(["tool_search", "tool_describe", "tool_call"]);
 
 const COMMON_ALIASES = new Map([
+  ["duty", "D"],
   ["read_file", "read_files"],
   ["write_file", "write_files"],
   ["search", "search_files"],
@@ -123,7 +124,7 @@ function lazyToolGroup(name) {
   if (/^bridge_memory_/.test(name)) return "记忆";
   if (/^(?:see_now|visible_browser|desktop_|read_image)/.test(name)) return "桌面/视觉";
   if (/^(?:send_command_input|list_commands|wait|present_files|bridge_checkpoints|claim_files|spec_mode|bridge_list_workspaces|bridge_use_workspace)/.test(name)) return "终端/文件";
-  if (/^(?:chat_)/.test(name)) return "群聊/协作";
+  if (/^(?:chat_|duty)/.test(name)) return "群聊/会话";
   if (/^(?:automation_|workflow_|work_|bridge_search_sessions|list_workspace_tasks)/.test(name)) return "自动化/记录";
   return "其他";
 }
@@ -236,7 +237,7 @@ export function clampBridgeWaitArgs(toolName, args, capMs = GEMINI_GATEWAY_CAP_M
     if (args.watch === true) return args;
     return { ...args, timeout_ms: clampNum(args.timeout_ms, cap) };
   }
-  if (t === "task_queue" || t === "D" || t === "duty") {
+  if (t === "D" || t === "duty") {
     const act = String(args.action || args.status || "").trim().toLowerCase();
     const isWait = act === "w" || act === "wait" || (!act && !args.T_id && !args.task_id);
     if (isWait && args.watch !== true) {
@@ -266,10 +267,4 @@ export function knownVersionMatches(knownVersion, actualVersion) {
   const a = norm(actualVersion);
   if (k.length < 8 || !/^[0-9a-f]+$/.test(k) || !/^[0-9a-f]{64}$/.test(a)) return false;
   return k.length === 64 ? a === k : a.startsWith(k);
-}
-
-export const HIDDEN_LEGACY_MCP_TOOLS = new Set(["D", "duty", "duty_wait", "duty_report", "duty_leave", "duty_takeover", "duty_script"]);
-export function hideLegacyMcpTools(tools) {
-  if (!Array.isArray(tools)) return tools;
-  return tools.filter((t) => t && typeof t.name === "string" && !HIDDEN_LEGACY_MCP_TOOLS.has(t.name));
 }

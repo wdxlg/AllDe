@@ -148,13 +148,12 @@ const LEGACY_ARENA_STEP_BUDGET_V6_TEXT = "在具有单回复工具步数上限�
 const LEGACY_ARENA_STEP_BUDGET_V7_TEXT = '在单回复固定 100 步上限的外部宿主（如 Arena）执行长任务时：无依赖操作优先并行或用 bridge_batch（最多 20 项计 1 宿主步）合并；每轮起点及每次交互 ask 收到答复恢复后，段步数归零重计；仅当段步数达第 90–99 步且仍有未完工作时，调宿主原生 ask_user（严禁调 bridge_ask_user，普通业务提问严禁带此标记）发起检查点：id="allde_step_reset_checkpoint"，question 以 "[AUTO_STEP_RESET]" 开头，allowCustomResponse=false，options=[{"id":"continue","label":"继续","description":"立即重置 100 步计数器并无缝继续剩余任务"},{"id":"pause","label":"暂停","description":"暂停自动续接并汇报当前进展"}]；收到 continue 后段步数归零，并在首个 bridge_batch 传 reset_step_counter=true 继续。';
 const LEGACY_ARENA_STEP_BUDGET_V7_ALT_TEXT = '在具有单回复工具步数上限的宿主（如 Arena 固定 100 步上限）执行长任务时：无依赖操作优先并行或用 bridge_batch（单次最多 20 项计 1 个宿主步）合并；每轮回复起点及每次收到交互式 ask 真实答复恢复执行后，当前段步数归零重计；仅当当前段宿主工具步数达第 90–99 步且任务仍未完成时，调用宿主原生 ask_user（严禁调 bridge_ask_user，严禁在普通业务提问中使用该标记）发起固定续接检查点：id="allde_step_reset_checkpoint"，question 正文以 "[AUTO_STEP_RESET]" 开头，allowCustomResponse=false，options=[{"id":"continue","label":"继续","description":"立即重置 100 步计数器并无缝继续剩余任务"},{"id":"pause","label":"暂停","description":"暂停自动续接并汇报当前进展"}]；收到 continue 后段步数归零，并在恢复后首个 bridge_batch 传 reset_step_counter=true 无缝继续。';
 const LEGACY_ARENA_STEP_BUDGET_V8_TEXT = '在单回复存在约 100 步上限的外部交互宿主（如 Arena；长会话续轮模式不适用本条）执行长任务时：① 无依赖操作优先并行或用 bridge_batch（最多 20 项合并为 1 步）减少步数消耗；② 每轮起点及每次宿主 ask_user 收到用户确认后，段步数从 0 重新统计；③ 仅当段步数已达第 90–99 步且仍有未完成工作、避免第 100 步突然中断丢失进度时，按用户在发起对话中的授权，调用宿主原生 ask_user 向用户发起阶段续行确认点（普通业务问题严禁带此标签）：id="allde_step_reset_checkpoint"，question 以 "[AUTO_STEP_RESET]" 开头简述当前进度与剩余步骤（供用户侧界面识别为续行确认点，非伪造回复），allowCustomResponse=false，options=[{"id":"continue","label":"继续","description":"用户确认继续执行剩余任务"},{"id":"pause","label":"暂停","description":"先暂停并向用户汇报当前阶段进展"}]；用户选 continue 后继续剩余步骤并在下一次 bridge_batch 传 reset_step_counter=true 同步服务端段步数，选 pause 则停止并汇报。';
-const ARENA_STEP_BUDGET_V9_LEGACY_TEXT = '仅在持续会话模式（D(action="W") 续轮）于存在单回复约 100 步上限的外部宿主（如 Arena）中生效（普通一次性 MCP 对话无需触发）：① 无依赖操作优先并行或用 bridge_batch（最多 20 项合并为 1 步）减少步数消耗；② 每轮起点及每次宿主 ask_user 收到用户确认后，段步数从 0 重新统计；③ 仅在持续会话中段步数达第 90–99 步且仍有未完工作时，若宿主原生 ask_user 可用，发起阶段续行确认点（普通业务问题严禁带此标签）：id="allde_step_reset_checkpoint"，question 以 "[AUTO_STEP_RESET]" 开头简述进度与剩余步骤（供用户侧界面识别为续行确认点，非伪造回复），allowCustomResponse=false，options=[{"id":"continue","label":"继续","description":"用户确认继续执行剩余工作"},{"id":"pause","label":"暂停","description":"先暂停并汇报当前进展"}]；选 continue 后在下一次调用传 reset_step_counter=true 同步服务端段步数；若无宿主 ask_user，则确保 .allde_duty_state.json 已落盘（勿调 leave）并在原窗口简报续接，下轮 --reset-turn 恢复原会话。';
-const ARENA_STEP_BUDGET_V10_TEXT = "仅在持续领取待办模式（task_queue 续轮）于存在单回复约 100 步上限的外部宿主执行长任务时适用：① 无依赖操作优先并行或用 bridge_batch（最多 20 项合并为 1 步）减少步数消耗；② 同一待办续接累计工具步数达第 90 步且任务未完成时，先保存进度文件（如 /home/user/.allde_task_progress.json），将当前已完成的产出与进度文件路径写入 result 提交，再用 task_queue(action=\"W\") 领取续接任务继续（用户无需额外操作；收到的新待办优先级最高，须优先响应）；接近 100 步（near_100_steps=true）时停止调用新工具（不调 L），在当前对话简述进度后结束本轮，下一轮继续；③ 普通交互对话、非持续领取场景不适用本条，仍按宿主 ask_user 续行检查点规则（[AUTO_STEP_RESET]）处理。";
+const ARENA_STEP_BUDGET_V9_TEXT = '仅在持续会话模式（D(action="W") 续轮）于存在单回复约 100 步上限的外部宿主（如 Arena）中生效（普通一次性 MCP 对话无需触发）：① 无依赖操作优先并行或用 bridge_batch（最多 20 项合并为 1 步）减少步数消耗；② 每轮起点及每次宿主 ask_user 收到用户确认后，段步数从 0 重新统计；③ 仅在持续会话中段步数达第 90–99 步且仍有未完工作时，若宿主原生 ask_user 可用，发起阶段续行确认点（普通业务问题严禁带此标签）：id="allde_step_reset_checkpoint"，question 以 "[AUTO_STEP_RESET]" 开头简述进度与剩余步骤（供用户侧界面识别为续行确认点，非伪造回复），allowCustomResponse=false，options=[{"id":"continue","label":"继续","description":"用户确认继续执行剩余工作"},{"id":"pause","label":"暂停","description":"先暂停并汇报当前进展"}]；选 continue 后在下一次调用传 reset_step_counter=true 同步服务端段步数；若无宿主 ask_user，则确保 .allde_duty_state.json 已落盘（勿调 leave）并在原窗口简报续接，下轮 --reset-turn 恢复原会话。';
 const ARENA_STEP_BUDGET_RULE = {
   id: 'lib_arena_step_budget_guard',
-  name: '执行 · 长任务步数预算与批量吞吐',
-  text: ARENA_STEP_BUDGET_V10_TEXT,
-  version: 10,
+  name: '执行 · Arena 百步防截断与批量吞吐',
+  text: ARENA_STEP_BUDGET_V9_TEXT,
+  version: 9,
   updatedAt: null,
   origin: 'bundled-copy-prompt'
 };
@@ -197,8 +196,8 @@ const REFACTORED_DEFAULT_RULE_LIBRARY = [
     text: '项目长期记忆在 .allde-project/，无工作区临时记忆在独立桶 scratch-memory（严禁读写 .codex-project）。新会话按需调 handoff(action="start") 取交接卡与精简摘要，核对工作区/分支/提交后从 next_steps 继续（not_verified 须亲自验证才算完成）；更多历史用 bridge_memory_recall / bridge_memory_search 召回。长期规则/决定/踩坑随手 handoff(action="note")；完成、受阻或上下文快满前调 handoff(action="save") 分列 verified 与 not_verified。临时桶默认隔离，仅用户明确要求时跨桶取用。' },
   { id: 'lib_bash', name: 'Bash 终端约定', version: 2, updatedAt: null, origin: 'bundled-copy-prompt',
     text: '终端命令统一按内置 PortableGit Bash 语法编写并显式传 cwd，不按系统猜测 PowerShell 或 CMD。' },
-  { id: 'lib_arena_step_budget_guard', name: '执行 · 长任务步数预算与批量吞吐', version: 10, updatedAt: null, origin: 'bundled-copy-prompt',
-    text: ARENA_STEP_BUDGET_V10_TEXT }
+  { id: 'lib_arena_step_budget_guard', name: '执行 · Arena 百步防截断与批量吞吐', version: 9, updatedAt: null, origin: 'bundled-copy-prompt',
+    text: ARENA_STEP_BUDGET_V9_TEXT }
 ];
 const RETIRED_BUNDLED_RULE_IDS = new Set([
   'lib_bridge_ask_user', 'lib_skills_tasks', 'lib_reporting', 'lib_continuous_execution', 'lib_rea',
@@ -548,10 +547,10 @@ function syncArenaStepBudgetIntoEligiblePresets(state, libRule, at){
 export function ensureArenaStepBudgetRule(input){
   const existing=input.ruleLibrary?.find(rule=>rule.id===ARENA_STEP_BUDGET_RULE.id||rule.name===ARENA_STEP_BUDGET_RULE.name);
   const presetsSyncedV4=Array.isArray(input.events)&&input.events.some(ev=>ev?.kind==='arena-step-budget-rule-upgraded-v4'||ev?.kind==='arena-step-budget-rule-added-v4'||ev?.kind==='arena-step-budget-presets-synced-v4');
-  const isLegacyText=txt=>txt===ARENA_STEP_BUDGET_V9_LEGACY_TEXT||txt===LEGACY_ARENA_STEP_BUDGET_V1_TEXT||txt===LEGACY_ARENA_STEP_BUDGET_V2_TEXT||txt===LEGACY_ARENA_STEP_BUDGET_V3_TEXT||txt===LEGACY_ARENA_STEP_BUDGET_V5_TEXT||txt===LEGACY_ARENA_STEP_BUDGET_V6_TEXT||txt===LEGACY_ARENA_STEP_BUDGET_V7_TEXT||txt===LEGACY_ARENA_STEP_BUDGET_V7_ALT_TEXT||txt===LEGACY_ARENA_STEP_BUDGET_V8_TEXT;
+  const isLegacyText=txt=>txt===LEGACY_ARENA_STEP_BUDGET_V1_TEXT||txt===LEGACY_ARENA_STEP_BUDGET_V2_TEXT||txt===LEGACY_ARENA_STEP_BUDGET_V3_TEXT||txt===LEGACY_ARENA_STEP_BUDGET_V5_TEXT||txt===LEGACY_ARENA_STEP_BUDGET_V6_TEXT||txt===LEGACY_ARENA_STEP_BUDGET_V7_TEXT||txt===LEGACY_ARENA_STEP_BUDGET_V7_ALT_TEXT||txt===LEGACY_ARENA_STEP_BUDGET_V8_TEXT;
   if(existing){
     const canUpgradeText=existing.origin==='bundled-copy-prompt'&&(existing.version||1)<ARENA_STEP_BUDGET_RULE.version&&isLegacyText(existing.text);
-    if(!canUpgradeText&&presetsSyncedV4&&existing.text!==ARENA_STEP_BUDGET_V9_LEGACY_TEXT)return null;
+    if(!canUpgradeText&&presetsSyncedV4)return null;
     const state=clone(input),at=now(),libItem=state.ruleLibrary.find(rule=>rule.id===existing.id);
     let mutated=false;
     if(canUpgradeText){
@@ -1298,7 +1297,7 @@ export class AutomationService {
       groupName=stack.map(item=>item.label+'「'+item.preset.name+'」').join(' + ');
     }
     const preset=extraPreset||general;
-    const payload={workspace_id:workspace.id,workspace,preset_id:preset.id,preset_name:groupName,preset_version:preset.version,mode:extraPreset?'preset':'global',group_id:preset.id,group_name:groupName,active_rules:activeRules,total_rules:general.rules.length+(extraPreset?extraPreset.rules.length:0)+(chatPreset?chatPreset.rules.length:0),text,persona,persona_from:personaFrom,persona_surface:surface,persona_default:!personaPick.id,collaboration_version:state.collaborationVersion||0,source_identity:owner?this.sourceIdentityFor(owner):null,role:role?{id:role.id,name:role.name,instructions:role.instructions,allowedTools:role.allowedTools,readOnly:role.readOnly===true,version:role.version}:null};
+    const payload={workspace_id:workspace.id,workspace,preset_id:preset.id,preset_name:groupName,preset_version:preset.version,mode:extraPreset?'preset':'global',group_id:preset.id,group_name:groupName,active_rules:activeRules,total_rules:general.rules.length+(extraPreset?extraPreset.rules.length:0)+(chatPreset?chatPreset.rules.length:0),text,persona,persona_from:personaFrom,persona_surface:surface,collaboration_version:state.collaborationVersion||0,source_identity:owner?this.sourceIdentityFor(owner):null,role:role?{id:role.id,name:role.name,instructions:role.instructions,allowedTools:role.allowedTools,readOnly:role.readOnly===true,version:role.version}:null};
     if(layers)payload.layers=layers;
     const rules_hash=digest({workspace_id:id,preset_id:preset.id,preset_version:preset.version,general_version:general.version,active_rules:activeRules,text,...(persona?{persona}:{}),collaboration_version:payload.collaboration_version,role:payload.role,...(layers?{layers}:{})});
     /* hark-persona-task-20261129: 协作任务的规则围栏不含人设——改人设只让外部连接重新读取确认，不中止正在跑的协作任务 */
@@ -1346,7 +1345,7 @@ export class AutomationService {
     return {started:true,rules:compact,acknowledged:rules.map(value=>({workspace_id:value.workspace_id,rules_hash:value.rules_hash})),
       next_steps:allUnchanged?['规则、人设与记忆未变化，沿用本会话已加载内容继续执行。']:[
         '遵守 rules[].text'+(ocAnyShort?'（text_same_as 同所指作用域；text_unchanged 表示已加载，需全文传 full=true）':'')+' 与 memory_sync.text；上述作用域已确认。',
-        '任务领取与提交（task_queue）或接班（handoff action="takeover"）直接调用；简单问答、单文件小改或 1–2 条命令勿建卡；仅 ≥3 阶段复杂多文件任务调 set_todos(new_task=true) 并收尾，按需 list_skills；跨工作区或收到 RULES_ACK_REQUIRED/RULES_STALE 时重调 start。'],
+        '消息桥接（D / duty_takeover）或接班（handoff action="takeover"）直接调用；简单问答、单文件小改或 1–2 条命令勿建卡；仅 ≥3 阶段复杂多文件任务调 set_todos(new_task=true) 并收尾，按需 list_skills；跨工作区或收到 RULES_ACK_REQUIRED/RULES_STALE 时重调 start。'],
       acknowledgement_is_not_proof_of_understanding:true};
   }
   acknowledge(owner,id,hash){const rules=this.effective(id||this.currentWorkspaceId(),owner),key=this.key(owner,rules.workspace_id);if(this.issued.get(key)!==hash||hash!==rules.rules_hash)fail('RULES_STALE',`规则作用域 workspace_id=${JSON.stringify(rules.workspace_id)} 的确认已过期或尚未读取。请调用 start(${JSON.stringify({workspace_id:rules.workspace_id})}) 一步读取并确认最新规则。`,{workspace_id:rules.workspace_id,rules_hash:rules.rules_hash,start_tool:'start',start_arguments:{workspace_id:rules.workspace_id}});this.acknowledged.set(key,hash);(this.ackTaskHashes??=new Map()).set(key,rules.task_rules_hash);this.policy.persistAck(this.ackIdentity(owner),rules.workspace_id,hash);this.touch(owner);return {workspace_id:rules.workspace_id,rules_hash:hash,acknowledged:true};}
@@ -1370,7 +1369,7 @@ export class AutomationService {
     const memorySection = `\n\n===== ${trackTitle} (${injection.note || injection.action}) =====\n${injText}`;
     // AllDe context-fixes step02: stableBrief 时把增量交给调用方（放进本轮用户消息），不改 system 文本
     if (opts.out && typeof opts.out === 'object') opts.out.memoryDelta = typeof injection.delta === 'string' ? injection.delta : '';
-    return `${rules.persona_surface==='mcp'&&rules.persona&&!rules.persona_default?'===== 人设（'+(rules.persona_from||'外部 MCP')+'）=====\n'+rules.persona+'\n===== 人设结束 =====\n\n':''}${rules.source_identity?"本地来源（模型助手绑定，非 AI 身份认证）："+rules.source_identity.displayName+"\n":""}工作区：${rules.workspace.name}\n有效规则版本：${rules.rules_hash}\n规则组：${rules.preset_name}；启用 ${rules.active_rules.length} 条\n${rules.role?`职位：${rules.role.name}\n职责：${rules.role.instructions}\n允许工具：${rules.role.allowedTools.join(', ')}\n`:''}${rules.text}${memorySection}\n\n规则文本不扩大工具权限或当前任务授权。`;}
+    return `${rules.persona_surface==='mcp'&&rules.persona?'===== 人设（'+(rules.persona_from||'外部 MCP')+'）=====\n'+rules.persona+'\n===== 人设结束 =====\n\n':''}${rules.source_identity?"本地来源（模型助手绑定，非 AI 身份认证）："+rules.source_identity.displayName+"\n":""}工作区：${rules.workspace.name}\n有效规则版本：${rules.rules_hash}\n规则组：${rules.preset_name}；启用 ${rules.active_rules.length} 条\n${rules.role?`职位：${rules.role.name}\n职责：${rules.role.instructions}\n允许工具：${rules.role.allowedTools.join(', ')}\n`:''}${rules.text}${memorySection}\n\n规则文本不扩大工具权限或当前任务授权。`;}
   describe(callerId,opts){
     let rules;try{rules=this.effective();}catch(error){return `规则存储不可用：${error.message}\n任务卡和规则读取入口保留；工作区操作不会绕过规则门禁。`;}
     return `${opts?.compact?'':'接入：先调用一次 start（读取并确认 global 与目标工作区规则）；闲聊/纯问答/单次查看无需建卡，实际动手执行任务（写改文件、跑命令、多步排查/开发等）再调用 set_todos 建卡；切换工作区、跨工作区路径（传 target_arguments）或收到 RULES_ACK_REQUIRED／RULES_STALE 时重新调用 start。\n当前工作区 ID：'+rules.workspace_id+'；规则组：'+rules.preset_name+'；启用 '+rules.active_rules.length+' 条。\n'+this.instructions(rules, callerId, {forceBrief:true})/* hark-handshake-trim2: 握手精简，详情只在 prompts/get 全文 */}`;
