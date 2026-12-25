@@ -203,7 +203,7 @@ window.mountBlueprint = function (api) {
   function collectOverlayCutouts(slotRect) {
     const out = [];
     if (!slotRect.width || !slotRect.height) return out;
-    const overlays = document.querySelectorAll('dialog[open],:popover-open:not(.ad-wv-tip),.ad-wv-tip.is-visible,.tc-morepanel,.tc-nsearch,.tc-cmenu');
+    const overlays = document.querySelectorAll('dialog[open],:popover-open:not(.ad-wv-tip),.ad-wv-tip.is-visible,.tc-morepanel,.tc-nsearch,.tc-cmenu,.tc-wpop');
     for (const ov of overlays) {
       const b = ov.getBoundingClientRect?.();
       if (!b || !b.width || !b.height) continue;
@@ -447,9 +447,10 @@ window.mountBlueprint = function (api) {
 
   // ---------------- Graph Helpers ----------------
   const roleDisplayOf = n => {
+    if (n.roleName) return n.roleName;
     const prefix = n.collabMemberName ? `@${n.collabMemberName} · ` : '';
     const t = fmt(n.summary || n.task);
-    return prefix + (t || '点击对话推进');
+    return prefix + (t || '未设岗位');
   };
   const nodeHeaderState = s => {
     if (s === 'running') return '工作中';
@@ -618,33 +619,104 @@ window.mountBlueprint = function (api) {
     ]);
   }
 
+  let rolePop = null;
+  function closeRolePop() {
+    if (rolePop) {
+      rolePop.box.remove();
+      rolePop = null;
+      syncInput();
+    }
+  }
+  document.addEventListener('pointerdown', ev => {
+    if (rolePop && !rolePop.box.contains(ev.target) && !ev.target.closest?.(`.tc-node[data-id="${CSS.escape(rolePop.id)}"] .tc-widget[data-w="role"]`)) {
+      closeRolePop();
+    }
+  }, true);
+  window.addEventListener('blur', () => closeRolePop());
+
+  function pickModelAt(anchor, options) {
+    const b = anchor?.getBoundingClientRect?.();
+    const webviewAnchor = b && {
+      left: b.left / innerWidth,
+      right: b.right / innerWidth,
+      top: b.top / innerHeight,
+      bottom: b.bottom / innerHeight
+    };
+    return call('blueprint', { op: 'pickModelShared', ...(options || {}), webviewAnchor });
+  }
+
   function openNodeRolePicker(n, anchor) {
     if (!n) return;
     if (busy(n)) {
       toast('节点正在执行，请先停止后再修改岗位。', true);
       return;
     }
-    const r = anchor?.getBoundingClientRect?.();
-    const cx = r ? r.left : innerWidth / 2;
-    const cy = r ? r.bottom + 4 : innerHeight / 2;
-    const members = state?.collabMembers || [];
-    const items = [
-      { head: `岗位 / 承接成员 · ${displayNameOf(n)}` },
-      {
-        label: `${!n.collabMemberId ? '✓ ' : '　'}默认（不指定成员）`,
-        run: () => void send('edit', { nodeId: n.id, collabMemberId: '' })
-      },
-      ...members.map(m => ({
-        label: `${n.collabMemberId === m.id ? '✓ ' : '　'}${[m.name, m.roleName].filter(Boolean).join(' · ')}`,
-        run: () => void send('edit', { nodeId: n.id, collabMemberId: m.id })
-      })),
-      { sep: true },
-      {
-        label: '编辑节点名称与任务说明…',
-        run: () => editNode(n.id)
-      }
-    ];
-    stage.showMenu(cx, cy, items);
+    if (rolePop && rolePop.id === n.id) {
+      closeRolePop();
+      return;
+    }
+    closeRolePop();
+    stage.closeMenus?.();
+    const roles = (state?.roles || []).filter(r => r && r.id && r.id !== 'observer' && r.name);
+    if (!roles.length) {
+      editNode(n.id);
+      return;
+    }
+    const box = el('div', 'tc-wpop tc-wedit');
+    box.setAttribute('role', 'listbox');
+    box.dataset.kind = 'role';
+    box.dataset.id = n.id;
+    box.tabIndex = -1;
+    for (const t of ['pointerdown', 'mousedown', 'dblclick', 'click', 'contextmenu', 'wheel']) {
+      box.addEventListener(t, ev => ev.stopPropagation());
+    }
+    const list = el('div', 'tc-wpop-list');
+    const rows = [];
+    let focus = 0;
+    const focusRow = (i, reveal) => {
+      if (!rows.length) return;
+      focus = Math.max(0, Math.min(rows.length - 1, i));
+      rows.forEach((rowEl, k) => rowEl.classList.toggle('focused', k === focus));
+      if (reveal) rows[focus].scrollIntoView({ block: 'nearest' });
+    };
+    const pick = roleId => {
+      closeRolePop();
+      void send('edit', { nodeId: n.id, roleId });
+    };
+    for (const r of roles) {
+      const sel = r.id === n.roleId;
+      const rowEl = el('div', 'tc-wpop-row' + (sel ? ' selected' : ''));
+      rowEl.setAttribute('role', 'option');
+      rowEl.setAttribute('aria-selected', String(sel));
+      rowEl.dataset.value = r.id;
+      rowEl.append(el('span', 'tc-wpop-check', sel ? '✓' : ''), el('span', 'tc-wpop-name', r.name));
+      rowEl.onclick = () => pick(r.id);
+      rowEl.onmousemove = () => focusRow(rows.indexOf(rowEl), false);
+      list.append(rowEl);
+      rows.push(rowEl);
+      if (sel) focus = rows.length - 1;
+    }
+    box.append(el('div', 'tc-wpop-head', '岗位'), list);
+    box.addEventListener('keydown', ev => {
+      ev.stopPropagation();
+      if (ev.isComposing) return;
+      if (ev.key === 'ArrowDown') { ev.preventDefault(); focusRow(focus + 1, true); }
+      else if (ev.key === 'ArrowUp') { ev.preventDefault(); focusRow(focus - 1, true); }
+      else if (ev.key === 'Enter') { ev.preventDefault(); rows[focus]?.click(); }
+      else if (ev.key === 'Escape' || ev.key === 'Tab') { ev.preventDefault(); closeRolePop(); }
+    });
+    box.addEventListener('keyup', ev => ev.stopPropagation());
+    document.body.append(box);
+    rolePop = { id: n.id, box };
+    focusRow(focus, true);
+    const rect = anchor.getBoundingClientRect();
+    const w = Math.max(200, rect.width);
+    box.style.minWidth = w + 'px';
+    const h = box.offsetHeight;
+    box.style.left = Math.max(4, Math.min(rect.left, innerWidth - box.offsetWidth - 4)) + 'px';
+    box.style.top = (rect.bottom + 4 + h <= innerHeight - 4 ? rect.bottom + 4 : Math.max(4, rect.top - 4 - h)) + 'px';
+    box.focus();
+    syncInput();
   }
 
   async function openNodeModelPicker(n, anchor) {
@@ -653,34 +725,24 @@ window.mountBlueprint = function (api) {
       toast('节点正在执行，请先停止后再切换模型。', true);
       return;
     }
-    const r = anchor?.getBoundingClientRect?.();
-    const cx = r ? r.left : innerWidth / 2;
-    const cy = r ? r.bottom + 4 : innerHeight / 2;
-    let models = [];
+    closeRolePop();
+    stage.closeMenus?.();
     try {
-      const res = await call('blueprint', { op: 'listModels' });
-      if (Array.isArray(res?.models)) models = res.models;
-    } catch {}
-    const curVendor = n.model?.vendor || '';
-    const curId = n.model?.id || '';
-    const items = [
-      { head: `模型 · ${displayNameOf(n)}` },
-      {
-        label: `${!n.model ? '✓ ' : '　'}跟随对话（默认）`,
-        run: () => void send('edit', { nodeId: n.id, model: null })
-      },
-      ...models.map(m => {
-        const active = curVendor === m.vendor && curId === m.id;
-        return {
-          label: `${active ? '✓ ' : '　'}${m.name || m.id}`,
-          run: () => void send('edit', { nodeId: n.id, model: { vendor: m.vendor, id: m.id, name: m.name || m.id } })
-        };
-      })
-    ];
-    if (!models.length) {
-      items.push({ label: '暂无可选模型', disabled: true });
+      const r = await pickModelAt(anchor, {
+        current: n.model && n.model.id ? n.model : undefined,
+        title: '换模型 · ' + displayNameOf(n),
+        extras: [{ key: 'follow', label: '跟随对话', description: '和当前蓝图对话所选模型保持一致' }],
+        extraSelected: !n.model ? 'follow' : undefined
+      });
+      if (!r) return;
+      if (r.extra === 'follow') {
+        void send('edit', { nodeId: n.id, model: null });
+      } else if (r.vendor && r.id) {
+        void send('edit', { nodeId: n.id, model: { vendor: r.vendor, id: r.id, name: r.name || r.id } });
+      }
+    } catch (err) {
+      toast(String(err?.message || err), true);
     }
-    stage.showMenu(cx, cy, items);
   }
 
   // ---------------- Version Switcher & Reset Popover ----------------

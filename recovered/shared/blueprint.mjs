@@ -541,7 +541,7 @@ function syncBlueprintDiskFiles(p, attachmentStore, resolveMember) {
 }
 
 // 极简位置感提示词：不塞全图长表、不塞上游原始长 JSON、不说教，需要细节时由 Agent 按需读文件。
-function buildNodeInstructions(p, n, { readOnly, collabMember, structChanged }) {
+function buildNodeInstructions(p, n, { readOnly, collabMember, role, structChanged }) {
   const upstream = prerequisites(p, n);
   const upLines = upstream.map(u => {
     const sum = u.summary || extractSummaryText(u.lastAnswer || '', 220);
@@ -559,11 +559,12 @@ function buildNodeInstructions(p, n, { readOnly, collabMember, structChanged }) 
   const lines = [
     '<blueprint_context>',
     `蓝图：${safeTitle}（目录：${p.root}）`,
-    `当前节点：${n.number}「${n.name}」${collabMember ? ` · 协作成员「${collabMember.name}」` : ''}${readOnly ? ' · 只读规划' : ''}`,
+    `当前节点：${n.number}「${n.name}」${role ? ` · 岗位「${role.name}」` : ''}${collabMember ? ` · 协作成员「${collabMember.name}」` : ''}${readOnly ? ' · 只读规划' : ''}`,
     `本卡任务：${safeTask}`
   ];
-  if (collabMember?.roleInstructions) {
-    lines.push(`成员职责：${String(collabMember.roleInstructions).trim().slice(0, 1000).replaceAll('@', '＠')}`);
+  const roleInstr = role?.instructions || collabMember?.roleInstructions || '';
+  if (roleInstr) {
+    lines.push(`岗位职责：${String(roleInstr).trim().slice(0, 1000).replaceAll('@', '＠')}`);
   }
   if (upLines.length) {
     lines.push(`前置结论：\n${upLines.join('\n')}`);
@@ -804,6 +805,29 @@ export function createBlueprint({
     } catch {
       return [];
     }
+  }
+
+  function listRoles() {
+    try {
+      const st = service?.read?.() || {};
+      const roles = Array.isArray(st.roles) ? st.roles : [];
+      return roles
+        .filter(r => r && r.id && r.id !== 'observer' && r.name)
+        .map(r => ({
+          id: String(r.id),
+          name: String(r.name),
+          instructions: String(r.instructions || '')
+        }));
+    } catch {
+      return [];
+    }
+  }
+
+  function resolveRole(roleId) {
+    if (!roleId) return null;
+    const id = String(roleId).trim();
+    if (!id) return null;
+    return listRoles().find(r => r.id === id) || null;
   }
 
   function resolveCollabMember(ref) {
@@ -1451,11 +1475,13 @@ export function createBlueprint({
 
   const displayNodeFor = p => ({ chat, lastAnswer, pendingKind, versions, ...item }) => {
     const mem = item.collabMemberId ? resolveCollabMember(item.collabMemberId) : null;
+    const role = item.roleId ? resolveRole(item.roleId) : null;
     return {
       ...item,
       summary: item.summary || extractSummaryText(lastAnswer || ''),
       enabled: !item.skipped,
       permission: chat?.permissions?.mode,
+      roleName: role?.name || '',
       collabMemberName: mem?.name || '',
       effectiveModel: effectiveModelForNode(p, item),
       versions: (versions || []).map(({ version, label, createdAt, msgCount }) => ({ version, label, createdAt, msgCount: msgCount || 0 }))
@@ -1511,6 +1537,7 @@ export function createBlueprint({
       root: rootNow(),
       storageError,
       rootAvailable: !target || !!hasRoot(target.root),
+      roles: listRoles().map(({ id, name }) => ({ id, name })),
       collabMembers: listCollabMembers().map(({ id, name, roleName, modelName }) => ({ id, name, roleName, modelName })),
       recent: projectId ? (target ? [summarizeRecentProject(target)] : []) : projects.map(summarizeRecentProject)
     };
@@ -2300,6 +2327,7 @@ export function createBlueprint({
       instructions: buildNodeInstructions(p, n, {
         readOnly,
         collabMember,
+        role: resolveRole(n.roleId),
         structChanged
       }),
       onStreamText(accum) {
@@ -2922,13 +2950,17 @@ export function createBlueprint({
     const { op, id, nodeId } = input;
     if (op === 'open' || op === 'state') return snapshot();
     if (op === 'input') return layoutInput(input);
-    if (op === 'listModels') {
-      const list = await modelOptions();
-      return {
-        models: (Array.isArray(list) ? list : [])
-          .filter(m => m && m.vendor && m.id)
-          .map(m => ({ vendor: m.vendor, id: m.id, name: m.name || m.id }))
-      };
+    /* model-picker-unify: 与团队协作/Chat 共用工作台原生模型选择器 */
+    if (op === 'pickModelShared') {
+      return (await vscode.commands.executeCommand('allde.chat.pickModel', {
+        webviewAnchor: input.webviewAnchor,
+        current: input.current && typeof input.current === 'object' ? input.current : undefined,
+        title: typeof input.title === 'string' ? input.title.slice(0, 80) : '',
+        multi: input.multi === true,
+        extras: Array.isArray(input.extras) ? input.extras : undefined,
+        extraSelected: typeof input.extraSelected === 'string' ? input.extraSelected : undefined,
+        toolItems: Array.isArray(input.toolItems) ? input.toolItems : undefined
+      })) ?? null;
     }
 
     // 1. Cross-module: Fork an active Main Chat session directly into Blueprint as completed root N0
@@ -3571,6 +3603,7 @@ export function createBlueprint({
         if (input.readOnly === false) unlockNodeReadOnly(current, n);
         else n.readOnly = true;
       }
+      if (input.roleId !== undefined) n.roleId = text(input.roleId, 120);
       if (input.collabMemberId !== undefined) n.collabMemberId = text(input.collabMemberId, 120);
       if (input.model === null) {
         delete n.model;
