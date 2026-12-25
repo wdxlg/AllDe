@@ -130,8 +130,15 @@ var BridgeTaskStore = class {
   ownerAttribution = /* @__PURE__ */ new Map();
   /** task-system-truth: owner -> time its MCP session ended (display only; a dropped session is not an interrupted job). */
   ownerDisconnectedAt = /* @__PURE__ */ new Map();
+  snapshotVersion = 0;
+  _snapshotCache = null;
+  bumpSnapshot() {
+    this.snapshotVersion += 1;
+    this._snapshotCache = null;
+  }
   /** Durable per-task records. Never delete another workspace or a task memory on startup. */
   configurePersistence(dataDirectory, workspaceRoot) {
+    this.bumpSnapshot();
     this.tasks.clear();
     this.currentByOwner.clear();
     this.overviewBySession.clear();
@@ -184,6 +191,7 @@ var BridgeTaskStore = class {
     if (!owner) return;
     this.activeCallsByOwner.set(owner, (this.activeCallsByOwner.get(owner) ?? 0) + 1);
     this.touchOwner(owner);
+    this.bumpSnapshot();
   }
   endOwnerActivity(owner) {
     if (!owner) return;
@@ -194,6 +202,7 @@ var BridgeTaskStore = class {
     const attributed = this.ownerAttribution.get(owner);
     const seen = attributed ? this.activityByTask.get(attributed) : void 0;
     if (seen) seen.at = this.now();
+    this.bumpSnapshot();
   }
   /** task-system-truth: newest evidence that a card's dialogue is still working (card write or attributed tool call). */
   lastActivityAt(task) {
@@ -251,6 +260,7 @@ var BridgeTaskStore = class {
     if (guessed) this.ownerGuessed.add(owner); else this.ownerGuessed.delete(owner);
     while (this.ownerGuessed.size > 1024) this.ownerGuessed.delete(this.ownerGuessed.values().next().value);
     while (this.ownerAttribution.size > 1024) this.ownerAttribution.delete(this.ownerAttribution.keys().next().value);
+    this.bumpSnapshot();
     return task.id;
   }
   isOwnerBusy(owner) {
@@ -269,7 +279,7 @@ var BridgeTaskStore = class {
     if (!task || typeof owner !== "string" || owner.startsWith("native-chat:") || task.owner !== owner) return void 0;
     if (!task.overviewSessionId) {
       task.overviewSessionId = this.dialogueIdFor(owner) ?? (0, import_node_crypto20.randomUUID)();
-      this.persist();
+      this.persist([task]);
     }
     return task.overviewSessionId;
   }
@@ -303,9 +313,12 @@ var BridgeTaskStore = class {
       if (task.owner === owner && isActive(task.state)) task.updatedAt = at;
     }
   }
-  persist() {
+  persist(onlyTasks = null) {
+    this.bumpSnapshot();
     this.checkpointFingerprints ??= new Map();
-    for (const task of this.tasks.values()) {
+    const list = onlyTasks ? onlyTasks : this.tasks.values();
+    for (const task of list) {
+      if (!task) continue;
       const serialized = JSON.stringify(task);
       if (this.checkpointFingerprints.get(task.id) === serialized) continue;
       if (task.memory) {
@@ -331,7 +344,7 @@ var BridgeTaskStore = class {
     // task-calls: the card keeps its own call history (the task detail view reads it); the status snapshot only carries the newest 24.
     const prev = (task.toolEvents || []).find(e => e.id === event.id);
     task.toolEvents = [...(task.toolEvents || []).filter(e => e.id !== event.id), prev ? { ...prev, ...event } : event].slice(-400);
-    this.persist();
+    this.persist([task]);
   }
   /** Retention is explicit; elapsed time never deletes completed or unfinished work. */
   pruneTerminal() { return 0; }
@@ -358,15 +371,17 @@ var BridgeTaskStore = class {
         throw new Error("Running, planning and awaiting-sync tasks cannot be cleared here. Blocked or interrupted tasks require explicit warning.");
       }
     }
+    const clearedTasks = [];
     for (const { id } of requests) {
       const task = this.tasks.get(id);
       task.displayDeleted = true;
       task.displayDeletedAt = this.now();
       if (this.currentByOwner.get(task.owner) === id) this.currentByOwner.delete(task.owner);
       if (this.selectedId === id) this.selectedId = void 0;
+      clearedTasks.push(task);
     }
     if (!this.selectedId) this.selectedId = [...this.tasks.values()].filter((t) => !t.displayDeleted).at(-1)?.id;
-    this.persist();
+    this.persist(clearedTasks);
     return requests.length;
   }
   deleteTaskDisplay(taskId) {
@@ -374,6 +389,7 @@ var BridgeTaskStore = class {
     if (taskId.startsWith("live:")) {
       const owners = this.liveClusterOwners.get(taskId) ?? [];
       for (const owner of owners) this.liveDismissed.set(owner, this.liveDialogues.get(owner)?.lastAt ?? this.now());
+      this.bumpSnapshot();
       return owners.length > 0;
     }
     const task = this.tasks.get(taskId);
@@ -386,7 +402,7 @@ var BridgeTaskStore = class {
     if (this.selectedId === taskId) {
       this.selectedId = [...this.tasks.values()].filter((t) => !t.displayDeleted).at(-1)?.id;
     }
-    this.persist();
+    this.persist([task]);
     return true;
   }
   /** Local UI only (「复制记忆后接班」): clone a card with its progress and a full copy of its memory folder.
@@ -450,7 +466,7 @@ var BridgeTaskStore = class {
     this.tasks.set(task.id, task);
     this.currentByOwner.set(task.owner, task.id);
     this.selectedId = task.id;
-    this.persist();
+    this.persist(dirtyTasks);
     return this.publicTask(task);
   }
   /** Local UI only: mark confirmed, genuinely stale work interrupted without deleting its task card. */
@@ -889,6 +905,7 @@ var BridgeTaskStore = class {
       todos: copyTodos(todos),
       history: [...previous?.history ?? [], { revision, at, state, completed: todos.filter((t) => t.status === "completed").length, total: todos.length, removed: copyTodos(removed), ...handingOff ? { handoff: true } : {} }].slice(-this.maxHistory)
     };
+    const dirtyTasks = [task];
     const isStartingTask = todos.length > 0 && (!previous || (previous.state === "waiting_plan" && !previous.todos.length));
     if (isStartingTask) {
       // A dialogue shows one card: its newest task hides the display of every earlier card of the same
@@ -902,10 +919,11 @@ var BridgeTaskStore = class {
         if (t.id === taskId || t.displayDeleted || !sameDialogue || isAwaitingUser(t)) continue;
         // task-system-truth: an unfinished card is not hidden when its dialogue starts a new task; it stays visible
         // as interrupted ("superseded") so unfinished work never silently disappears from the panel.
-        if (!isTerminal(t.state)) { if (!t.supersededAt) { t.supersededAt = at; t.supersededBy = taskId; } continue; }
+        if (!isTerminal(t.state)) { if (!t.supersededAt) { t.supersededAt = at; t.supersededBy = taskId; dirtyTasks.push(t); } continue; }
         t.displayDeleted = true;
         t.displayDeletedAt = at;
         t.displayDeletedReason = "superseded";
+        dirtyTasks.push(t);
         if (this.currentByOwner.get(t.owner) === t.id && t.owner !== owner) this.currentByOwner.delete(t.owner);
       }
     }
@@ -947,7 +965,7 @@ var BridgeTaskStore = class {
       this.overviewBySession.set(sessionKey, overview);
     }
     this.selectedId = task.id;
-    this.persist();
+    this.persist(dirtyTasks);
     return this.publicTask(task);
   }
   /** Transient progress may link by capability, but cannot claim completion or steal selection. */
@@ -972,7 +990,7 @@ var BridgeTaskStore = class {
       ...value.phase !== void 0 ? { phase: value.phase } : {},
       ...value.message !== void 0 ? { message: value.message } : {}
     };
-    this.persist();
+    this.persist([task]);
   }
   clearProgress() {
     let cleared = 0;
@@ -1053,7 +1071,7 @@ var BridgeTaskStore = class {
     task.questions = [...task.questions ?? [], question];
     this.bindActiveTurnToTask(owner, task);
     task.updatedAt = this.now();
-    this.persist();
+    this.persist([task]);
     return { task, question };
   }
   askQuestions(owner, input, dutyRequestId) {
@@ -1076,7 +1094,7 @@ var BridgeTaskStore = class {
     task.questions = [...task.questions ?? [], ...questions];
     this.bindActiveTurnToTask(owner, task);
     task.updatedAt = this.now();
-    this.persist();
+    this.persist([task]);
     return { task, batchId, questions };
   }
   batchStatus(taskId, batchId) {
@@ -1102,7 +1120,7 @@ var BridgeTaskStore = class {
     question.status = "answered";
     question.answer = { optionId: selection?.id ?? null, label: selection?.label ?? "自定义回答", text: custom || selection?.label, at: this.now() };
     task.updatedAt = this.now();
-    this.persist();
+    this.persist([task]);
     try { globalThis.__ocRefreshBridgeTasksNow?.(); } catch {}
     try { globalThis.__ocRefreshSessionStateColors?.(); } catch {}
     const key = taskId + ":" + questionId;
@@ -1127,7 +1145,7 @@ var BridgeTaskStore = class {
       if (!(ids.batch_id ? q.batchId === ids.batch_id : q.id === ids.question_id)) continue;
       if (q.status === "pending" || (q.status === "answered" && !q.deliveredAt)) { q.status = "cancelled"; changed = true; }
     }
-    if (changed) { task.updatedAt = this.now(); this.persist(); globalThis.__ocRefreshBridgeTasksNow?.(); }
+    if (changed) { task.updatedAt = this.now(); this.persist([task]); globalThis.__ocRefreshBridgeTasksNow?.(); }
   }
   /** Hold the original MCP request open; check every three seconds and wake
    * immediately on the answer event. An explicit timeout remains optional for
@@ -1240,34 +1258,109 @@ var BridgeTaskStore = class {
   }
   snapshot() {
     this.pruneTerminal();
+    let showUntracked = false;
+    try { showUntracked = globalThis.process?.env?.ALLDE_SHOW_UNTRACKED === "1"; } catch {}
+    const now = this.now();
+    const cached = this._snapshotCache;
+    if (
+      cached &&
+      cached.version === this.snapshotVersion &&
+      cached.showUntracked === showUntracked &&
+      cached.selectedId === this.selectedId &&
+      cached.activeCallsSize === this.activeCallsByOwner.size &&
+      now >= cached.at &&
+      now - cached.at < 500
+    ) {
+      return cached.value;
+    }
     // task-system-truth: external MCP activity without any card is listed too (display-only live:* rows), so work done
     // without set_todos never leaves the panel empty. liveDialogueEntries() was defined but never wired in before.
     let live = [];
     // hark-duty-20261127: 只连了 MCP、没建任务卡的对话不再当成任务列出（ALLDE_SHOW_UNTRACKED=1 可恢复）
-    try { if (globalThis.process?.env?.ALLDE_SHOW_UNTRACKED === "1") live = this.liveDialogueEntries(); } catch { live = []; }
+    if (showUntracked) { try { live = this.liveDialogueEntries(); } catch { live = []; } }
     // taskcard-dedupe-20261215: chat replies keep showing cards hidden by a newer task with their real final state
     // (the renderer cache alone could hold a stale "running 0/N" snapshot forever).
     const normArchiveTitle = (s) => {
       const clean = String(s || "").replace(/\s+/g, " ").trim().toLowerCase();
       return clean === "当前任务" ? "" : clean;
     };
-    const activeTasks = [...this.tasks.values()].filter((t) => !t.displayDeleted);
-    const replyArchive = [...this.tasks.values()].filter((t) => {
-      if (!(t.displayDeleted && t.displayDeletedReason === "superseded" && Array.isArray(t.chatRequestIds) && t.chatRequestIds.length && t.todos?.length)) return false;
-      const tTitle = normArchiveTitle(summarizeTaskTitle(void 0, t.title, t.todos));
-      const tSess = t.dutyChatSessionKey || t.chatSessionKey || this.ownerChatSessions?.get?.(t.owner) || "";
-      const replacedBySameTask = activeTasks.some((newer) => {
-        if (newer.id === t.id || (newer.creationSequence ?? 0) <= (t.creationSequence ?? 0)) return false;
+    const activeTasks = [];
+    const supersededCandidates = [];
+    for (const t of this.tasks.values()) {
+      if (!t.displayDeleted) activeTasks.push(t);
+      else if (t.displayDeletedReason === "superseded" && Array.isArray(t.chatRequestIds) && t.chatRequestIds.length && t.todos?.length) {
+        supersededCandidates.push(t);
+      }
+    }
+    // Pre-index activeTasks in O(M) so replyArchive dedupe is O(N + M) instead of O(N * M).
+    let replyArchive = [];
+    if (supersededCandidates.length) {
+      const forkedParentsBySess = new Map();
+      const forkedParentsByNativeOwner = new Map();
+      const maxSeqBySessTitle = new Map();
+      const maxSeqByNativeOwnerTitle = new Map();
+      const bumpMax = (map, key, seq, id) => {
+        const cur = map.get(key);
+        if (!cur || seq > cur.seq) map.set(key, { seq, id });
+      };
+      for (const newer of activeTasks) {
+        const nSeq = newer.creationSequence ?? 0;
         const nSess = newer.dutyChatSessionKey || newer.chatSessionKey || this.ownerChatSessions?.get?.(newer.owner) || "";
-        const sameConv = Boolean((tSess && nSess && tSess === nSess) || (String(t.owner || "").startsWith("native-chat:") && newer.owner === t.owner));
-        if (!sameConv) return false;
-        if (newer.forkedFrom?.taskId === t.id) return true;
         const nTitle = normArchiveTitle(summarizeTaskTitle(void 0, newer.title, newer.todos));
-        return Boolean(tTitle && nTitle && tTitle === nTitle);
-      });
-      return !replacedBySameTask;
-    }).slice(-48).map((t) => this.publicTask(t));
-    return { taskId: this.selectedId, tasks: [...live, ...[...this.tasks.values()].filter(t => !t.displayDeleted).reverse().map((t) => this.publicTask(t))], ...replyArchive.length ? { replyArchive } : {} };
+        const isNative = String(newer.owner || "").startsWith("native-chat:");
+        if (newer.forkedFrom?.taskId) {
+          const fk = newer.forkedFrom.taskId;
+          if (nSess) bumpMax(forkedParentsBySess, `${nSess}\0${fk}`, nSeq, newer.id);
+          if (isNative) bumpMax(forkedParentsByNativeOwner, `${newer.owner}\0${fk}`, nSeq, newer.id);
+        }
+        if (nTitle) {
+          if (nSess) bumpMax(maxSeqBySessTitle, `${nSess}\0${nTitle}`, nSeq, newer.id);
+          if (isNative) bumpMax(maxSeqByNativeOwnerTitle, `${newer.owner}\0${nTitle}`, nSeq, newer.id);
+        }
+      }
+      const kept = [];
+      for (const t of supersededCandidates) {
+        const tSeq = t.creationSequence ?? 0;
+        const tSess = t.dutyChatSessionKey || t.chatSessionKey || this.ownerChatSessions?.get?.(t.owner) || "";
+        const isNative = String(t.owner || "").startsWith("native-chat:");
+        let replaced = false;
+        if (tSess) {
+          const fp = forkedParentsBySess.get(`${tSess}\0${t.id}`);
+          if (fp && fp.id !== t.id && fp.seq > tSeq) replaced = true;
+        }
+        if (!replaced && isNative) {
+          const fp = forkedParentsByNativeOwner.get(`${t.owner}\0${t.id}`);
+          if (fp && fp.id !== t.id && fp.seq > tSeq) replaced = true;
+        }
+        if (!replaced) {
+          const tTitle = normArchiveTitle(summarizeTaskTitle(void 0, t.title, t.todos));
+          if (tTitle) {
+            if (tSess) {
+              const hit = maxSeqBySessTitle.get(`${tSess}\0${tTitle}`);
+              if (hit && hit.id !== t.id && hit.seq > tSeq) replaced = true;
+            }
+            if (!replaced && isNative) {
+              const hit = maxSeqByNativeOwnerTitle.get(`${t.owner}\0${tTitle}`);
+              if (hit && hit.id !== t.id && hit.seq > tSeq) replaced = true;
+            }
+          }
+        }
+        if (!replaced) kept.push(t);
+      }
+      replyArchive = kept.slice(-48).map((t) => this.publicTask(t));
+    }
+    const visibleReversed = [];
+    for (let i = activeTasks.length - 1; i >= 0; i--) visibleReversed.push(this.publicTask(activeTasks[i]));
+    const out = { taskId: this.selectedId, tasks: [...live, ...visibleReversed], ...replyArchive.length ? { replyArchive } : {} };
+    this._snapshotCache = {
+      version: this.snapshotVersion,
+      showUntracked,
+      selectedId: this.selectedId,
+      activeCallsSize: this.activeCallsByOwner.size,
+      at: now,
+      value: out
+    };
+    return out;
   }
   /**
    * AllDe「任务」：正在调用工具、却还没用 set_todos 建卡（或只剩已完成旧卡）的外部 MCP 对话，

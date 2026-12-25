@@ -6873,6 +6873,32 @@ window.OC_MP_EXTERNAL_CSS = true;
       }
       return String(hit.getAttribute("data-ad-tip") || "").trim();
     };
+    const pendingNodes = new Set();
+    let sanitizeRaf = 0;
+    const flushPendingSanitize = () => {
+      sanitizeRaf = 0;
+      if (!pendingNodes.size) return;
+      const batch = [];
+      for (const node of pendingNodes) {
+        if (!node || !node.isConnected) continue;
+        let covered = false;
+        for (let p = node.parentElement; p; p = p.parentElement) {
+          if (pendingNodes.has(p)) { covered = true; break; }
+        }
+        if (!covered) batch.push(node);
+      }
+      pendingNodes.clear();
+      for (const node of batch) sanitize(node);
+    };
+    const queueSanitize = (node) => {
+      if (!node || node.nodeType !== 1) return;
+      pendingNodes.add(node);
+      if (!sanitizeRaf) {
+        sanitizeRaf = typeof requestAnimationFrame === "function"
+          ? requestAnimationFrame(flushPendingSanitize)
+          : setTimeout(flushPendingSanitize, 16);
+      }
+    };
     const observeRoot = (root) => {
       if (!root || observedRoots.has(root)) return;
       observedRoots.add(root);
@@ -6888,7 +6914,7 @@ window.OC_MP_EXTERNAL_CSS = true;
               }
             } else if (m.type === "childList") {
               for (const added of m.addedNodes) {
-                if (added && added.nodeType === 1) sanitize(added);
+                if (added && added.nodeType === 1) queueSanitize(added);
               }
             }
           }
@@ -6903,11 +6929,13 @@ window.OC_MP_EXTERNAL_CSS = true;
           if (isSvgTitle(root)) { stripSvgTitle(root); return; }
           if (root.hasAttribute?.("title")) strip(root);
           if (root.shadowRoot) observeRoot(root.shadowRoot);
+          if (!root.firstElementChild) return;
         }
         if (typeof root.querySelectorAll === "function") {
-          for (const n of root.querySelectorAll("[title]")) strip(n);
-          for (const tn of root.querySelectorAll("title")) { if (isSvgTitle(tn)) stripSvgTitle(tn); }
-          for (const n of root.querySelectorAll("*")) { if (n.shadowRoot) observeRoot(n.shadowRoot); }
+          for (const n of root.querySelectorAll("[title], title")) {
+            if (isSvgTitle(n)) stripSvgTitle(n);
+            else if (n.hasAttribute?.("title")) strip(n);
+          }
         }
       } catch {}
     };

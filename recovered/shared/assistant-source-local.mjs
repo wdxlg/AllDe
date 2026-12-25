@@ -61,7 +61,7 @@ export function createLocalAssistantSourceLink(context, { bridge, workspaceHub, 
   const workspaceMcp = createLocalWorkspaceMcpLink({ bridge, workspaceHub, trusted, log });
   let disposed = false, busy = false, live = null, timer = null, warned = false;
   const state = () => {
-    const status = bridge?.getStatus?.(), workspace = workspaceHub?.store?.workspace, windowId = workspaceHub?.store?.windowId;
+    const status = bridge?.getConnectionSummary?.() ?? bridge?.getStatus?.(), workspace = workspaceHub?.store?.workspace, windowId = workspaceHub?.store?.windowId;
     if (!trusted() || status?.state !== 'running' || !status.publicUrl || !workspace?.id || workspace.id === 'empty' || !workspace.folders?.length || !windowId) return null;
     const address = String(status.publicUrl), target = new URL(address);
     if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password || target.hash) return null;
@@ -155,7 +155,7 @@ function createLocalWorkspaceMcpLink({ bridge, workspaceHub, trusted, log }) {
   const folder = path.join(process.env.ALLDE_SHARED_LOCALAPPDATA || process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'AllDeWorkspaceMcp', 'v1');
   let disposed = false, busy = false, live = null, warned = false;
   const state = () => {
-    const status = bridge?.getStatus?.(), workspace = workspaceHub?.store?.workspace, windowId = workspaceHub?.store?.windowId;
+    const status = bridge?.getConnectionSummary?.() ?? bridge?.getStatus?.(), workspace = workspaceHub?.store?.workspace, windowId = workspaceHub?.store?.windowId;
     if (!trusted() || status?.state !== 'running' || !status.publicUrl || !/^[a-f0-9]{64}$/i.test(workspace?.id || '') || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(windowId || '') || !workspace.folders?.length) return null;
     const address = String(status.publicUrl), target = new URL(address);
     if (!(target.protocol === 'https:' || target.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname)) || target.username || target.password || target.hash || address.length > 8192 || /[\x00-\x20]/.test(address)) return null;

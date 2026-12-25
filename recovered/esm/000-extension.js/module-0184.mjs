@@ -162,13 +162,14 @@ var WorkspaceHubController = class {
   async publishWindow() {
     if (this.disposed) return;
     await this.ensure();
-    const status = this.bridge.getStatus();
+    const status = this.bridge.getConnectionSummary?.() ?? this.bridge.getStatus();
+    const todos = status.todos ?? this.bridge.dispatcher?.snapshotTodos?.() ?? [];
     const value = {
       version: 1,
       windowId: this.store.windowId,
       workspace: this.store.workspace,
       updatedAt: Date.now(),
-      bridge: { state: status.state, provider: status.tunnelProvider, domain: status.domain, localPort: status.localPort, connected: status.connected, todos: status.todos },
+      bridge: { state: status.state, provider: status.tunnelProvider, domain: status.domain, localPort: status.localPort, connected: status.connected, todos },
       activeChats: [],
       syncError: this.syncError,
       instanceId: this.instanceId,
@@ -180,7 +181,7 @@ var WorkspaceHubController = class {
   async snapshot() {
     await this.ensure();
     const windows = await this.store.listWindows();
-    const ownPublicUrl = this.bridge.getStatus().publicUrl ?? "";
+    const ownPublicUrl = (this.bridge.getConnectionSummary?.() ?? this.bridge.getStatus()).publicUrl ?? "";
     return { currentWindowId: this.store.windowId, currentInstanceId: this.instanceId, workspaceId: this.store.workspace.id, dataFolder: this.store.root, ownPublicUrl, syncEnabled: vscode21.workspace.getConfiguration("allde").get("chat.sharedHistory", true), windows, chats: await this.store.listChats(windows) };
   }
   refresh() {
@@ -237,7 +238,7 @@ var WorkspaceHubController = class {
     return "\u5DF2\u8BF7\u6C42\u6240\u5C5E\u7A97\u53E3\u590D\u5236\u5730\u5740\uFF1B\u8BE5\u7A97\u53E3\u4F1A\u628A\u5B8C\u6574\u5730\u5740\u5199\u5165\u526A\u8D34\u677F\u3002";
   }
   async copyOwnPublicUrl() {
-    const status = this.bridge.getStatus();
+    const status = this.bridge.getConnectionSummary?.() ?? this.bridge.getStatus();
     if (status.state !== "running" || !status.publicUrl) throw new Error("\u672C\u7A97\u53E3\u7684 Bridge \u672A\u8FD0\u884C\u3002");
     await vscode21.env.clipboard.writeText(status.publicUrl);
     return "\u5DF2\u590D\u5236\u5B8C\u6574\u5730\u5740\uFF0C\u8BF7\u50CF\u5BC6\u7801\u4E00\u6837\u4FDD\u7BA1\u3002";

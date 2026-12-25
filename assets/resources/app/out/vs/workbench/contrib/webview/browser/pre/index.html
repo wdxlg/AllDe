@@ -5,7 +5,7 @@
 	<meta charset="UTF-8">
 
 	<meta http-equiv="Content-Security-Policy"
-		content="default-src 'none'; script-src 'sha256-LhKMcafg1N1ssH6R0no2owP3aHcYMeP7hi0w/mDmrPo=' 'self'; frame-src 'self'; style-src 'unsafe-inline';">
+		content="default-src 'none'; script-src 'sha256-V4O+hsf24Ez41FWtJ+rCqg5tHc8POYBIq8UWGC9kTUw=' 'self'; frame-src 'self'; style-src 'unsafe-inline';">
 
 	<!-- Disable pinch zooming -->
 	<meta name="viewport"
@@ -1517,6 +1517,32 @@
 									}
 									return String(hit.getAttribute('data-ad-tip') || '').trim();
 								};
+								const pendingNodes = new Set();
+								let sanitizeRaf = 0;
+								const flushPendingSanitize = () => {
+									sanitizeRaf = 0;
+									if (!pendingNodes.size) return;
+									const batch = [];
+									for (const node of pendingNodes) {
+										if (!node || !node.isConnected) continue;
+										let covered = false;
+										for (let p = node.parentElement; p; p = p.parentElement) {
+											if (pendingNodes.has(p)) { covered = true; break; }
+										}
+										if (!covered) batch.push(node);
+									}
+									pendingNodes.clear();
+									for (const node of batch) sanitize(node);
+								};
+								const queueSanitize = (node) => {
+									if (!node || node.nodeType !== 1) return;
+									pendingNodes.add(node);
+									if (!sanitizeRaf) {
+										sanitizeRaf = typeof contentWindow.requestAnimationFrame === 'function'
+											? contentWindow.requestAnimationFrame(flushPendingSanitize)
+											: contentWindow.setTimeout(flushPendingSanitize, 16);
+									}
+								};
 								const observeRoot = (root) => {
 									if (!root || observedRoots.has(root)) return;
 									observedRoots.add(root);
@@ -1535,7 +1561,7 @@
 													}
 												} else if (m.type === 'childList') {
 													for (const added of m.addedNodes) {
-														if (added && added.nodeType === 1) sanitize(added);
+														if (added && added.nodeType === 1) queueSanitize(added);
 													}
 												}
 											}
@@ -1550,11 +1576,13 @@
 											if (isSvgTitle(root)) { stripSvgTitle(root); return; }
 											if (root.hasAttribute?.('title')) strip(root);
 											if (root.shadowRoot) observeRoot(root.shadowRoot);
+											if (!root.firstElementChild) return;
 										}
 										if (typeof root.querySelectorAll === 'function') {
-											for (const elNode of root.querySelectorAll('[title]')) strip(elNode);
-											for (const tNode of root.querySelectorAll('title')) { if (isSvgTitle(tNode)) stripSvgTitle(tNode); }
-											for (const elNode of root.querySelectorAll('*')) { if (elNode.shadowRoot) observeRoot(elNode.shadowRoot); }
+											for (const elNode of root.querySelectorAll('[title], title')) {
+												if (isSvgTitle(elNode)) stripSvgTitle(elNode);
+												else if (elNode.hasAttribute?.('title')) strip(elNode);
+											}
 										}
 									} catch {}
 								};

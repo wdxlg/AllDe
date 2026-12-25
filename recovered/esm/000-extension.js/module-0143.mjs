@@ -1,6 +1,6 @@
 import { EXECUTION_SCOPED_TOOLS } from './collaboration-contracts.mjs';
 import { FairSemaphore, systemPressure } from './concurrency-runtime.mjs';
-import { WorkspaceActivityLedger, editedPathsFromResult, gitUncommittedFiles, looksLikePackagingCommand, patchTargetPaths, readTargetPaths } from './workspace-activity.mjs';
+import { WorkspaceActivityLedger, editedPathsFromResult, gitUncommittedFiles, gitUncommittedFilesAsync, looksLikePackagingCommand, patchTargetPaths, readTargetPaths } from './workspace-activity.mjs';
 import { OC_VERIFY_WRITE_TOOLS, createOcVerifyRunner, ocVerifyAppend } from './oc-verify.mjs';
 import { OC_EDIT_DIAG_MARK, OC_EDIT_DIAG_TOOLS, ocCollectEditDiagnostics } from './oc-edit-diagnostics.mjs'; // edit-diag-20261210
 import { ocApprovalKeys, ocApprovalMatch, ocApprovalLearn, ocApprovalRefreshOwn, ocApprovalEnabled } from './oc-approval-rules.mjs';
@@ -1251,7 +1251,7 @@ var BridgeToolDispatcher = class {
     return [...keys];
   }
   /** Never throws: records file edits per dialogue and adds the multi-dialogue notice to build/package commands. */
-  annotateWorkspaceActivity(rawToolName, args, result, owner, extra) {
+  async annotateWorkspaceActivity(rawToolName, args, result, owner, extra) {
     try {
       if (!result || !owner) return result;
       const name = this.workspaceToolName(rawToolName);
@@ -1300,7 +1300,7 @@ var BridgeToolDispatcher = class {
         const root = Array.isArray(roots) ? roots[0] : roots;
         if (root) {
           const cwd = typeof args?.cwd === "string" && args.cwd.trim() ? (/^(?:[a-zA-Z]:|[\\/])/.test(args.cwd) ? args.cwd.replace(/^\/([a-zA-Z])\//, "$1:/") : `${root}/${args.cwd}`) : root;
-          uncommitted = gitUncommittedFiles(cwd, root);
+          uncommitted = await gitUncommittedFilesAsync(cwd, root);
         }
       } catch {}
       const notice = this.workspaceActivity.packagingNotice(owner, (o) => this.describeTaskOwner(o), uncommitted, this.workspaceDialogueKeys(owner, extra, args));

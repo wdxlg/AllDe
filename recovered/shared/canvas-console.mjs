@@ -911,7 +911,11 @@ export class CanvasConsole {
     }
   }
   _buildPersistPayload() {
-    this.pruneStaleIdentities();
+    const now = Date.now();
+    if (!this._lastPruneAt || now - this._lastPruneAt >= 60e3) {
+      this._lastPruneAt = now;
+      this.pruneStaleIdentities(now);
+    }
     return {
       dutyClaims: [...this.dutyClaims.values()].slice(-500).map(({ abortController, ...rest }) => rest), dutyEpoch: this.dutyEpoch || 0,
       dutyHandoffs: Object.fromEntries([...(this.dutyHandoffs || new Map())].filter(([, r]) => r.exp > Date.now())),
@@ -942,7 +946,7 @@ export class CanvasConsole {
       return;
     }
     if (this.saveTimer) return;
-    this.saveTimer = setTimeout(() => { this.saveTimer = null; void this.persist(); }, 400);
+    this.saveTimer = setTimeout(() => { this.saveTimer = null; void this.persist(); }, 2500);
     this.saveTimer.unref?.();
   }
   persistSync() {

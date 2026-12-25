@@ -251,7 +251,7 @@ var ExternalMcpCenter = class {
     }
     const refs2 = await this.refStates(servers);
     const oauthStates = new Map(await Promise.all(servers.filter((server) => server.authType === "oauth").map(async (server) => [server.id, await this.oauth.status(server)])));
-    const trusted = vscode6.workspace.isTrusted, bridgeRunning = this.bridge?.getStatus().state === "running";
+    const trusted = vscode6.workspace.isTrusted, bridgeRunning = (this.bridge?.getConnectionSummary?.() ?? this.bridge?.getStatus?.())?.state === "running";
     const networkNotice = this.network.lastChange && Date.now() - this.network.lastChange < 6e4 ? "\u7F51\u7EDC\u8BBE\u7F6E\u5DF2\u53D8\u5316\uFF0C\u5DF2\u91CD\u8FDE\u5171\u4EAB MCP \u670D\u52A1\u3002" : void 0;
     return {
       trusted,

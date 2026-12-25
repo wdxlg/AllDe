@@ -9,7 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 
 const EDIT_TTL_MS = 2 * 60 * 60 * 1000;
 const MAX_EDITS = 600;
@@ -108,6 +108,32 @@ export function editedPathsFromResult(args, result) {
     }
   }
   return [...out];
+}
+
+/** Non-blocking version of gitUncommittedFiles so packaging/commit commands never stall the Extension Host. */
+export async function gitUncommittedFilesAsync(cwd, workspaceRoot) {
+  const run = (args, dir) => new Promise((resolve, reject) => {
+    execFile("git", args, { cwd: dir, timeout: GIT_TIMEOUT_MS, encoding: "utf8", windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (err, stdout) => {
+      if (err) reject(err); else resolve(String(stdout || ""));
+    });
+  });
+  try {
+    const top = (await run(["rev-parse", "--show-toplevel"], cwd)).trim();
+    const raw = await run(["-c", "core.quotepath=false", "status", "--porcelain", "-z", "--untracked-files=normal"], top);
+    const parts = raw.split("\0");
+    const files = [];
+    for (let i = 0; i < parts.length; i++) {
+      const entry = parts[i];
+      if (!entry || entry.length < 4) continue;
+      const code = entry.slice(0, 2);
+      files.push(entry.slice(3));
+      if (code[0] === "R" || code[0] === "C") i++;
+    }
+    const base = workspaceRoot ? path.resolve(workspaceRoot) : top;
+    return files.map((f) => path.relative(base, path.join(top, f)).replace(/\\/g, "/"));
+  } catch {
+    return null;
+  }
 }
 
 /** Uncommitted files in the git repository containing cwd, relative to the workspace root; null when not a repo. */

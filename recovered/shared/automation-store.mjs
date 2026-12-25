@@ -9,7 +9,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { withResourceLocks } from './concurrency-runtime.mjs';
 import { ALLDE_CHAT_BEHAVIOR_CONTRACT } from './default-system-prompt.mjs';
 import { now, digest, publicAgentId, fail, cleanText, requiredText, TASK_OPTION_FIELDS, RESULT_SCHEMA, EXECUTION_SCOPED_TOOLS } from './collaboration-contracts.mjs';
@@ -53,6 +53,37 @@ function workspaceRootFromMemoryDir(memoryDir){
   const parts=path.resolve(String(memoryDir||'')).split(path.sep);
   const i=parts.lastIndexOf('.allde-project');
   return i>0?parts.slice(0,i).join(path.sep):'';
+}
+function execGitAsync(workspaceRoot,args){
+  return new Promise((resolve,reject)=>{
+    execFile('git',['-c','core.quotepath=false','-C',workspaceRoot,...args],{encoding:'utf8',timeout:2500,windowsHide:true,maxBuffer:4*1024*1024},(err,stdout)=>{
+      if(err)reject(err); else resolve(String(stdout||''));
+    });
+  });
+}
+async function collectGitFactsAsync(workspaceRoot){
+  if(!workspaceRoot)return null;
+  try{
+    const [branchRaw,commitRaw,statusRaw]=await Promise.all([
+      execGitAsync(workspaceRoot,['rev-parse','--abbrev-ref','HEAD']),
+      execGitAsync(workspaceRoot,['rev-parse','--short','HEAD']),
+      execGitAsync(workspaceRoot,['status','--porcelain','--untracked-files=no'])
+    ]);
+    const branch=branchRaw.trim(),commit=commitRaw.trim();
+    if(!commit)return null;
+    const changed=statusRaw.split(/\r?\n/).map(l=>l.trim()).filter(Boolean);
+    const uncommitted=changed.length
+      ?`${changed.length} 个已跟踪文件未提交（整个工作区，可能包含其他会话的改动）：${changed.slice(0,8).join('；')}${changed.length>8?' …':''}`
+      :'已跟踪文件无未提交改动（未统计未跟踪文件）';
+    return {root:workspaceRoot,branch,commit,uncommitted};
+  }catch{return null;}
+}
+async function changedFilesSinceAsync(workspaceRoot,baseCommit){
+  if(!workspaceRoot||!baseCommit)return null;
+  try{
+    const out=await execGitAsync(workspaceRoot,['diff','--name-only',baseCommit]);
+    return out.split(/\r?\n/).map(l=>l.trim()).filter(Boolean);
+  }catch{return null;}
 }
 function collectGitFacts(workspaceRoot){
   if(!workspaceRoot)return null;
@@ -967,14 +998,14 @@ export class AutomationService {
       const memoryDir=target.memoryDir;
       // Never auto-archive into the bucket shared by identity-less callers.
       if(target.bucketId==='sess-preview')return null;
-      const gitFacts=collectGitFacts(workspaceRootFromMemoryDir(memoryDir));
+      const gitFacts=await collectGitFactsAsync(workspaceRootFromMemoryDir(memoryDir));
       const baselineKey=String(task.id||owner||'');
       if(gitFacts&&baselineKey&&!this.taskGitBaselines.has(baselineKey)){
         this.taskGitBaselines.set(baselineKey,gitFacts.commit);
         while(this.taskGitBaselines.size>256)this.taskGitBaselines.delete(this.taskGitBaselines.keys().next().value);
       }
       const baseCommit=this.taskGitBaselines.get(baselineKey)||'';
-      const changedFiles=gitFacts?changedFilesSince(gitFacts.root,baseCommit):null;
+      const changedFiles=gitFacts?await changedFilesSinceAsync(gitFacts.root,baseCommit):null;
       const filesFromGit=changedFiles
         ?(changedFiles.length
           ?[`（自动采集：基线 ${baseCommit} 以来与之不同的已跟踪文件，未含未跟踪文件，可能包含并行会话的改动）`,...changedFiles.slice(0,9)]

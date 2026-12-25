@@ -2204,7 +2204,7 @@ function readWorkBuddyPool(tpDir) {
 }
 
 // quota-sync-20261214: 号池数据文件的修改时间签名——模型助手写入新额度后，下一次轮询（10 秒）就重读号池并通知界面
-function arenaPoolFiles(tpDir, dataRoot) {
+function arenaPoolBaseFiles(tpDir, dataRoot) {
   if (!tpDir) return [];
   const f = [
     path.join(tpDir, "workbuddy", "quota-cache.json"), path.join(tpDir, "workbuddy", "accounts"), path.join(tpDir, "workbuddy", "limit-cache.json"),
@@ -2222,12 +2222,28 @@ function arenaPoolFiles(tpDir, dataRoot) {
     path.join(tpDir, "aws", "quota-cooldowns.json"), path.join(tpDir, "aws", "gateway-sessions.json"), path.join(tpDir, "hark", "config.json"),
     ...["wb", "qd", "lx", "db", "if", "gpt", "ag", "kiro", "aw", "cr", "dv", "di", "ss", "rh", "新实例默认"].map((m) => path.join(tpDir, "API开关", m + ".json"))
   ];
-  if (dataRoot) {
-    f.push(path.join(dataRoot, "第三方", "chatgpt2api", "data", "accounts.json"));
+  if (dataRoot) f.push(path.join(dataRoot, "第三方", "chatgpt2api", "data", "accounts.json"));
+  return f;
+}
+function arenaPoolFiles(tpDir, dataRoot) {
+  const f = arenaPoolBaseFiles(tpDir, dataRoot);
+  if (tpDir && dataRoot) {
     // Hark 的余额文件独立于账号配置更新。
     for (const root of [path.join(dataRoot, "数据", "分类实例-Hark"), path.join(dataRoot, "分类实例-Hark")]) {
       try {
         for (const d of fs.readdirSync(root, { withFileTypes: true })) if (d.isDirectory()) f.push(path.join(root, d.name, "instance-balance.json"));
+      } catch {}
+    }
+  }
+  return f;
+}
+async function arenaPoolFilesAsync(tpDir, dataRoot) {
+  const f = arenaPoolBaseFiles(tpDir, dataRoot);
+  if (tpDir && dataRoot) {
+    for (const root of [path.join(dataRoot, "数据", "分类实例-Hark"), path.join(dataRoot, "分类实例-Hark")]) {
+      try {
+        const entries = await fs.promises.readdir(root, { withFileTypes: true });
+        for (const d of entries) if (d.isDirectory()) f.push(path.join(root, d.name, "instance-balance.json"));
       } catch {}
     }
   }
@@ -2240,11 +2256,24 @@ function arenaPoolSignature(tpDir, dataRoot) {
   }
   return sig;
 }
+async function arenaPoolSignatureAsync(tpDir, dataRoot) {
+  const files = await arenaPoolFilesAsync(tpDir, dataRoot);
+  const parts = await Promise.all(files.map(async (f) => {
+    try { const st = await fs.promises.stat(f); return `${st.mtimeMs}:${st.size}|`; } catch { return "-|"; }
+  }));
+  return parts.join("");
+}
+let _lastSyncPoolPollAt = 0;
+let _asyncPoolPollInFlight = null;
 // 轻量轮询：只 stat 号池文件；有变化就重读号池（不重算网关统计），清掉模型助手的额度缓存并发出变更通知。返回是否有变化。
-function pollArenaPoolChanges() {
+function pollArenaPoolChanges(options = {}) {
   const data = ARENA_CACHE.data;
   if (!data) return false;
   const list = Array.isArray(data.assistants) && data.assistants.length ? data.assistants : [data];
+  const hasInvalidated = list.some((ov) => ov && ov._tpDir && !ov._poolSig);
+  const now = Date.now();
+  if (!options?.force && !hasInvalidated && now - _lastSyncPoolPollAt < 3000) return false;
+  _lastSyncPoolPollAt = now;
   let changed = false;
   for (const ov of list) {
     if (!ov || !ov._tpDir) continue;
@@ -2259,6 +2288,32 @@ function pollArenaPoolChanges() {
     emitProviderQuotaChanged("arena-pools");
   }
   return changed;
+}
+async function pollArenaPoolChangesAsync() {
+  if (_asyncPoolPollInFlight) return _asyncPoolPollInFlight;
+  const data = ARENA_CACHE.data;
+  if (!data) return false;
+  _asyncPoolPollInFlight = (async () => {
+    const list = Array.isArray(data.assistants) && data.assistants.length ? data.assistants : [data];
+    let changed = false;
+    for (const ov of list) {
+      if (!ov || !ov._tpDir) continue;
+      const sig = await arenaPoolSignatureAsync(ov._tpDir, ov._dataRoot);
+      if (sig === ov._poolSig) continue;
+      ov._poolSig = sig;
+      await new Promise((r) => setImmediate(r));
+      try { ov.pools = readArenaAccountPools(ov._tpDir, ov._dataRoot); ov.fetchedAt = Date.now(); changed = true; } catch {}
+      await new Promise((r) => setImmediate(r));
+      try { ov._accountSets = readArenaAccountSets(ov._tpDir, ov._dataRoot); changed = true; } catch {}
+    }
+    _lastSyncPoolPollAt = Date.now();
+    if (changed) {
+      for (const [k, v] of QUOTA_CACHE) if (v && v.arena) QUOTA_CACHE.delete(k);
+      emitProviderQuotaChanged("arena-pools");
+    }
+    return changed;
+  })().finally(() => { _asyncPoolPollInFlight = null; });
+  return _asyncPoolPollInFlight;
 }
 
 // Keep the actual route (mode) separate from the permission scope and requested alias.
@@ -4744,6 +4799,7 @@ export {
   localArenaInsight,
   buildArenaPoolView,
   pollArenaPoolChanges,
+  pollArenaPoolChangesAsync,
   onProviderQuotaChanged,
   buildCostMetrics,
   diffCostMetrics,

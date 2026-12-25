@@ -3689,7 +3689,10 @@ function ocRegisterWebRemote(context, bridge, output2, apiModelProvider) {
      请求从哪条隧道来按访问的域名判断；本机直连按当前模式。第一次运行时每条隧道沿用原来的开关和密码，之后各自修改互不影响。 */
   const OC_WR_TUNNELS = ["cloudflare", "cloudflare-named", "ngrok", "tailscale"];
   const ocWrAls = new (require("node:async_hooks").AsyncLocalStorage)();
-  const ocWrMode = () => { let t = ""; try { t = String(vscode.workspace.getConfiguration("allde").get("bridge.tunnelProvider", "cloudflare") || ""); } catch {} return OC_WR_TUNNELS.includes(t) ? t : "cloudflare"; };
+  let ocWrCachedMode = "";
+  const ocWrRefreshMode = () => { let t = ""; try { t = String(vscode.workspace.getConfiguration("allde").get("bridge.tunnelProvider", "cloudflare") || ""); } catch {} ocWrCachedMode = OC_WR_TUNNELS.includes(t) ? t : "cloudflare"; return ocWrCachedMode; };
+  ocWrRefreshMode();
+  const ocWrMode = () => ocWrCachedMode || ocWrRefreshMode();
   /* hark-r5-web-20261129: 隧道重连期间（90 秒宽限内）域名暂时认不出时，按这个域名最后一次认出的隧道身份继续路由，不再直接 404；
      超过宽限期仍认不出才当作不属于任何隧道。 */
   const ocWrHostRoute = ocWrHostRouter(OC_WR_TUNNELS, 90000);
@@ -3720,7 +3723,7 @@ function ocRegisterWebRemote(context, bridge, output2, apiModelProvider) {
   /* 直连 web-shim 时按“当前模式”这条隧道的密码/账号核对：把当前模式写给 web-shim 读 */
   const ocWrWriteMode = () => { try { const dir = ocWrDataDir; ocWrFs.mkdirSync(dir, { recursive: true }); const f = ocWrPath.join(dir, "web-remote-tunnel.json"), m = ocWrMode(); let cur = ""; try { cur = JSON.parse(ocWrFs.readFileSync(f, "utf8")).mode; } catch {} if (cur !== m) ocWrFs.writeFileSync(f, JSON.stringify({ mode: m, at: Date.now() })); } catch {} };
   ocWrWriteMode();
-  try { context.subscriptions.push(vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration("allde.bridge.tunnelProvider")) ocWrWriteMode(); })); } catch {}
+  try { context.subscriptions.push(vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration("allde.bridge.tunnelProvider")) { ocWrRefreshMode(); ocWrWriteMode(); } })); } catch {}
   let resident;
   const enabledFor = (t) => t === 'resident' ? !!resident?.available() : !!t && context.globalState.get(keyEnabled(t)) === true;
   const passwordFor = (t) => t === 'resident' ? resident?.password() || '' : t ? context.globalState.get(keyPassword(t)) : "";

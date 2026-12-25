@@ -383,3 +383,118 @@ test("Drag & interaction guardrails: Sash RAF coalescing, chat hover fast-bail, 
   const panelJs = fs.readFileSync(path.join(ROOT, "recovered/standalone/resources/app/extensions/allde/media/floatball/panel.js"), "utf8");
   assert.ok(panelJs.includes("pendingResize") && panelJs.includes("flushResize"), "floatball panel.js must coalesce edge resize IPC via RAF");
 });
+
+test("Extension Host freeze guardrails: BridgeTaskStore O(N+M) snapshot & dirty persist, fast multica usage, async git/pool polling, and zero querySelectorAll('*')", async () => {
+  const ROOT = path.resolve(import.meta.dirname, "..");
+
+  // 1. BridgeTaskStore: 500 historical tasks must snapshot & recordToolEvent without O(N*M) or full-store stringify stalls
+  const { BridgeTaskStore } = await import("../recovered/esm/000-extension.js/module-0144.mjs");
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "allde-task-perf-"));
+  try {
+    let clock = 1700000000000;
+    const store = new BridgeTaskStore(24, () => clock);
+    store.configurePersistence(tmp, path.join(tmp, "ws"));
+    for (let i = 0; i < 400; i++) {
+      clock += 1000;
+      const t = store.update(`native-chat:sess-${i % 10}`, [
+        { id: "s1", title: `step-${i}`, status: i < 380 ? "completed" : "in_progress" }
+      ], {
+        new_task: true,
+        task_title: `Task ${i}`,
+        chat_session_key: `sess-${i % 10}`,
+        chat_request_id: `req-${i}`
+      });
+      if (i < 380) {
+        const raw = store.tasks.get(t.id);
+        raw.displayDeleted = true;
+        raw.displayDeletedReason = "superseded";
+      }
+    }
+    const t0 = performance.now();
+    const snap1 = store.snapshot();
+    const dtCold = performance.now() - t0;
+    assert.ok(snap1.tasks.length > 0);
+    assert.ok(dtCold < 150, `expected O(N+M) snapshot on 400 tasks < 150ms, got ${dtCold.toFixed(2)}ms`);
+
+    const t1 = performance.now();
+    const snap2 = store.snapshot();
+    const dtCached = performance.now() - t1;
+    assert.equal(snap2, snap1, "unchanged BridgeTaskStore snapshot within TTL should return cached object");
+    assert.ok(dtCached < 5, `expected cached snapshot < 5ms, got ${dtCached.toFixed(2)}ms`);
+
+    const activeId = snap1.tasks[0].id;
+    let writtenFiles = 0;
+    const origAtomicWrite = store.atomicWrite.bind(store);
+    store.atomicWrite = (file, text) => {
+      writtenFiles++;
+      assert.ok(file.includes(activeId), `targeted recordToolEvent must only write dirty task ${activeId}, got ${file}`);
+      return origAtomicWrite(file, text);
+    };
+    const origStringify = JSON.stringify;
+    let fullStoreStringifies = 0;
+    JSON.stringify = function (val, ...rest) {
+      if (val && typeof val === "object" && val.id && val.id !== activeId && val.todos) fullStoreStringifies++;
+      return origStringify.call(this, val, ...rest);
+    };
+    try {
+      for (let k = 0; k < 10; k++) {
+        store.recordToolEvent(activeId, { id: `ev-${k}`, tool: "run_command", status: "completed" });
+      }
+    } finally {
+      JSON.stringify = origStringify;
+      store.atomicWrite = origAtomicWrite;
+    }
+    assert.equal(fullStoreStringifies, 0, "recordToolEvent must never JSON.stringify untouched historical tasks");
+    assert.equal(writtenFiles, 20, "10 recordToolEvent calls must only write checkpoint + task file for the single modified task");
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+
+  // 2. multica/usage: estimateTokens must stay O(1) on 1 MB payloads and recordUsage must debounce disk writes
+  const { estimateTokens, recordUsage, flushUsageSync, usageFeature } = await import("../recovered/shared/multica/usage.mjs");
+  const bigStr = "a".repeat(1024 * 1024);
+  const tEst0 = performance.now();
+  const est = estimateTokens(bigStr);
+  const dtEst = performance.now() - tEst0;
+  assert.ok(est > 200000 && est < 350000, `expected ~262144 tokens for 1MB ASCII, got ${est}`);
+  assert.ok(dtEst < 15, `expected 1MB estimateTokens < 15ms, got ${dtEst.toFixed(2)}ms`);
+
+  const multicaTmp = fs.mkdtempSync(path.join(os.tmpdir(), "allde-usage-perf-"));
+  const prevHome = process.env.ALLDE_MULTICA_HOME;
+  process.env.ALLDE_MULTICA_HOME = multicaTmp;
+  try {
+    const tRec0 = performance.now();
+    for (let i = 0; i < 50; i++) {
+      recordUsage({ calls: [{ tool: "read_files", args: { path: "a.js" }, result: { content: [{ type: "text", text: "ok" }] } }], session: { taskId: "t-1", model: "m-1" } });
+    }
+    const dtRec = performance.now() - tRec0;
+    assert.ok(dtRec < 50, `expected 50 cached recordUsage calls < 50ms, got ${dtRec.toFixed(2)}ms`);
+    const rep = usageFeature.actions.usage_report({});
+    assert.equal(rep.total.calls, 50);
+    flushUsageSync();
+    assert.ok(fs.existsSync(path.join(multicaTmp, "usage", "usage.json")));
+  } finally {
+    if (prevHome === undefined) delete process.env.ALLDE_MULTICA_HOME;
+    else process.env.ALLDE_MULTICA_HOME = prevHome;
+    fs.rmSync(multicaTmp, { recursive: true, force: true });
+  }
+
+  // 3. Tooltip interceptors must not run querySelectorAll("*") on every DOM mutation
+  for (const rel of [
+    "recovered/shared/allde-workbench-bridge.mjs",
+    "assets/resources/app/out/vs/workbench/contrib/webview/browser/pre/index.html",
+    "recovered/web-remote-ui/app.js",
+    "recovered/standalone/resources/app/extensions/allde/media/floatball/panel.js"
+  ]) {
+    const src = fs.readFileSync(path.join(ROOT, rel), "utf8");
+    assert.doesNotMatch(src, /querySelectorAll\(\s*["']\*["']\s*\)/, `${rel} must not call querySelectorAll("*") inside MutationObserver tooltip sanitization`);
+  }
+
+  // 4. Non-blocking git/pool/software-manager/bridge-summary guardrails + dispose fix
+  assert.match(fs.readFileSync(path.join(ROOT, "recovered/shared/workspace-activity.mjs"), "utf8"), /export async function gitUncommittedFilesAsync/);
+  assert.match(fs.readFileSync(path.join(ROOT, "recovered/shared/automation-store.mjs"), "utf8"), /async function collectGitFactsAsync/);
+  assert.match(fs.readFileSync(path.join(ROOT, "recovered/shared/provider-insights.mjs"), "utf8"), /async function pollArenaPoolChangesAsync/);
+  assert.match(fs.readFileSync(path.join(ROOT, "recovered/shared/software-manager.mjs"), "utf8"), /EXTRA_PATH_DIRS_TTL_MS/);
+  assert.match(fs.readFileSync(path.join(ROOT, "recovered/esm/000-extension.js/module-0114.mjs"), "utf8"), /getConnectionSummary\(\)/);
+  assert.doesNotMatch(fs.readFileSync(path.join(ROOT, "recovered/esm/000-extension.js/module-0177.mjs"), "utf8"), /inputGeneration\+\+/);
+});

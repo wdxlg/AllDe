@@ -1201,14 +1201,14 @@ export function createSoftwareManager({
    * Ensures CLI alias shims exist when an installed Windows app's executable filename differs from its canonical command
    * (for example `Godot_v4.4-stable_win64_console.exe` -> `godot`, `MuseScore4.exe` -> `mscore`, `gswin64c.exe` -> `gs`).
    */
-  function ensureCommandShims(list, customPaths) {
+  function ensureCommandShims(list, customPaths, locatedByKey = null) {
     if (!isWin || !injectProcessPath) return null;
     const shimDir = path.join(path.dirname(configFile), "bin");
     const activeShimFiles = new Set();
     for (const row of list) {
       const canonicalCmd = String(row.command || "").trim();
       if (!canonicalCmd || !/^[a-z0-9][a-z0-9._-]{0,36}$/i.test(canonicalCmd)) continue;
-      const exe = locateRow(row, customPaths);
+      const exe = locatedByKey && locatedByKey.has(row.key) ? locatedByKey.get(row.key) : locateRow(row, customPaths);
       if (!exe) continue;
       const exeBase = path.basename(exe, path.extname(exe)).toLowerCase();
       if (exeBase === canonicalCmd.toLowerCase()) continue;
@@ -1238,10 +1238,23 @@ export function createSoftwareManager({
     return activeShimFiles.size > 0 ? shimDir : null;
   }
 
-  function discoverExtraPathDirs() {
+  let extraPathDirsCache = null;
+  let extraPathDirsCachedAt = 0;
+  const EXTRA_PATH_DIRS_TTL_MS = 60_000;
+  function invalidateExtraPathDirsCache() {
+    extraPathDirsCache = null;
+    extraPathDirsCachedAt = 0;
+  }
+
+  function discoverExtraPathDirs(force = false) {
+    const now = Date.now();
+    if (!force && extraPathDirsCache && now - extraPathDirsCachedAt < EXTRA_PATH_DIRS_TTL_MS) {
+      return extraPathDirsCache.slice();
+    }
     const { list, customPaths } = buildUnifiedDynamicList();
     const dirs = [];
     const seen = new Set();
+    const locatedByKey = new Map();
     const addDir = (d) => {
       if (!d || typeof d !== "string") return;
       const norm = platform === "win32" ? d.toLowerCase() : d;
@@ -1249,11 +1262,18 @@ export function createSoftwareManager({
       seen.add(norm);
       dirs.push(d);
     };
-    const shimDir = ensureCommandShims(list, customPaths);
-    if (shimDir) addDir(shimDir);
     for (const row of list) {
       const exe = locateRow(row, customPaths);
+      locatedByKey.set(row.key, exe);
       if (exe) addDir(path.dirname(exe));
+    }
+    const shimDir = ensureCommandShims(list, customPaths, locatedByKey);
+    if (shimDir) {
+      const norm = platform === "win32" ? shimDir.toLowerCase() : shimDir;
+      if (!seen.has(norm)) {
+        seen.add(norm);
+        dirs.unshift(shimDir);
+      }
     }
     if (isWin) {
       const home = env.USERPROFILE || os.homedir();
@@ -1261,11 +1281,13 @@ export function createSoftwareManager({
       const linksDir = path.win32.join(localAppData, "Microsoft", "WinGet", "Links");
       try { if (fs.existsSync(linksDir)) addDir(linksDir); } catch {}
     }
-    return dirs;
+    extraPathDirsCache = dirs;
+    extraPathDirsCachedAt = now;
+    return dirs.slice();
   }
 
-  function syncEnvironmentPath() {
-    const dirs = discoverExtraPathDirs();
+  function syncEnvironmentPath(force = false) {
+    const dirs = discoverExtraPathDirs(force);
     const sig = dirs.join("|");
     if (injectProcessPath && dirs.length) {
       const delim = isWin ? ";" : ":";
@@ -1291,6 +1313,8 @@ export function createSoftwareManager({
   }
 
   function notifyListeners(immediate = false) {
+    invalidateExtraPathDirsCache();
+    if (!listeners.size) return;
     if (immediate) {
       if (emitTimer) { clearTimeout(emitTimer); emitTimer = null; }
       const snap = readState();
@@ -1300,6 +1324,7 @@ export function createSoftwareManager({
     if (emitTimer) return;
     emitTimer = setTimeout(() => {
       emitTimer = null;
+      if (!listeners.size) return;
       const snap = readState();
       for (const fn of listeners) { try { fn(snap); } catch {} }
     }, 120);
@@ -2095,7 +2120,8 @@ export function createSoftwareManager({
           if (watchDebounce) clearTimeout(watchDebounce);
           watchDebounce = setTimeout(() => {
             watchDebounce = null;
-            syncEnvironmentPath();
+            invalidateExtraPathDirsCache();
+            syncEnvironmentPath(true);
             notifyListeners(true);
           }, 600);
         });

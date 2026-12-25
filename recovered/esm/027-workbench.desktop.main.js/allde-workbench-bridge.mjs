@@ -404,6 +404,33 @@ export function installAllDeFluentTooltips(doc = globalThis.document) {
     return String(hit.getAttribute("data-ad-tip") || "").trim();
   };
 
+  const pendingNodes = new Set();
+  let sanitizeRaf = 0;
+  const flushPendingSanitize = () => {
+    sanitizeRaf = 0;
+    if (!pendingNodes.size) return;
+    const batch = [];
+    for (const node of pendingNodes) {
+      if (!node || !node.isConnected) continue;
+      let covered = false;
+      for (let p = node.parentElement; p; p = p.parentElement) {
+        if (pendingNodes.has(p)) { covered = true; break; }
+      }
+      if (!covered) batch.push(node);
+    }
+    pendingNodes.clear();
+    for (const node of batch) sanitizeSubtree(node);
+  };
+  const queueSanitize = (node) => {
+    if (!node || node.nodeType !== 1) return;
+    pendingNodes.add(node);
+    if (!sanitizeRaf) {
+      sanitizeRaf = typeof win.requestAnimationFrame === "function"
+        ? win.requestAnimationFrame(flushPendingSanitize)
+        : win.setTimeout(flushPendingSanitize, 16);
+    }
+  };
+
   const observeRoot = (root) => {
     if (!root || observedRoots.has(root)) return;
     observedRoots.add(root);
@@ -422,7 +449,7 @@ export function installAllDeFluentTooltips(doc = globalThis.document) {
             }
           } else if (m.type === "childList") {
             for (const added of m.addedNodes) {
-              if (added && added.nodeType === 1) sanitizeSubtree(added);
+              if (added && added.nodeType === 1) queueSanitize(added);
             }
           }
         }
@@ -438,11 +465,13 @@ export function installAllDeFluentTooltips(doc = globalThis.document) {
         if (isSvgTitle(root)) { stripSvgTitle(root); return; }
         if (root.hasAttribute?.("title")) stripNativeTitle(root);
         if (root.shadowRoot) observeRoot(root.shadowRoot);
+        if (!root.firstElementChild) return;
       }
       if (typeof root.querySelectorAll === "function") {
-        for (const el of root.querySelectorAll("[title]")) stripNativeTitle(el);
-        for (const tNode of root.querySelectorAll("title")) { if (isSvgTitle(tNode)) stripSvgTitle(tNode); }
-        for (const el of root.querySelectorAll("*")) { if (el.shadowRoot) observeRoot(el.shadowRoot); }
+        for (const el of root.querySelectorAll("[title], title")) {
+          if (isSvgTitle(el)) stripSvgTitle(el);
+          else if (el.hasAttribute?.("title")) stripNativeTitle(el);
+        }
       }
     } catch {}
   };

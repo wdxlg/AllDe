@@ -1392,15 +1392,31 @@ var BridgeManager = class {
       workspaces: this.ocIsExtraExit ? void 0 : this.ocWsStatus() // hark-ws-ui-20261127
     };
   }
+  /** Lightweight connection/address view without scanning skills or building full task/activity snapshots. */
+  getConnectionSummary() {
+    const localPort = this.currentLocalPort();
+    const localUrl = localPort && this.routeToken ? `http://127.0.0.1:${localPort}/mcp/${this.routeToken}` : void 0;
+    const publicUrl = this.domain && this.routeToken ? `https://${this.domain}/mcp/${this.routeToken}` : void 0;
+    return {
+      state: this.state,
+      tunnelProvider: this.tunnelProvider,
+      domain: this.domain,
+      localPort,
+      localUrl,
+      publicUrl,
+      connected: this.mcpTransport?.snapshot?.()?.connected ?? false
+    };
+  }
   getConcurrencyStatus() { return this.dispatcher.concurrencySnapshot(); }
+  invalidateCustomToolsCache() { this.customToolsSnapshotAt = 0; }
   /**
    * The Bridge panel polls getStatus every 350 ms. Re-scanning every global Skill directory (dozens of
    * SKILL.md reads, synchronous) on each poll blocked the extension host and made task cards appear late,
-   * so the status list is cached briefly; importing or diagnosing Skills refreshes it immediately.
+   * so the status list is cached; importing, diagnosing, or Skill watcher changes refresh it immediately.
    */
   snapshotCustomTools() {
     const now = Date.now();
-    if (this.customToolsSnapshot && now - this.customToolsSnapshotAt < 5e3) return this.customToolsSnapshot;
+    if (this.customToolsSnapshot && now - this.customToolsSnapshotAt < 6e4) return this.customToolsSnapshot;
     this.customToolsSnapshot = this.scanCustomToolsForStatus();
     this.customToolsSnapshotAt = now;
     return this.customToolsSnapshot;
@@ -3763,7 +3779,7 @@ ${error2.message}`;
           this.lastError = void 0;
           this.startFailure = void 0;
           this.revision += 1;
-          this.output.appendLine(tunnelRecoveredMessage(this.tunnelProvider, this.getStatus().publicUrl, previousDomain, this.domain));
+          this.output.appendLine(tunnelRecoveredMessage(this.tunnelProvider, this.getConnectionSummary().publicUrl, previousDomain, this.domain));
           return;
         } catch (error2) {
           this.lastError = error2 instanceof Error ? error2.message : String(error2);
@@ -4093,7 +4109,7 @@ ${error2.message}`;
         }
       }
     } catch {}
-    return this.getStatus().publicUrl;
+    return this.getConnectionSummary().publicUrl;
   }
   async ocExtraExitToken(provider, rotate = false) {
     try { const durable = rotate ? rotateBridgeRouteTokenForProvider(provider) : readBridgeRouteTokenForProvider(provider); if (typeof durable === "string" && durable) return durable; } catch {} // hark-indep-tunnels-20261127

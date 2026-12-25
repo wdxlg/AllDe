@@ -3790,6 +3790,32 @@
       }
       return (t.getAttribute("data-fb-tip") || t.getAttribute("data-ad-tip") || "").trim();
     };
+    const pendingFbNodes = new Set();
+    let fbSanitizeRaf = 0;
+    const flushPendingFbSanitize = () => {
+      fbSanitizeRaf = 0;
+      if (!pendingFbNodes.size) return;
+      const batch = [];
+      for (const node of pendingFbNodes) {
+        if (!node || !node.isConnected) continue;
+        let covered = false;
+        for (let p = node.parentElement; p; p = p.parentElement) {
+          if (pendingFbNodes.has(p)) { covered = true; break; }
+        }
+        if (!covered) batch.push(node);
+      }
+      pendingFbNodes.clear();
+      for (const node of batch) sanitizeFbSubtree(node);
+    };
+    const queueFbSanitize = (node) => {
+      if (!node || node.nodeType !== 1) return;
+      pendingFbNodes.add(node);
+      if (!fbSanitizeRaf) {
+        fbSanitizeRaf = typeof requestAnimationFrame === "function"
+          ? requestAnimationFrame(flushPendingFbSanitize)
+          : setTimeout(flushPendingFbSanitize, 16);
+      }
+    };
     const observeFbRoot = (root) => {
       if (!root || observedRoots.has(root)) return;
       observedRoots.add(root);
@@ -3805,7 +3831,7 @@
               }
             } else if (m.type === "childList") {
               for (const added of m.addedNodes) {
-                if (added && added.nodeType === 1) sanitizeFbSubtree(added);
+                if (added && added.nodeType === 1) queueFbSanitize(added);
               }
             }
           }
@@ -3820,11 +3846,13 @@
           if (isSvgTitle(root)) { stripSvgTitle(root); return; }
           if (root.hasAttribute("title")) stripTitle(root);
           if (root.shadowRoot) observeFbRoot(root.shadowRoot);
+          if (!root.firstElementChild) return;
         }
         if (root.querySelectorAll) {
-          for (const n of root.querySelectorAll("[title]")) stripTitle(n);
-          for (const tn of root.querySelectorAll("title")) { if (isSvgTitle(tn)) stripSvgTitle(tn); }
-          for (const n of root.querySelectorAll("*")) { if (n.shadowRoot) observeFbRoot(n.shadowRoot); }
+          for (const n of root.querySelectorAll("[title], title")) {
+            if (isSvgTitle(n)) stripSvgTitle(n);
+            else if (n.hasAttribute?.("title")) stripTitle(n);
+          }
         }
       } catch {}
     };
