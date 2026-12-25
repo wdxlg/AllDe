@@ -2685,7 +2685,9 @@ export function createBlueprint({
       for (const remId of toDelete) {
         const remNode = find(remId);
         if (active.has(remId)) pause(remId);
-        void removeNodeSessionData(current.id, remId, remNode?.versions);
+        if (input.keepSession !== true) {
+          void removeNodeSessionData(current.id, remId, remNode?.versions);
+        }
       }
       current.nodes = current.nodes.filter(n => !toDelete.has(n.id));
       for (const n of current.nodes) {
@@ -2702,6 +2704,35 @@ export function createBlueprint({
         if (!current.proposals.length) {
           current.review = false;
           liveReviewIds.delete(current.id);
+        }
+      }
+      bumpStruct(current);
+      return;
+    }
+    if (op === 'restoreNodes') {
+      const list = Array.isArray(input.nodes) ? input.nodes : [];
+      const existingIds = new Set(current.nodes.map(n => n.id));
+      for (const raw of list) {
+        if (!raw || typeof raw !== 'object' || !raw.id || existingIds.has(raw.id)) continue;
+        const restored = JSON.parse(JSON.stringify(raw));
+        if (restored.state === 'running' || restored.state === 'queued') restored.state = 'idle';
+        current.nodes.push(restored);
+        existingIds.add(restored.id);
+      }
+      if (input.positions && typeof input.positions === 'object') {
+        current.positions ||= {};
+        for (const [pid, pos] of Object.entries(input.positions)) {
+          if (pos && Number.isFinite(Number(pos.x)) && Number.isFinite(Number(pos.y))) {
+            current.positions[pid] = { x: Math.round(Number(pos.x)), y: Math.round(Number(pos.y)) };
+          }
+        }
+      }
+      if (input.depsPatch && typeof input.depsPatch === 'object') {
+        for (const [tid, deps] of Object.entries(input.depsPatch)) {
+          const target = find(tid);
+          if (!target || !Array.isArray(deps)) continue;
+          target.deps = [...new Set(deps.filter(d => d !== tid && existingIds.has(d)))];
+          target.parent = target.deps[0] || null;
         }
       }
       bumpStruct(current);
@@ -3479,7 +3510,7 @@ export function createBlueprint({
       publish(true);
       return snapshot();
     }
-    if (['dependencies', 'remove', 'duplicate', 'skip'].includes(op)) {
+    if (['dependencies', 'remove', 'restoreNodes', 'duplicate', 'skip'].includes(op)) {
       mutateGraphNodes(op, input);
       if (current.lastOutcome === 'done') current.lastOutcome = 'idle';
       publish(true);

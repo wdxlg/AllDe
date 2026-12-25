@@ -3084,6 +3084,10 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   background: transparent;
   cursor: grab;
 }
+.vc-card.is-selected {
+  outline: 2px solid rgba(56, 189, 248, 0.85);
+  outline-offset: 2px;
+}
 .vc-card.is-media-node.is-image.is-dragging {
   cursor: grabbing;
 }

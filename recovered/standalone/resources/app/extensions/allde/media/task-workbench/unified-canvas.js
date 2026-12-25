@@ -982,7 +982,9 @@
       getView: () => view,
       getConnectLayer: () => vlinksG,
       stageEl,
-      toast: (msg, isErr) => adapter.toast?.(msg, isErr)
+      toast: (msg, isErr) => adapter.toast?.(msg, isErr),
+      record: (label, u, r) => record(label, u, r),
+      onSelectCard: () => { if (selection.size) { selection.clear(); adapter.onSelectionChange?.([]); draw(); } }
     });
     if (tb.importAssetBtn) {
       tb.importAssetBtn.onclick = () => visualMgr.pickAndImportAssets?.();
@@ -2475,11 +2477,17 @@
       const input = el('input');
       input.type = 'search';
       input.className = 'tc-search-input tc-nsearch-input';
-      input.placeholder = pendingWire ? '搜索目标节点或新建下游节点…' : '搜索画布节点或添加接口节点…';
+      const hasPorts = Boolean(adapter.portAction && Object.keys(pcat().providers || {}).length);
+      input.placeholder = pendingWire
+        ? '搜索目标节点或新建下游节点…'
+        : (adapter.addPopPlaceholder || (hasPorts ? '搜索画布节点或添加接口节点…' : '搜索或添加自定义节点…'));
       const tabs = el('div', null, 'tc-nsearch-tabs');
       tabs.setAttribute('role', 'tablist');
       const primaryTabLabel = adapter.primaryCategoryLabel || '工作节点';
-      for (const [k, label] of [['all', '全部'], ['member', primaryTabLabel], ['node', '接口节点']]) {
+      const tabDefs = adapter.getAddPopTabs
+        ? adapter.getAddPopTabs(pendingWire)
+        : (hasPorts ? [['all', '全部'], ['member', primaryTabLabel], ['node', '接口节点']] : [['all', '全部'], ['member', primaryTabLabel]]);
+      for (const [k, label] of tabDefs) {
         const b = el('button', label, 'tc-nsearch-tab');
         b.type = 'button';
         b.dataset.cat = k;
@@ -2511,7 +2519,7 @@
         const card = el('div', null, 'tc-nprev-card');
         if (x.kind === 'member') {
           const h = el('div', null, 'tc-nprev-head');
-          const av = el('span', initialOf(x.name), 'tc-nsearch-avatar');
+          const av = el('span', x.iconText || initialOf(x.name), 'tc-nsearch-avatar');
           av.style.background = x.color || colorOf(x.key);
           h.append(av, el('span', x.name, 'tc-nprev-title'));
           card.append(h);
@@ -2521,7 +2529,7 @@
           const pts = el('div', null, 'tc-nprev-ports');
           pts.append(el('span', '● 上级　● 协作'), el('span', '下级 ●　协作 ●'));
           card.append(pts);
-          prev.append(card, el('div', x.noteText || (pendingWire ? '选中后立即与该节点建立连线。' : '回车定位并选中画布上的该节点。'), 'tc-nprev-note'));
+          prev.append(card, el('div', x.noteText || (pendingWire ? '选中后立即与该节点建立连线。' : '点击即可放置到画布并支持自由连线。'), 'tc-nprev-note'));
         } else if (x.kind === 'node') {
           const h = el('div', null, 'tc-nprev-head tc-nprev-nodehead');
           h.style.setProperty('--tag', x.color);
@@ -2555,39 +2563,47 @@
           b.setAttribute('aria-selected', String(b.dataset.cat === searchState.cat));
         }
         const entries = [];
-        for (const n of (adapter.getNodes() || [])) {
-          if (pendingWire && n.id === pendingWire.id) continue;
-          entries.push({
-            kind: 'member',
-            key: n.id,
-            name: n.name,
-            color: n.color,
-            roleText: n.primaryValue || '',
-            modelText: n.modelValue || '',
-            sub: [n.statusText, n.modelValue].filter(Boolean).join(' · '),
-            tag: primaryTabLabel,
-            run: () => {
-              const s = searchState;
-              closeMenus();
-              if (s?.wire) {
-                if (s.wire.type === 'peer') void adapter.onConnectPeers?.(s.wire.id, [n.id]);
-                else if (s.wire.type === 'manage-up') void adapter.onConnectManage?.([n.id], [s.wire.id]);
-                else void adapter.onConnectManage?.([s.wire.id], [n.id]);
-                return;
+        const showExistingNodes = !adapter.hideExistingInAddPop || Boolean(pendingWire);
+        if (showExistingNodes) {
+          for (const n of (adapter.getNodes() || [])) {
+            if (pendingWire && n.id === pendingWire.id) continue;
+            entries.push({
+              kind: 'member',
+              cat: 'member',
+              groupLabel: pendingWire ? '连到已有节点' : primaryTabLabel,
+              key: n.id,
+              name: n.name,
+              color: n.color,
+              roleText: n.primaryValue || '',
+              modelText: n.modelValue || '',
+              sub: [n.statusText, n.modelValue].filter(Boolean).join(' · '),
+              tag: pendingWire ? '已有节点' : primaryTabLabel,
+              run: () => {
+                const s = searchState;
+                closeMenus();
+                if (s?.wire) {
+                  if (s.wire.type === 'peer') void adapter.onConnectPeers?.(s.wire.id, [n.id]);
+                  else if (s.wire.type === 'manage-up') void adapter.onConnectManage?.([n.id], [s.wire.id]);
+                  else void adapter.onConnectManage?.([s.wire.id], [n.id]);
+                  return;
+                }
+                selection = new Set([n.id]);
+                adapter.onSelectionChange?.([n.id]);
+                animView(centerSelection);
+                draw();
               }
-              selection = new Set([n.id]);
-              adapter.onSelectionChange?.([n.id]);
-              animView(centerSelection);
-              draw();
-            }
-          });
+            });
+          }
         }
         const extraPlaceable = adapter.getPlaceableEntries?.(pendingWire, searchState.at) || [];
         for (const item of extraPlaceable) {
           entries.push({
             kind: 'member',
+            cat: item.cat || 'member',
+            groupLabel: item.groupLabel || primaryTabLabel,
             key: item.key || item.name,
             name: item.name,
+            iconText: item.iconText || '',
             color: item.color,
             roleText: item.roleText || '',
             modelText: item.modelText || '',
@@ -2602,7 +2618,7 @@
             }
           });
         }
-        if (!pendingWire) {
+        if (!pendingWire && hasPorts) {
           const ports = pcat().ports || {};
           for (const [type, p] of Object.entries(pcat().providers || {})) {
             const isStandalone = !p.port || p.standalone;
@@ -2611,6 +2627,8 @@
             const dh = type === 'note' ? NOTE_DEFAULT_H : PH;
             entries.push({
               kind: 'node',
+              cat: 'node',
+              groupLabel: '接口节点',
               key: type,
               name: p.label,
               sub: isStandalone ? '画布自由便签 · 支持调色与缩放，不参与连线' : ('接到节点的「' + (port.label || p.port) + '」接口'),
@@ -2628,23 +2646,24 @@
           }
         }
         const filtered = entries.filter(x => {
-          if (searchState.cat !== 'all' && x.kind !== searchState.cat) return false;
+          if (searchState.cat !== 'all' && (x.cat || x.kind) !== searchState.cat) return false;
           if (!q) return true;
-          return [x.name, x.sub, x.roleText, x.hint].some(s => String(s || '').toLowerCase().includes(q));
+          return [x.name, x.sub, x.roleText, x.hint, x.tag].some(s => String(s || '').toLowerCase().includes(q));
         });
         list.replaceChildren();
         searchState.rows = [];
-        let lastKind = null;
+        let lastGroup = null;
         for (const x of filtered) {
-          if (!q && searchState.cat === 'all' && x.kind !== lastKind) {
-            list.append(el('div', x.kind === 'member' ? primaryTabLabel : '接口节点', 'tc-nsearch-group'));
-            lastKind = x.kind;
+          const grpName = x.groupLabel || (x.kind === 'member' ? primaryTabLabel : '接口节点');
+          if (!q && searchState.cat === 'all' && grpName !== lastGroup) {
+            list.append(el('div', grpName, 'tc-nsearch-group'));
+            lastGroup = grpName;
           }
           const idx = searchState.rows.length;
           const row = el('div', null, 'tc-search-item tc-nsearch-item');
           row.dataset.kind = x.kind;
           const ic = x.kind === 'member'
-            ? el('span', initialOf(x.name), 'tc-nsearch-avatar')
+            ? el('span', x.iconText || initialOf(x.name), 'tc-nsearch-avatar')
             : el('span', null, 'tc-nsearch-dot');
           ic.style.background = x.color || colorOf(x.key);
           const tx = el('span', null, 'tc-nsearch-text');
@@ -2696,8 +2715,8 @@
         else if (ev.key === 'Enter') { ev.preventDefault(); searchState.rows[searchState.index]?.run(); }
         else if (ev.key === 'Tab') {
           ev.preventDefault();
-          const cats = ['all', 'member', 'node'];
-          searchState.cat = cats[(cats.indexOf(searchState.cat) + (ev.shiftKey ? 2 : 1)) % 3];
+          const cats = tabDefs.map(d => d[0]);
+          searchState.cat = cats[(cats.indexOf(searchState.cat) + (ev.shiftKey ? cats.length - 1 : 1)) % cats.length];
           searchState.index = 0;
           drawAddPop();
         } else if (ev.key === 'Escape') {
@@ -3801,7 +3820,8 @@
       const at = toWorld(ev.clientX, ev.clientY);
       const cx = ev.clientX;
       const cy = ev.clientY;
-      const provItems = Object.entries(pcat().providers || {}).map(([type, p]) => {
+      const hasPorts = Boolean(adapter.portAction && Object.keys(pcat().providers || {}).length);
+      const provItems = hasPorts ? Object.entries(pcat().providers || {}).map(([type, p]) => {
         const isStandalone = !p.port || p.standalone;
         const dw = type === 'note' ? NOTE_DEFAULT_W : PW;
         const dh = type === 'note' ? NOTE_DEFAULT_H : PH;
@@ -3811,13 +3831,13 @@
           color: isStandalone ? NOTE_COLORS[0][1] : PORT_COLORS[p.port],
           run: () => void addProvider(type, { x: Math.round(at.x - dw / 2), y: Math.round(at.y - dh / 2) })
         };
-      });
+      }) : [];
       showMenu(cx, cy, [
         ...(adapter.onAddNode ? [{ label: adapter.addNodeMenuLabel || '添加节点…', disabled: !adapter.canAddNode?.(), run: () => adapter.onAddNode(null, at, null) }] : []),
         ...(provItems.length ? [{ label: '添加接口节点', sub: () => provItems }] : []),
-        { label: '搜索或添加节点…', key: '双击', run: () => openAddPop(cx, cy, at) },
+        { label: adapter.addPopMenuLabel || '添加自定义节点…', key: '双击', run: () => openAddPop(cx, cy, at) },
         { label: selection.size ? `为选中的 ${selection.size} 个节点建分组` : '新建分组', key: 'Ctrl+G', run: () => createGroup(at) },
-        { label: '新建便签', run: () => void addProvider('note', { x: Math.round(at.x - NOTE_DEFAULT_W / 2), y: Math.round(at.y - NOTE_DEFAULT_H / 2) }) },
+        ...(hasPorts ? [{ label: '新建便签', run: () => void addProvider('note', { x: Math.round(at.x - NOTE_DEFAULT_W / 2), y: Math.round(at.y - NOTE_DEFAULT_H / 2) }) }] : []),
         ...(adapter.getExtraCanvasMenuItems ? adapter.getExtraCanvasMenuItems(at) : []),
         '-',
         { label: '自动排列', run: () => tb.autoBtn.click(), disabled: !(adapter.getNodes()?.length) },
@@ -4007,6 +4027,10 @@
         if (only) { ev.preventDefault(); startNodeRename(only); return; }
       }
       if (ev.key === 'Delete' || ev.key === 'Backspace') {
+        if (visualMgr.deleteSelected?.()) {
+          ev.preventDefault();
+          return;
+        }
         if (selectedFeed && adapter.portAction) {
           ev.preventDefault();
           const fid = selectedFeed;
@@ -4034,7 +4058,8 @@
           const pIds = [...selection].filter(id => providersOf()[id]);
           const nIds = [...selection].filter(id => !providersOf()[id]);
           for (const pid of pIds) void deleteProvider(pid);
-          if (nIds.length) adapter.onDeleteNodes?.(nIds);
+          const delNodes = adapter.onDeleteNodes || adapter.onDeleteSelection;
+          if (nIds.length && delNodes) delNodes(nIds);
         }
       }
     };
@@ -4093,6 +4118,8 @@
       toggleBypass,
       createGroup,
       showMenu,
+      record,
+      undoStep,
       focusVisualArtifact(key) {
         const rect = visualMgr.focus(key);
         if (!rect) return false;
@@ -5160,6 +5187,7 @@
     let wireState = null;
     let wirePopover = null;
     let dropOverlay = null;
+    let selectedVisualKey = null;
     const COLLAPSED_H = 34;
     const KIND_RANK = { html: 0, 'html-visuals': 1, 'sfx-node': 2, 'slot-node': 3, 'color-node': 4, image: 5, audio: 6, video: 7, pdf: 8 };
 
@@ -5168,6 +5196,38 @@
     const getStageEl = () => opts.stageEl || layerEl?.parentElement || null;
     const notify = (msg, isErr) => { if (opts.toast) opts.toast(msg, isErr); };
     const normPathKey = (p) => String(p || '').trim().replace(/\\/g, '/').toLowerCase();
+    const selectVisualCard = (key) => {
+      if (selectedVisualKey && entries.has(selectedVisualKey)) {
+        entries.get(selectedVisualKey).el.classList.remove('is-selected');
+      }
+      selectedVisualKey = key || null;
+      if (selectedVisualKey && entries.has(selectedVisualKey)) {
+        entries.get(selectedVisualKey).el.classList.add('is-selected');
+        opts.onSelectCard?.(selectedVisualKey);
+      }
+    };
+    const removeImportedAssetWithUndo = (key) => {
+      const rec = importedAssets.get(key);
+      if (!rec) return false;
+      const snapRec = { ...rec };
+      const snapGeom = layout.get(key) ? { ...layout.get(key) } : null;
+      const doRemove = () => {
+        if (selectedVisualKey === key) selectedVisualKey = null;
+        importedAssets.delete(key);
+        persistImportedAssets();
+        sync(lastSyncItems, lastNodePos);
+      };
+      const doRestore = () => {
+        importedAssets.set(key, { ...snapRec });
+        if (snapGeom) { layout.set(key, { ...snapGeom }); manualKeys.add(key); }
+        persistImportedAssets();
+        sync(lastSyncItems, lastNodePos);
+      };
+      doRemove();
+      opts.record?.('移除素材节点', doRestore, doRemove);
+      notify('已移除素材节点（Ctrl+Z 可撤销）');
+      return true;
+    };
 
     const loadPersistedAssets = () => {
       try {
@@ -5975,9 +6035,7 @@
             btnDel.title = '从画布移除此素材节点（不删除本地文件）';
             btnDel.addEventListener('click', ev => {
               ev.stopPropagation();
-              importedAssets.delete(key);
-              persistImportedAssets();
-              sync(lastSyncItems, lastNodePos);
+              removeImportedAssetWithUndo(key);
             });
             acts.append(btnDel);
           }
@@ -6041,9 +6099,7 @@
           btnDel.title = '从画布移除此素材节点（不删除本地文件）';
           btnDel.addEventListener('click', ev => {
             ev.stopPropagation();
-            importedAssets.delete(key);
-            persistImportedAssets();
-            sync(lastSyncItems, lastNodePos);
+            removeImportedAssetWithUndo(key);
           });
           actBox.append(btnDel);
         }
@@ -6149,6 +6205,7 @@
       }
 
       dragHandleEl.addEventListener('pointerdown', ev => {
+        if (item.isUserAsset) selectVisualCard(key);
         if (ev.button !== 0 || ev.target.closest('button, input, label, audio, video, select, textarea, .vc-port-out, .vc-card-resize')) return;
         ev.preventDefault();
         ev.stopPropagation();
@@ -6528,6 +6585,15 @@
       focus,
       updateConnectors,
       pickAndImportAssets,
+      clearSelection() {
+        selectVisualCard(null);
+      },
+      deleteSelected() {
+        if (selectedVisualKey && importedAssets.has(selectedVisualKey)) {
+          return removeImportedAssetWithUndo(selectedVisualKey);
+        }
+        return false;
+      },
       resetLayout() {
         manualKeys.clear();
       },

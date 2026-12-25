@@ -485,23 +485,122 @@ window.mountBlueprint = function (api) {
     return dependencies({ [to]: (target.deps || []).filter(d => d !== from) });
   }
 
+  const CUSTOM_NODE_STORAGE_KEY = 'allde:blueprint:custom-nodes:v1';
+  const PRESET_BLUEPRINT_NODES = [
+    { key: 'preset_plan', name: '需求规划', iconText: '规', color: '#38bdf8', roleText: '拆解目标、定义方案与接口约定', task: '分析当前目标与前置上下文，拆解执行步骤、文件范围与接口约定。', readOnly: true, tag: '规划' },
+    { key: 'preset_code', name: '功能实现', iconText: '码', color: '#22c55e', roleText: '按前置方案编写或修改核心代码', task: '根据前置节点的方案与约定，完成核心功能代码实现与集成。', readOnly: false, tag: '编码' },
+    { key: 'preset_ui', name: '界面交互', iconText: '视', color: '#a855f7', roleText: '页面布局、视觉样式与交互动效', task: '实现或优化界面布局、视觉样式、交互动效与响应式细节。', readOnly: false, tag: '设计' },
+    { key: 'preset_test', name: '测试校验', iconText: '测', color: '#f59e0b', roleText: '运行验证、边界检查与回归测试', task: '验证前置节点改动，检查语法、边界条件与异常路径并记录结果。', readOnly: false, tag: '验证' },
+    { key: 'preset_review', name: '代码审查', iconText: '审', color: '#f43f5e', roleText: '只读审阅改动，指出风险与缺陷', task: '只读审阅前置节点的改动与产物，指出潜在缺陷、性能或安全风险。', readOnly: true, tag: '只读' },
+    { key: 'preset_deliver', name: '汇总交付', iconText: '交', color: '#14b8a6', roleText: '整合前置产物并输出最终交付', task: '汇总各前置节点结果，核对完整度并整理最终交付说明。', readOnly: false, tag: '交付' }
+  ];
+  function loadCustomNodeTemplates() {
+    try {
+      const raw = localStorage.getItem(CUSTOM_NODE_STORAGE_KEY);
+      const arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr.filter(x => x && x.name && x.task) : [];
+    } catch { return []; }
+  }
+  function saveCustomNodeTemplates(list) {
+    try { localStorage.setItem(CUSTOM_NODE_STORAGE_KEY, JSON.stringify((list || []).slice(0, 40))); } catch {}
+  }
+  function saveNodeAsCustomTemplate(n) {
+    if (!n) return;
+    const list = loadCustomNodeTemplates();
+    const entry = {
+      key: 'custom_' + Date.now().toString(36),
+      name: fmt(n.name) || '自定义节点',
+      task: fmt(n.task) || fmt(n.name) || '自定义任务',
+      readOnly: Boolean(n.readOnly),
+      collabMemberId: n.collabMemberId || '',
+      color: '#6366f1'
+    };
+    const next = [entry, ...list.filter(x => x.name !== entry.name)];
+    saveCustomNodeTemplates(next);
+    toast(`已保存自定义节点模板「${entry.name}」，双击画布即可随时拖出使用`);
+  }
+  async function placeBlueprintTemplate(tpl, at, wire) {
+    if (ui('add').disabled || sending || !project) return;
+    const existing = new Set(nodes().map(x => x.id));
+    const parentId = wire?.type === 'manage-up' ? null : (wire?.id && find(wire.id) ? wire.id : null);
+    const posArgs = at ? { x: Math.round(at.x - UC.NODE_W / 2), y: Math.round(at.y - UC.TITLE_H / 2) } : {};
+    const ok = await send('add', {
+      name: tpl.name,
+      task: tpl.task,
+      readOnly: Boolean(tpl.readOnly),
+      collabMemberId: tpl.collabMemberId || '',
+      nodeId: parentId,
+      parent: parentId,
+      noParent: !parentId,
+      ...posArgs
+    });
+    if (!ok) return;
+    const added = nodes().find(x => !existing.has(x.id));
+    if (!added) return;
+    if (wire?.type === 'manage-up' && wire.id && find(wire.id)) {
+      const target = find(wire.id);
+      await dependencies({ [wire.id]: [...new Set([...(target.deps || []), added.id])] });
+    }
+    const snapNode = JSON.parse(JSON.stringify(added));
+    const snapPos = project?.positions?.[added.id] ? { [added.id]: { ...project.positions[added.id] } } : {};
+    stage.record?.(`添加节点「${snapNode.name}」`,
+      () => send('remove', { ids: [snapNode.id], cascade: false, keepSession: true }),
+      () => send('restoreNodes', { nodes: [snapNode], positions: snapPos })
+    );
+    stage.setSelection([added.id]);
+  }
+
   function toggleSkip(ids) {
     const valid = ids.filter(id => find(id) && !busy(find(id)));
     if (!valid.length) return;
+    const prevStates = Object.fromEntries(valid.map(id => [id, !find(id).skipped]));
     const enableNext = valid.every(id => Boolean(find(id).skipped));
-    return sendGraphOp('nodeEnabled', { ids: valid, enabled: enableNext }).catch(err => toast(err.message, true));
+    return sendGraphOp('nodeEnabled', { ids: valid, enabled: enableNext }).then(() => {
+      stage.record?.(enableNext ? '恢复节点' : '跳过节点', async () => {
+        const toEnable = valid.filter(id => prevStates[id]);
+        const toDisable = valid.filter(id => !prevStates[id]);
+        if (toEnable.length) await sendGraphOp('nodeEnabled', { ids: toEnable, enabled: true });
+        if (toDisable.length) await sendGraphOp('nodeEnabled', { ids: toDisable, enabled: false });
+      }, () => sendGraphOp('nodeEnabled', { ids: valid, enabled: enableNext }));
+    }).catch(err => toast(err.message, true));
   }
 
-  function removeNodes(ids) {
+  async function performRemoveNodesWithUndo(valid) {
+    const removedNodes = valid.map(id => JSON.parse(JSON.stringify(find(id)))).filter(Boolean);
+    const removedPositions = {};
+    for (const id of valid) {
+      if (project?.positions?.[id]) removedPositions[id] = { ...project.positions[id] };
+    }
+    const validSet = new Set(valid);
+    const depsPatch = {};
+    for (const n of nodes()) {
+      if (validSet.has(n.id)) continue;
+      if ((n.deps || []).some(d => validSet.has(d))) {
+        depsPatch[n.id] = [...(n.deps || [])];
+      }
+    }
+    if (valid.includes(selected)) selected = null;
+    const ok = await send('remove', { ids: valid, cascade: false, keepSession: true });
+    if (!ok) return false;
+    stage.record?.(`删除 ${removedNodes.length} 个节点`,
+      () => send('restoreNodes', { nodes: removedNodes, positions: removedPositions, depsPatch }),
+      () => send('remove', { ids: valid, cascade: false, keepSession: true })
+    );
+    toast(`已删除 ${removedNodes.length} 个节点（Ctrl+Z 可撤销）`);
+    return true;
+  }
+
+  function removeNodes(ids, opts = {}) {
     const valid = ids.filter(id => find(id));
     if (!canRemove(valid)) return;
+    if (opts.immediate) {
+      void performRemoveNodesWithUndo(valid);
+      return;
+    }
     dialog(
       '删除节点？',
-      `将移除选中的 ${valid.length} 个节点及其会话记录，不会删除本地代码文件。`,
-      () => {
-        if (valid.includes(selected)) selected = null;
-        return send('remove', { ids: valid, cascade: false });
-      }
+      `将从画布移除选中的 ${valid.length} 个节点（可按 Ctrl+Z 撤销），不会删除本地代码文件。`,
+      () => performRemoveNodesWithUndo(valid)
     );
   }
 
@@ -596,6 +695,49 @@ window.mountBlueprint = function (api) {
     primaryCategoryLabel: '蓝图节点',
     primaryWidgetLabel: '岗位',
     runningChipLabel: '工作中',
+    hideExistingInAddPop: true,
+    addPopPlaceholder: '搜索常用节点或我的自定义节点…',
+    addPopMenuLabel: '添加自定义节点…',
+    newNodeLabel: '＋ 新建空白自定义节点…',
+    getAddPopTabs: (pendingWire) => pendingWire
+      ? [['all', '全部'], ['member', '连到已有节点'], ['preset', '常用节点'], ['custom', '我的自定义']]
+      : [['all', '全部'], ['preset', '常用节点'], ['custom', '我的自定义']],
+    getPlaceableEntries(pendingWire, at) {
+      if (!project || ui('add').disabled) return [];
+      const out = [];
+      for (const tpl of PRESET_BLUEPRINT_NODES) {
+        out.push({
+          cat: 'preset',
+          groupLabel: '常用节点（点击放置并可连线）',
+          key: tpl.key,
+          name: tpl.name,
+          iconText: tpl.iconText,
+          color: tpl.color,
+          roleText: tpl.roleText,
+          sub: tpl.roleText,
+          tag: tpl.tag,
+          noteText: tpl.task,
+          onPick: (pickAt, wire) => placeBlueprintTemplate(tpl, pickAt || at, wire)
+        });
+      }
+      const customs = loadCustomNodeTemplates();
+      for (const tpl of customs) {
+        out.push({
+          cat: 'custom',
+          groupLabel: '我的自定义节点',
+          key: tpl.key,
+          name: tpl.name,
+          iconText: '自',
+          color: tpl.color || '#6366f1',
+          roleText: tpl.readOnly ? '只读自定义节点' : '自定义任务节点',
+          sub: tpl.task.slice(0, 48),
+          tag: tpl.readOnly ? '只读' : '自定义',
+          noteText: tpl.task,
+          onPick: (pickAt, wire) => placeBlueprintTemplate(tpl, pickAt || at, wire)
+        });
+      }
+      return out;
+    },
     keepSelectedOnClick: true,
     toast: (msg, isErr) => toast(msg, isErr),
     getRichHost: () => richHost,
@@ -731,6 +873,7 @@ window.mountBlueprint = function (api) {
     onAddNode: (parentId, at) => addNode(parentId, at),
 
     async onConnectManage(fromIds, toIds) {
+      const before = depsOf(toIds);
       const deps = depsOf(toIds);
       for (const toId of toIds) {
         if (!deps[toId]) continue;
@@ -738,21 +881,32 @@ window.mountBlueprint = function (api) {
           if (fromId !== toId && !deps[toId].includes(fromId)) deps[toId].push(fromId);
         }
       }
-      await dependencies(deps);
+      const ok = await dependencies(deps);
+      if (ok) stage.record?.('连接节点', () => dependencies(before), () => dependencies(deps));
     },
 
     async onReconnectManage(from, oldTo, newTo) {
       const oldNode = find(oldTo);
       const newNode = find(newTo);
       if (!oldNode || !newNode) return;
-      await dependencies({
+      const before = { [oldTo]: [...(oldNode.deps || [])], [newTo]: [...(newNode.deps || [])] };
+      const after = {
         [oldTo]: (oldNode.deps || []).filter(x => x !== from),
         [newTo]: [...new Set([...(newNode.deps || []), from])]
-      });
+      };
+      const ok = await dependencies(after);
+      if (ok) stage.record?.('改接连线', () => dependencies(before), () => dependencies(after));
     },
 
     async onDisconnectEdge(edge) {
-      await disconnectManage(edge);
+      const target = find(edge?.to);
+      if (!target) return;
+      const before = { [edge.to]: [...(target.deps || [])] };
+      const ok = await disconnectManage(edge);
+      if (ok) {
+        const after = { [edge.to]: (before[edge.to] || []).filter(d => d !== edge.from) };
+        stage.record?.('断开连线', () => dependencies(before), () => dependencies(after));
+      }
     },
 
     onNodeClick(nodeId, selIds) {
@@ -842,6 +996,7 @@ window.mountBlueprint = function (api) {
               if (res?.createdWorkItem) toast(`已创建工作项 #${res.createdWorkItem.number}「${res.createdWorkItem.title}」`);
             }
           },
+          { label: '存为自定义节点模板', run: () => saveNodeAsCustomTemplate(n) },
           '-',
           { label: '重命名', key: 'F2', disabled: isBusy, run: () => stage.startNodeRename(nodeId) },
           { label: n.skipped ? '恢复启用' : '跳过此节点', key: 'Ctrl+B', disabled: !canToggle([nodeId]), run: () => void toggleSkip([nodeId]) },
@@ -913,8 +1068,12 @@ window.mountBlueprint = function (api) {
       return false;
     },
 
+    onDeleteNodes(selIds) {
+      removeNodes(selIds, { immediate: true });
+    },
+
     onDeleteSelection(selIds) {
-      removeNodes(selIds);
+      removeNodes(selIds, { immediate: true });
     },
 
     onViewChange(v) {
@@ -1561,14 +1720,26 @@ window.mountBlueprint = function (api) {
       if (!await send('add', { ...fields, nodeId: n?.id, parent: n?.id || null, noParent: !hasParent, ...posArgs })) return;
       const added = nodes().find(x => !existing.has(x.id));
       if (!added) return;
+      const snapNode = JSON.parse(JSON.stringify(added));
+      const snapPos = project?.positions?.[added.id] ? { [added.id]: { ...project.positions[added.id] } } : {};
+      stage.record?.(`添加节点「${snapNode.name}」`,
+        () => send('remove', { ids: [snapNode.id], cascade: false, keepSession: true }),
+        () => send('restoreNodes', { nodes: [snapNode], positions: snapPos })
+      );
       focusInput = true;
       inspect(added.id, 'chat');
     }, { readOnly: false }, hasParent);
   }
 
   ui('add').onclick = () => {
+    const btn = ui('add');
+    const r = btn?.getBoundingClientRect?.();
     const sel = stage.getSelection().filter(id => find(id));
-    addNode(sel.length === 1 ? sel[0] : null);
+    if (r && stage.openAddPop) {
+      stage.openAddPop(r.left, r.bottom + 6, null, sel.length === 1 ? { id: sel[0], type: 'manage' } : null);
+    } else {
+      addNode(sel.length === 1 ? sel[0] : null);
+    }
   };
 
   function editNode(id) {
