@@ -186,7 +186,7 @@ var AllDeBridgeWidget = class extends Disposable {
     this.startStopButton = this._register(new Button(heroControls, { ...defaultButtonStyles, supportIcons: true }));
     this.startStopButton.label = `$(${Codicon.play.id}) \u542F\u52A8`; // bridge-ui-20261128: 按钮只留名字
     this._register(this.startStopButton.onDidClick(() => this.toggleBridge()));
-    const copyPromptButton = this._register(new Button(heroControls, { ...defaultButtonStyles, supportIcons: true }));
+    const copyPromptButton = this._register(new Button(heroControls, { ...defaultButtonStyles, supportIcons: true, secondary: true }));
     copyPromptButton.label = `$(${Codicon.plug.id}) \u8FDE\u63A5`; // bridge-ui-20261128
     copyPromptButton.setTitle(localizeBridge("alldeBridge.copyPromptTitleBase64", "Copy the MCP address and connection prompt to the clipboard"));
     this._register(copyPromptButton.onDidClick(() => this.copyArenaPrompt()));

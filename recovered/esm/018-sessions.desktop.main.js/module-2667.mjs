@@ -179,7 +179,7 @@ var AllDeBridgeWidget = class extends Disposable {
     this.startStopButton = this._register(new Button(heroControls, { ...defaultButtonStyles, supportIcons: true }));
     this.startStopButton.label = `$(${Codicon.play.id}) ${localizeBridge("alldeBridge.start", "Start Bridge")}`;
     this._register(this.startStopButton.onDidClick(() => this.toggleBridge()));
-    const copyPromptButton = this._register(new Button(heroControls, { ...defaultButtonStyles, supportIcons: true }));
+    const copyPromptButton = this._register(new Button(heroControls, { ...defaultButtonStyles, supportIcons: true, secondary: true }));
     copyPromptButton.label = `$(${Codicon.copy.id}) ${localizeBridge("alldeBridge.copyPrompt", "Copy prompt")}`;
     copyPromptButton.setTitle(localizeBridge("alldeBridge.copyPromptTitleBase64", "Copy the MCP address and connection prompt to the clipboard"));
     this._register(copyPromptButton.onDidClick(() => this.copyArenaPrompt()));
