@@ -691,7 +691,7 @@ var BridgeToolDispatcher = class {
     return false;
   }
   isStepResetRuleActive(commandOwnerId, extra) {
-    if (this.isDutyCaller(commandOwnerId, extra)) return false;
+    if (!this.isDutyCaller(commandOwnerId, extra)) return false;
     try {
       const auto = this.deps.automation?.forCaller?.(commandOwnerId) || this.deps.automation;
       const eff = auto?.effective?.(void 0, commandOwnerId) ?? auto?.getEffectiveRules?.() ?? auto?.effectiveRules?.();
@@ -707,18 +707,26 @@ var BridgeToolDispatcher = class {
     const entry = this.stepBudgetByOwner.get(commandOwnerId);
     if (!entry) return null;
     const step = entry.estimatedHostSteps;
+    const dutyCaller = this.isDutyCaller(commandOwnerId, extra);
+    if (!dutyCaller) {
+      return {
+        segment_mcp_calls: entry.segmentTopCalls,
+        estimated_host_steps: step,
+        resets: entry.resets,
+        status: "ok"
+      };
+    }
     const status = step >= 90 ? "trigger_checkpoint_now" : step >= 80 ? "approaching_checkpoint" : "ok";
-    const dutyCaller = step >= 80 ? this.isDutyCaller(commandOwnerId, extra) : false;
-    const resetRuleActive = step >= 80 && !dutyCaller ? this.isStepResetRuleActive(commandOwnerId, extra) : !dutyCaller;
+    const resetRuleActive = step >= 80 ? this.isStepResetRuleActive(commandOwnerId, extra) : false;
     let warning = null;
     if (step >= 90) {
       warning = resetRuleActive
-        ? `[⚠️ 阶段续行确认点提醒 · 估算宿主步 #${step}/100 (MCP顶层调用 #${entry.segmentTopCalls})] 当前段宿主工具步数已达第 ${step} 步（90-99 步窗口）。若仍有未完成工作，请按用户授权调用宿主原生 ask_user 发起阶段续行确认点（普通业务提问勿带此标签）：id="allde_step_reset_checkpoint"，question 以 "[AUTO_STEP_RESET]" 开头简述已完成与剩余步骤，allowCustomResponse=false，options=[{id:"continue",label:"继续",description:"用户确认继续执行剩余任务"},{id:"pause",label:"暂停",description:"先暂停并向用户汇报当前阶段进展"}]；用户选 continue 恢复后首个调用传 reset_step_counter=true 与 host_step=1 同步段步数，选 pause 则停止并汇报。`
-        : `[⚠️ 单轮百步上限提醒 · 估算宿主步 #${step}/100 (MCP顶层调用 #${entry.segmentTopCalls})] 当前段宿主工具调用已达第 ${step} 步，接近单轮上限。若仍有未完流程或处于值守中，请先确保本地状态已落盘（值守模式勿调用 duty_leave），并在原宿主窗口简报进度与座位名以便下一轮恢复原座位继续。`;
+        ? `[⚠️ 值守百步续行确认点提醒 · 估算宿主步 #${step}/100 (MCP顶层调用 #${entry.segmentTopCalls})] 当前段宿主工具步数已达第 ${step} 步（90-99 步窗口）。若仍有未完成工作：① 若宿主原生 ask_user 可用，发起阶段续行确认点（普通业务提问勿带此标签）：id="allde_step_reset_checkpoint"，question 以 "[AUTO_STEP_RESET]" 开头简述进度与剩余步骤，allowCustomResponse=false，options=[{id:"continue",label:"继续",description:"用户确认继续执行剩余工作"},{id:"pause",label:"暂停",description:"先暂停并汇报当前进展"}]，选 continue 后首个调用传 reset_step_counter=true 与 host_step=1；② 若无宿主 ask_user，确保本地状态已落盘（勿调 duty_leave）并在原窗口简报续接，下轮用 --reset-turn 恢复原会话。`
+        : `[⚠️ 值守百步上限提醒 · 估算宿主步 #${step}/100 (MCP顶层调用 #${entry.segmentTopCalls})] 当前段宿主工具调用已达第 ${step} 步，接近单轮上限。请先确保本地状态已落盘（勿调用 duty_leave），并在原宿主窗口简报进度与会话名以便下一轮恢复原会话继续。`;
     } else if (step >= 80) {
       warning = resetRuleActive
-        ? `[段步数预算提醒 · 估算宿主步 #${step}/100 (MCP顶层调用 #${entry.segmentTopCalls})] 距离第 90 步阶段续行确认点仅剩 ${Math.max(0, 90 - step)} 步，建议用 bridge_batch 合并剩余操作并附带 host_step=<当前宿主步数>；仅在达到第 90-99 步且仍有未完工作时调用宿主 ask_user 发起 [AUTO_STEP_RESET] 确认点。`
-        : `[段步数预算提醒 · 估算宿主步 #${step}/100 (MCP顶层调用 #${entry.segmentTopCalls})] 当前段距离单轮百步上限仅剩 ${Math.max(0, 100 - step)} 步，请优先用 bridge_batch 合并剩余操作并准备在 90-95 步前安全收尾本轮。`;
+        ? `[值守段步数预算提醒 · 估算宿主步 #${step}/100 (MCP顶层调用 #${entry.segmentTopCalls})] 距离第 90 步阶段续行确认点仅剩 ${Math.max(0, 90 - step)} 步，建议用 bridge_batch 合并剩余操作并附带 host_step=<当前宿主步数>；达到第 90-99 步且仍有未完工作时再触发 [AUTO_STEP_RESET] 或落盘续接。`
+        : `[值守段步数预算提醒 · 估算宿主步 #${step}/100 (MCP顶层调用 #${entry.segmentTopCalls})] 当前段距离单轮百步上限仅剩 ${Math.max(0, 100 - step)} 步，请优先用 bridge_batch 合并剩余操作并准备在 90-95 步前安全收尾本轮。`;
     }
     return {
       segment_mcp_calls: entry.segmentTopCalls,

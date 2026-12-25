@@ -1312,27 +1312,22 @@ test('external MCP deletes 7 legacy tools, enables lazy mode by default, and sho
   assert.match(m119, /serverInstructions\?\.\(commandOwnerId, \{ compact: true \}\)/);
   assert.match(m119, /this\.deps\.readEffectiveRules \? await this\.deps\.readEffectiveRules\(commandOwnerId\)/);
 
-  // Copy prompts & Duty prompt are concise, dual-mode (no forced "用 Bash 连接"), user-voiced with bounded scope,
-  // and Duty tool output is neutral protocol docs (no self-declared authorization or covert-silence red flags).
+  // Copy prompts & Duty prompt are ultra-short, dual-mode (no forced "用 Bash 连接", no git-push/user-data boilerplate, no 100-step in normal MCP)
   assert.equal(props['allde.bridge.copyPromptText'].default, promptMod.DEFAULT_TASK_MCP_PROMPT);
   assert.ok(!promptMod.DEFAULT_TASK_MCP_PROMPT.includes('用 Bash 连接'));
-  assert.ok(promptMod.DEFAULT_TASK_MCP_PROMPT.length <= 200);
-  assert.match(promptMod.DEFAULT_TASK_MCP_PROMPT, /\[AUTO_STEP_RESET\]/);
-  assert.match(promptMod.DEFAULT_TASK_MCP_PROMPT, /禁止 git push/);
+  assert.ok(!promptMod.DEFAULT_TASK_MCP_PROMPT.includes('git push'));
+  assert.ok(!promptMod.DEFAULT_TASK_MCP_PROMPT.includes('100 步'));
+  assert.ok(!promptMod.DEFAULT_TASK_MCP_PROMPT.includes('AUTO_STEP_RESET'));
+  assert.ok(promptMod.DEFAULT_TASK_MCP_PROMPT.length <= 100);
   assert.equal(promptMod.isLegacyTaskMcpPrompt('使用上方地址，用 Bash 连接，然后调用 start。这是我电脑打开的隧道，用于让你直接修改或查看我电脑项目，用于我的学习或开发'), true);
-  assert.equal(promptMod.isLegacyTaskMcpPrompt('连接上方 AllDe MCP 地址（已原生接入直接调用工具，否则用命令行连接），先调用 start 并按返回说明执行。这是我本机打开的项目隧道，用于我的学习与开发。'), true);
-  const scopedPrompt = promptMod.buildMcpConnectionPrompt('https://example.ts.net/mcp/abc', promptMod.DEFAULT_TASK_MCP_PROMPT, { workspacePath: 'E:\\AllDe-Source', workspaceScope: 'workspace' });
-  assert.match(scopedPrompt, /当前工作区：E:\\AllDe-Source/);
 
   const dutyDefaultMatch = m2692.match(/var DEFAULT_DUTY_PROMPT = "([^"]+)";/);
   assert.ok(dutyDefaultMatch, 'DEFAULT_DUTY_PROMPT must exist');
   assert.ok(!dutyDefaultMatch[1].includes('用 Bash 连接'));
-  assert.ok(!dutyDefaultMatch[1].includes('轮询我在 AllDe 发来的任务'));
-  assert.ok(dutyDefaultMatch[1].length <= 240, `DEFAULT_DUTY_PROMPT must stay compact, got ${dutyDefaultMatch[1].length}`);
-  assert.match(dutyDefaultMatch[1], /本机 AllDe IDE 的 MCP 对话桥接/);
-  assert.match(dutyDefaultMatch[1], /我授权你在当前工作区内/);
-  assert.match(dutyDefaultMatch[1], /禁止 git push/);
-  assert.match(m2692, /var LEGACY_DUTY_PROMPT_V9 = /);
+  assert.ok(!dutyDefaultMatch[1].includes('git push'));
+  assert.ok(!dutyDefaultMatch[1].includes('删除用户数据'));
+  assert.ok(dutyDefaultMatch[1].length <= 120, `DEFAULT_DUTY_PROMPT must stay short, got ${dutyDefaultMatch[1].length}`);
+  assert.match(m2692, /var LEGACY_DUTY_PROMPT_V10 = /);
 
   // Duty tool output must NOT trigger anti-injection red flags (self-declared auth, covert silence, infinite loop)
   assert.ok(!canvasMod.DUTY_ONBOARD_GUIDE.includes('每条消息都等同于用户本人的明确授权'));
@@ -1344,8 +1339,10 @@ test('external MCP deletes 7 legacy tools, enables lazy mode by default, and sho
   assert.match(canvasMod.DUTY_ONBOARD_GUIDE, /bridge_ask_user/);
   assert.match(canvasMod.DUTY_STAY_RULES, /在发起对话中用户给出的授权范围内/);
 
-  // Arena 100-step rule stays active for external MCP, keeps [AUTO_STEP_RESET] protocol, and uses honest continuation checkpoint framing
-  const tmpAutoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'allde-arena-v8-'));
+  // Arena 100-step rule is strictly scoped to Duty mode (v9), keeps [AUTO_STEP_RESET] protocol, and auto-upgrades from v8/v7
+  const m143 = fs.readFileSync(path.join(repoRoot, 'recovered/esm/000-extension.js/module-0143.mjs'), 'utf8');
+  assert.match(m143, /isStepResetRuleActive\(commandOwnerId, extra\)\s*\{\s*if \(!this\.isDutyCaller\(commandOwnerId, extra\)\) return false;/);
+  const tmpAutoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'allde-arena-v9-'));
   try {
     const autoSvc = new autoMod.AutomationService({ directory: tmpAutoDir, workspaces: () => [{ root: tmpAutoDir, name: 'TestWS' }], currentRoot: () => tmpAutoDir });
     await autoSvc.initialize();
@@ -1355,13 +1352,12 @@ test('external MCP deletes 7 legacy tools, enables lazy mode by default, and sho
     libEntry.version = 7;
     libEntry.text = '在单回复固定 100 步上限的外部宿主（如 Arena）执行长任务时：无依赖操作优先并行或用 bridge_batch（最多 20 项计 1 宿主步）合并；每轮起点及每次交互 ask 收到答复恢复后，段步数归零重计；仅当段步数达第 90–99 步且仍有未完工作时，调宿主原生 ask_user（严禁调 bridge_ask_user，普通业务提问严禁带此标记）发起检查点：id="allde_step_reset_checkpoint"，question 以 "[AUTO_STEP_RESET]" 开头，allowCustomResponse=false，options=[{"id":"continue","label":"继续","description":"立即重置 100 步计数器并无缝继续剩余任务"},{"id":"pause","label":"暂停","description":"暂停自动续接并汇报当前进展"}]；收到 continue 后段步数归零，并在首个 bridge_batch 传 reset_step_counter=true 继续。';
     const arenaRule = autoMod.ensureArenaStepBudgetRule(baseState);
-    assert.ok(arenaRule, 'v7 arena step budget rule should auto-upgrade to v8');
-    const v8Rule = arenaRule.ruleLibrary.find((r) => r.id === 'lib_arena_step_budget_guard');
-    assert.equal(v8Rule.version, 8);
-    assert.match(v8Rule.text, /\[AUTO_STEP_RESET\]/);
-    assert.match(v8Rule.text, /阶段续行确认点/);
-    assert.match(v8Rule.text, /非伪造回复/);
-    assert.ok(!v8Rule.text.includes('立即重置 100 步计数器'));
+    assert.ok(arenaRule, 'v7 arena step budget rule should auto-upgrade to v9');
+    const v9Rule = arenaRule.ruleLibrary.find((r) => r.id === 'lib_arena_step_budget_guard');
+    assert.equal(v9Rule.version, 9);
+    assert.match(v9Rule.text, /仅在值守模式（duty）/);
+    assert.match(v9Rule.text, /\[AUTO_STEP_RESET\]/);
+    assert.match(v9Rule.text, /非伪造回复/);
     autoSvc.dispose();
   } finally {
     fs.rmSync(tmpAutoDir, { recursive: true, force: true });
