@@ -2141,7 +2141,7 @@ function ocPanelHtml(webview, bootState = null) {
   <nav class="vs-tabs" id="vsTabs" role="tablist" aria-label="视图筛选">
     <button type="button" class="vs-tab on" data-vtab="providers"><svg aria-hidden="true" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round" fill="none"><rect x="2" y="2.5" width="12" height="4" rx=".8"/><rect x="2" y="9.5" width="12" height="4" rx=".8"/><path d="M4.2 4.5h1M4.2 11.5h1"/></svg>提供商<span class="vs-cnt" id="cntProv">0</span></button>
     <button type="button" class="vs-tab" data-vtab="agents"><svg aria-hidden="true" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round" fill="none"><circle cx="6" cy="5" r="2.5"/><path d="M1.5 13.5v-1a4.5 3.8 0 0 1 9 0v1M10.6 2.5a2.5 2.5 0 0 1 0 5M12 9a4 4 0 0 1 2.5 4"/></svg>子代理<span class="vs-cnt" id="cntAgents">0</span></button>
-    <button type="button" class="vs-tab" data-vtab="duty"><svg aria-hidden="true" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round" fill="none"><circle cx="8" cy="6.5" r="1.2"/><path d="M5 3.5a4 4 0 0 0 0 6M11 3.5a4 4 0 0 1 0 6M3 1.5a7 7 0 0 0 0 10M13 1.5a7 7 0 0 1 0 10M8 8l-2.5 6M8 8l2.5 6M6.6 12h2.8"/></svg>会话<span class="vs-cnt" id="cntDuty">0</span></button>
+    <button type="button" class="vs-tab" data-vtab="duty"><svg aria-hidden="true" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round" fill="none"><circle cx="8" cy="6.5" r="1.2"/><path d="M5 3.5a4 4 0 0 0 0 6M11 3.5a4 4 0 0 1 0 6M3 1.5a7 7 0 0 0 0 10M13 1.5a7 7 0 0 1 0 10M8 8l-2.5 6M8 8l2.5 6M6.6 12h2.8"/></svg>值守<span class="vs-cnt" id="cntDuty">0</span></button>
     <button type="button" class="vs-tab" data-vtab="groups"><svg aria-hidden="true" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round" fill="none"><path d="M1.5 5L8 1.8 14.5 5 8 8.2 1.5 5ZM1.5 8.2L8 11.4l6.5-3.2M1.5 11.2L8 14.4l6.5-3.2"/></svg>模型分组<span class="vs-cnt" id="cntGrp">0</span></button>
     <button type="button" class="vs-tab" data-vtab="insights"><svg aria-hidden="true" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round" fill="none"><path d="M1.5 14h13M3.5 11V7M8 11V2.5M12.5 11V5"/></svg>统计</button>
   </nav>
@@ -2248,7 +2248,7 @@ window.addEventListener("message",({data:d})=>{
 });
 /* duty-takeover-20261128: 正在值守的模型，可以接班（修复 \\n 转义避免破坏 Webview 脚本） */
 function clipText(s,n){const a=Array.from(String(s??"").trim());return a.length>n?a.slice(0,n).join("")+"...":a.join("");}
-function renderDuty(){const d=Array.isArray(state.duty)?state.duty:[];if($("dutySecCnt"))$("dutySecCnt").textContent=String(d.length);$("dutyWrap").classList.toggle("hidden",OC_VTAB!=="duty");$("duty").innerHTML=!d.length?'<div class="vs-empty">当前没有在线会话</div>':d.map(m=>{const inUse=!!m.inUse,away=!!m.away,st=inUse?(away?"外部会话 · 断线 · 使用中":"外部会话 · 使用中"):(away?"外部会话 · 断线等待中":"外部会话 · 在线"),where=String(m.usingWhere||"").trim(),whereShort=where?clipText(where,36):"",extra=m.extraCount>0?"+"+m.extraCount:(m.queued>0?"排队 "+m.queued:""),usages=Array.isArray(m.usages)&&m.usages.length?m.usages.join("；"):where,tip=[m.name+"（"+st+"）",inUse&&usages?"使用处："+usages:"",m.queued>0?"排队请求："+m.queued:""].filter(Boolean).join("\\n");return '<div class="card'+(inUse?" duty-in-use":"")+'" title="'+esc(tip)+'"><div class="duty-row"><span class="name">'+esc(m.name)+'</span><div class="duty-info"><span class="duty-badge"><span class="duty-dot"></span>'+esc(st)+'</span>'+(inUse&&whereShort?'<span class="duty-where">'+esc(whereShort)+'</span>':'')+(inUse&&extra?'<span class="duty-extra">（'+esc(extra)+'）</span>':'')+'</div><div class="duty-acts"><button class="sm" data-duty="'+esc(m.name)+'" title="复制接管提示，发给新的 AI 后由它接管这个会话">接管</button><button class="sm danger" data-stop="'+esc(m.name)+'" title="断开这个外部会话">断开</button></div></div></div>';}).join("");for(const b of $("duty").querySelectorAll("button[data-duty]"))b.onclick=()=>vs.postMessage({type:"dutyHandoff",name:b.dataset.duty});for(const b of $("duty").querySelectorAll("button[data-stop]"))b.onclick=()=>vs.postMessage({type:"dutyStop",name:b.dataset.stop});}
+function renderDuty(){const d=Array.isArray(state.duty)?state.duty:[];if($("dutySecCnt"))$("dutySecCnt").textContent=String(d.length);$("dutyWrap").classList.toggle("hidden",OC_VTAB!=="duty");$("duty").innerHTML=!d.length?'<div class="vs-empty">当前没有值守中的 AI</div>':d.map(m=>{const inUse=!!m.inUse,away=!!m.away,st=inUse?(away?"值守 AI · 断线 · 使用中":"值守 AI · 使用中"):(away?"值守 AI · 断线等待中":"值守 AI · 值守中"),where=String(m.usingWhere||"").trim(),whereShort=where?clipText(where,36):"",extra=m.extraCount>0?"+"+m.extraCount:(m.queued>0?"排队 "+m.queued:""),usages=Array.isArray(m.usages)&&m.usages.length?m.usages.join("；"):where,tip=[m.name+"（"+st+"）",inUse&&usages?"使用处："+usages:"",m.queued>0?"排队请求："+m.queued:""].filter(Boolean).join("\\n");return '<div class="card'+(inUse?" duty-in-use":"")+'" title="'+esc(tip)+'"><div class="duty-row"><span class="name">'+esc(m.name)+'</span><div class="duty-info"><span class="duty-badge"><span class="duty-dot"></span>'+esc(st)+'</span>'+(inUse&&whereShort?'<span class="duty-where">'+esc(whereShort)+'</span>':'')+(inUse&&extra?'<span class="duty-extra">（'+esc(extra)+'）</span>':'')+'</div><div class="duty-acts"><button class="sm" data-duty="'+esc(m.name)+'" title="复制接班提示，发给新的 AI 后由它接替这个值守座位">接班</button><button class="sm danger" data-stop="'+esc(m.name)+'" title="断开这个值守 AI">断开</button></div></div></div>';}).join("");for(const b of $("duty").querySelectorAll("button[data-duty]"))b.onclick=()=>vs.postMessage({type:"dutyHandoff",name:b.dataset.duty});for(const b of $("duty").querySelectorAll("button[data-stop]"))b.onclick=()=>vs.postMessage({type:"dutyStop",name:b.dataset.stop});}
 ${OC_PROV_JS}
 ${OC_PARAM_WEBVIEW_JS}
 ${OC_IMPORT_JS}
@@ -3147,18 +3147,11 @@ function manageAllDeSkills(context) {
   const postSkill = (m) => { try { return Promise.resolve(panel.webview.postMessage(m)).catch(() => false); } catch { return Promise.resolve(false); } };
   const post = () => postSkill(state());
   let watcher;
-  let watcherTimer;
-  const onSkillWatchEvent = (uri) => {
-    const p = String(uri?.fsPath || "").replace(/\\/g, "/");
-    if (/(?:^|\/)(?:generated|allde|node_modules|vendor\/base|\.git)(?:\/|$)/i.test(p)) return;
-    if (watcherTimer) clearTimeout(watcherTimer);
-    watcherTimer = setTimeout(() => { watcherTimer = void 0; post(); }, 350);
-  };
   try {
     watcher = vscode10.workspace.createFileSystemWatcher("**/{SKILL,skill}.md");
-    watcher.onDidChange(onSkillWatchEvent); watcher.onDidCreate(onSkillWatchEvent); watcher.onDidDelete(onSkillWatchEvent);
+    watcher.onDidChange(post); watcher.onDidCreate(post); watcher.onDidDelete(post);
   } catch {}
-  panel.onDidDispose(() => { ocSkillsPanel = void 0; if (watcherTimer) clearTimeout(watcherTimer); watcher?.dispose(); });
+  panel.onDidDispose(() => { ocSkillsPanel = void 0; watcher?.dispose(); });
   panel.onDidChangeViewState(() => { if (panel.visible) post(); });
   panel.webview.onDidReceiveMessage(async (msg) => {
     if (ocPanelNotice(msg)) return;

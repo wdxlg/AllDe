@@ -99,7 +99,7 @@ export class SubagentChats {
     } catch { /* The collaboration controller may not have loaded yet. */ }
     return [...all.values()].sort((a,b)=>Number(!!b.running)-Number(!!a.running)||(b.updated||0)-(a.updated||0))
       .map(a=>({id:a.id,name:a.name,status:a.status,running:!!a.running,task:short(a.task)||"继续之前的对话",
-        model:a.model,tool:a.tool,source:a.team?"协作":a.duty?"会话":"对话"}));
+        model:a.model,tool:a.tool,source:a.team?"协作":a.duty?"值守":"对话"}));
   }
   forResource(resource){
     if (resource) for (const a of this.entries.values()) if(a.resource===resource)return a;

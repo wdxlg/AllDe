@@ -571,7 +571,7 @@ function ocRegisterClientWatch(bridge, output2, manualIntent) {
 }
 
 import { registerAntigravity } from "./antigravity-acp.mjs";
-import { onProviderQuotaChanged, pollArenaPoolChangesAsync as ocPollArenaPoolChangesAsync } from "./provider-insights.mjs"; // hark-quota-chip-20261214
+import { onProviderQuotaChanged, pollArenaPoolChanges as ocPollArenaPoolChanges } from "./provider-insights.mjs"; // hark-quota-chip-20261214
 async function activate(context) {
   try { ocInstallNarrowWebviewCss(vscode22); } catch (e) { console.warn("[AllDe] narrow css install failed", e); }
   const rawOutput2 = vscode22.window.createOutputChannel("AllDe");
@@ -612,13 +612,13 @@ async function activate(context) {
   //   输入框上方「上下文」那一行（没有对话时）的号池显示不在这里，保留不动。
   // 只比较本地文件签名，变动时加快采样，稳定后恢复低频。
   {
-    let timer, activeUntil = 0, disposed = false;
-    const checkPools = async () => {
-      try { if (await ocPollArenaPoolChangesAsync()) activeUntil = Date.now() + 30000; } catch {}
-      if (!disposed) timer = setTimeout(() => { void checkPools(); }, Date.now() < activeUntil ? 2000 : 8000);
+    let timer, activeUntil = 0;
+    const checkPools = () => {
+      try { if (ocPollArenaPoolChanges()) activeUntil = Date.now() + 30000; } catch {}
+      timer = setTimeout(checkPools, Date.now() < activeUntil ? 2000 : 8000);
     };
-    timer = setTimeout(() => { void checkPools(); }, 4000);
-    context.subscriptions.push({ dispose: () => { disposed = true; clearTimeout(timer); } });
+    timer = setTimeout(checkPools, 4000);
+    context.subscriptions.push({ dispose: () => clearTimeout(timer) });
   }
   // antigravity-acp-20261213: 内置「反重力」组，由官方 agy acp 执行（见 antigravity-acp.mjs）
   try { registerAntigravity(context, output2); } catch (e) { output2.appendLine("[antigravity] 初始化失败：" + (e?.message || e)); }
@@ -982,7 +982,7 @@ async function activate(context) {
           `当前路径：${targetDir}${curCommit ? ` (${curCommit})` : ""}`,
           `目标路径：${sourceDir}${srcCommit ? ` (${srcCommit})` : ""}`,
           `差异：${diffText}`,
-          '自动保存当前对话与连接断点及 MCP 状态，极速替换变更文件并在重启后无缝续接。'
+          '自动保存当前对话与值守断点及 MCP 状态，极速替换变更文件并在重启后无缝续接。'
         ].join("\n");
 
         const btnUpdate = "立即更新";

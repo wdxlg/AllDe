@@ -74,7 +74,7 @@ CommandsRegistry.registerCommand("allde.chat.subagentSession", async (accessor, 
         const matches = candidates.filter(({metadata:m})=>m.name===data.model || m.family===data.model);
         if (matches.length===1) selected=matches[0];
       }
-      if (!selected && !data.team) throw Error("子代理原模型不可用，请先恢复对应的提供商或外部会话连接。");
+      if (!selected && !data.team) throw Error("子代理原模型不可用，请先恢复对应的提供商或值守连接。");
       if (data.root) await commands.executeCommand("allde.chat.webWorkspace", {
         action:"set",sessionResource:resource.toString(),entry:{kind:"folder",path:data.root}
       });

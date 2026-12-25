@@ -124,7 +124,7 @@ function lazyToolGroup(name) {
   if (/^bridge_memory_/.test(name)) return "记忆";
   if (/^(?:see_now|visible_browser|desktop_|read_image)/.test(name)) return "桌面/视觉";
   if (/^(?:send_command_input|list_commands|wait|present_files|bridge_checkpoints|claim_files|spec_mode|bridge_list_workspaces|bridge_use_workspace)/.test(name)) return "终端/文件";
-  if (/^(?:chat_|duty)/.test(name)) return "群聊/会话";
+  if (/^(?:chat_|duty)/.test(name)) return "群聊/值守";
   if (/^(?:automation_|workflow_|work_|bridge_search_sessions|list_workspace_tasks)/.test(name)) return "自动化/记录";
   return "其他";
 }
