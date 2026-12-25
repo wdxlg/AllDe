@@ -595,7 +595,7 @@ export const CANVAS_CHAT_TOOL_DEFINITIONS = [
   }
   ,{
     name: "D",
-    description: "D工具：自动命名、获取脚本（S）、等（W）、上报（P）、查询（C）、回复（D/F）及退出（L）。首次调用 D({}) 或传 model，按返回的 next_action 执行。",
+    description: "",
     inputSchema: {
       type: "object",
       additionalProperties: false,
