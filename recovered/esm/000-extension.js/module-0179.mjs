@@ -171,6 +171,69 @@ function metadataToolContext(turn) {
   return typeof value === "string" && value.trim() ? value.replace(/\r\n/g, "\n").replace(/\r/g, "\n").trim() : void 0;
 }
 
+function ocCompactInterruptedTurnSummary(turn) {
+  const response = asRecord5(turn)?.response;
+  if (!Array.isArray(response) || !response.length) return "";
+  const counts = /* @__PURE__ */ new Map();
+  const recentActions = [];
+  const seenCardIds = /* @__PURE__ */ new Set();
+  let lastThink = "";
+  const textParts = [];
+  for (const part of response) {
+    const row = asRecord5(part);
+    if (!row) continue;
+    if (row.kind === "thinking") {
+      const tv = Array.isArray(row.value) ? row.value.join("") : typeof row.value === "string" ? row.value : "";
+      if (tv.trim()) lastThink = tv.replace(/\s+/g, " ").trim();
+      continue;
+    }
+    if (row.kind === "toolInvocationSerialized" || row.toolId || row.toolName) {
+      const rawName = String(row.toolName || row.toolId || "").trim();
+      if (!rawName) continue;
+      // Avoid double-counting paired internal `allde_run_command` and external `run_command` cards for the same step
+      const canonical = rawName.startsWith("allde_") ? rawName.slice(6) : rawName;
+      const cid = typeof row.toolCallId === "string" && row.toolCallId ? ocReplayToolId(row.toolCallId) : "";
+      if (rawName.startsWith("allde_") && counts.has(canonical)) {
+        // Prefer richer command input from `resultDetails.input` if present on the internal card
+        const richInput = typeof row.resultDetails?.input === "string" ? row.resultDetails.input.replace(/\s+/g, " ").trim() : "";
+        if (richInput && recentActions.length) {
+          recentActions[recentActions.length - 1] = `${canonical}: ${richInput.slice(0, 120)}`;
+        }
+        continue;
+      }
+      if (cid && seenCardIds.has(cid)) continue;
+      if (cid) seenCardIds.add(cid);
+      counts.set(canonical, (counts.get(canonical) ?? 0) + 1);
+      const richInput = typeof row.resultDetails?.input === "string" ? row.resultDetails.input.trim()
+        : typeof row.toolSpecificData?.input === "string" ? row.toolSpecificData.input.trim() : "";
+      const msg = typeof row.pastTenseMessage === "string" ? row.pastTenseMessage
+        : typeof row.pastTenseMessage?.value === "string" ? row.pastTenseMessage.value
+        : typeof row.invocationMessage === "string" ? row.invocationMessage
+        : typeof row.invocationMessage?.value === "string" ? row.invocationMessage.value : "";
+      const summary = (richInput || msg).replace(/\s+/g, " ").trim().slice(0, 120);
+      recentActions.push(summary ? `${canonical}: ${summary}` : canonical);
+      continue;
+    }
+    const txt = responsePartText(row);
+    if (txt && !row.toolSpecificData) textParts.push(txt.trim());
+  }
+  const totalTools = [...counts.values()].reduce((a, b) => a + b, 0);
+  const partialAnswer = textParts.join("\n").trim();
+  if (!totalTools && !partialAnswer && !lastThink) return "";
+  const countLine = [...counts.entries()].map(([k, v]) => `${k}×${v}`).join(", ");
+  const lines = [
+    "[Previous assistant turn was interrupted/stopped before completing a final reply.]"
+  ];
+  if (totalTools) lines.push(`Executed ${totalTools} tool call(s): ${countLine}.`);
+  if (recentActions.length) {
+    lines.push("Most recent actions:");
+    for (const act of recentActions.slice(-8)) lines.push(`- ${act}`);
+  }
+  if (lastThink) lines.push(`Last reasoning state: ${lastThink.slice(0, 260)}`);
+  if (partialAnswer) lines.push(`Partial visible reply: ${partialAnswer.slice(0, 400)}`);
+  lines.push("Do NOT restart exploration from scratch. If the user's next message asks what you were doing, asks for status, or redirects you, address it directly first.");
+  return lines.join("\n").slice(0, 2200);
+}
 function assistantHistoryContent(turn) {
   const response = asRecord5(turn)?.response;
   if (!Array.isArray(response)) return "";
@@ -232,4 +295,4 @@ var ToolHistoryContextCollector = class {
     return formatToolContext(this.resultBlocks);
   }
 };
-export { ocReplayToolId, /* replay-fix-20261208:export */ asRecord5, redactValue, technicalText, boundedTechnicalText, boundedHistoryText, safeToolName, escapeToolContextBoundary, toolResultBlock, formatToolContext, responsePartText, mcpOutputText, toolCardBlock, fallbackToolContext, metadataToolContext, assistantHistoryContent, MAX_TECHNICAL_TEXT, SENSITIVE_KEY, BEARER_TOKEN, DATA_URL, LONG_BASE64, SENSITIVE_ASSIGNMENT, SENSITIVE_QUERY, TOOL_CONTEXT_OPEN, TOOL_CONTEXT_CLOSE, ALLDE_TOOL_CONTEXT_METADATA_KEY, ToolHistoryContextCollector };
+export { ocReplayToolId, ocCompactInterruptedTurnSummary, /* replay-fix-20261208:export */ asRecord5, redactValue, technicalText, boundedTechnicalText, boundedHistoryText, safeToolName, escapeToolContextBoundary, toolResultBlock, formatToolContext, responsePartText, mcpOutputText, toolCardBlock, fallbackToolContext, metadataToolContext, assistantHistoryContent, MAX_TECHNICAL_TEXT, SENSITIVE_KEY, BEARER_TOKEN, DATA_URL, LONG_BASE64, SENSITIVE_ASSIGNMENT, SENSITIVE_QUERY, TOOL_CONTEXT_OPEN, TOOL_CONTEXT_CLOSE, ALLDE_TOOL_CONTEXT_METADATA_KEY, ToolHistoryContextCollector };

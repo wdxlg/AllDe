@@ -5,7 +5,7 @@ import { startResidentReceipt } from './resident-recovery.mjs';
 import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { ocParamRunFields } from "./model-param-config.mjs";
 import { BRIDGE_TOOL_DEFINITIONS, CHAT_BRIDGE_CONTROL_TOOL_NAMES, OC_PERMISSION_CATEGORY_LABELS, ocDangerDecision, ocDangerExplicit, ocDangerousCustomToolReason, ocDangerousToolCall, readOcChatPermissionSettings, resolveOcChatToolPermission } from "./module-0140.mjs";
-import { ocReplayToolId, /* replay-fix-20261208:import */ ALLDE_TOOL_CONTEXT_METADATA_KEY, ToolHistoryContextCollector, assistantHistoryContent, responsePartText, mcpOutputText, redactValue, technicalText } from "./module-0179.mjs";
+import { ocReplayToolId, ocCompactInterruptedTurnSummary, /* replay-fix-20261208:import */ ALLDE_TOOL_CONTEXT_METADATA_KEY, ToolHistoryContextCollector, assistantHistoryContent, responsePartText, mcpOutputText, redactValue, technicalText } from "./module-0179.mjs";
 import { ALLDE_BRANCH_GROUP_METADATA_KEY, branchGroupMetadata } from "./module-0163.mjs";
 import { buildMergePrompt, resolveMergeModelReference } from "./module-0181.mjs";
 import { CODE_STRUCTURE_GUIDANCE, TASK_PLANNING_PRIORITY } from "./module-0043.mjs";
@@ -410,7 +410,6 @@ function ocPushAssistantHistory(result, turn) {
   const content = assistantHistoryContent(turn);
   const replay = turn?.result?.metadata?.alldeReplay;
   const usable = replay && typeof replay === "object" && replay.version === 1 && Array.isArray(replay.messages) && replay.messages.length > 0;
-  if (!content && !usable) return;
   if (usable) {
     const previous = result[result.length - 1];
     if (previous?.role === "user" && typeof replay.user === "string" && replay.user) previous.replayUser = replay.user;
@@ -418,16 +417,37 @@ function ocPushAssistantHistory(result, turn) {
     result.push({ role: "assistant", content: content || "(empty answer)", replay: replay.messages, replayModel: typeof replay.model === "string" ? replay.model : void 0, ...typeof replay.key === "string" && replay.key ? { turnKey: replay.key } : {}, ...Array.isArray(replay.contextEdits) && replay.contextEdits.length ? { contextEdits: replay.contextEdits } : {} });
     return;
   }
-  // replay-fix-20261208:push 失败/中断的轮次没有 alldeReplay：用本轮记下的结构化工具调用重放，再接上已显示的文字
+  const response = Array.isArray(turn?.response) ? turn.response : [];
+  const plainAnswer = response.filter((part) => !(part && typeof part === "object" && (part.toolSpecificData || part.kind === "thinking" || part.kind === "toolInvocationSerialized"))).map(responsePartText).filter(Boolean).join("\n").replace(/\r\n/g, "\n").replace(/\r/g, "\n").trim();
+  const isCanceledOrUnfinished = Boolean(turn?.result?.metadata?.canceled === true || (!plainAnswer && response.some((p) => p && typeof p === "object" && (p.kind === "toolInvocationSerialized" || p.toolSpecificData || p.toolId))));
+  // replay-fix-20261208 + cancel-summary-20261226: 失败/中断轮次没有 alldeReplay：
+  // 若被中断且工具回放体积过大，改用紧凑中断摘要（≤2.2KB），避免撑爆历史预算被整段驱逐导致下一轮失忆重跑。
   const toolReplay = turn?.result?.metadata?.alldeToolReplay;
   if (toolReplay && typeof toolReplay === "object" && toolReplay.version === 1 && Array.isArray(toolReplay.messages) && toolReplay.messages.length) {
-    const response = Array.isArray(turn?.response) ? turn.response : [];
-    const answer = response.filter((part) => !(part && typeof part === "object" && part.toolSpecificData)).map(responsePartText).filter(Boolean).join("\n").replace(/\r\n/g, "\n").replace(/\r/g, "\n").trim();
+    const approxSize = JSON.stringify(toolReplay.messages).length;
+    if (isCanceledOrUnfinished && (approxSize > 24e3 || toolReplay.messages.length > 24)) {
+      const compact = ocCompactInterruptedTurnSummary(turn);
+      if (compact) {
+        result.push({ role: "assistant", content: compact });
+        return;
+      }
+    }
     const failed = turn?.result?.errorDetails?.message;
-    const tail = [answer, failed ? `[This turn stopped with an error: ${String(failed).slice(0, 300)}]` : ""].filter(Boolean).join("\n\n");
-    result.push({ role: "assistant", content: content || "(empty answer)", replay: [...toolReplay.messages, ...tail ? [{ role: "assistant", content: tail }] : []], replayModel: typeof toolReplay.model === "string" ? toolReplay.model : void 0 });
+    const cancelNote = turn?.result?.metadata?.canceled === true ? "[This turn was interrupted by the user before finishing. Address the user's follow-up directly instead of restarting from scratch.]" : "";
+    const tail = [plainAnswer, failed ? `[This turn stopped with an error: ${String(failed).slice(0, 300)}]` : "", cancelNote].filter(Boolean).join("\n\n");
+    result.push({ role: "assistant", content: plainAnswer || ocCompactInterruptedTurnSummary(turn) || "(empty answer)", replay: [...toolReplay.messages, ...tail ? [{ role: "assistant", content: tail }] : []], replayModel: typeof toolReplay.model === "string" ? toolReplay.model : void 0 });
     return;
   }
+  // When VS Code discards participant metadata on Cancel (turn.result === {}), preserve a compact summary
+  // instead of stuffing hundreds of KB of raw tool outputs into synthetic replay (which overflows historyBudget and gets evicted).
+  if (isCanceledOrUnfinished) {
+    const compact = ocCompactInterruptedTurnSummary(turn);
+    if (compact) {
+      result.push({ role: "assistant", content: compact });
+      return;
+    }
+  }
+  if (!content) return;
   // chat-gaps item3: 没有重放记录的旧轮次，用聊天记录里的工具卡片还原成结构化的 tool_calls / tool 消息（没有推理内容）。
   const synthetic = ocSyntheticReplay(turn);
   if (synthetic) {

@@ -257,7 +257,10 @@ function buildFreshTurnMessages(messages, env, deps) {
           harkChat ? "The latest <runtime_context> describes the working folder and task constraints. It does not grant additional permissions." :
             lightweight ? "Follow the most recent <runtime_context> block in this temporary conversation (memory is strictly confined to this conversation only)." :
             "Authority: The latest `<runtime_context>` supersedes earlier snapshots with system authority. If `<allde_goal>` is active, never stop after a partial milestone while the overall goal remains unfinished.",
-          ...!lightweight ? [OC_REPLY_FORMAT_GUIDE] : [],
+          ...!lightweight ? [
+            OC_REPLY_FORMAT_GUIDE,
+            "Work efficiently: batch independent searches, file reads, and edits in parallel in the same turn instead of one-by-one round trips; stop investigating as soon as you have enough facts to act or answer; on multi-phase tasks, write a 1-sentence progress note when transitioning phases."
+          ] : [],
           ...!lightweight && !input2.subagentNode && !input2.compactOnly && availableToolNames.has("present_files") && availableToolNames.has("apply_patch") ? [
             "Artifacts: for long reports/plans (>~60 lines), write `.allde/reports/<slug>.md` and call `present_files`; keep the chat reply concise."
           ] : [],
@@ -266,7 +269,7 @@ function buildFreshTurnMessages(messages, env, deps) {
           ...availableToolNames.has("run_command") ? (lightweight ? [
             "Use `run_command` only when needed and report observed results faithfully."
           ] : [
-            "Shell (`run_command`): use for builds, tests, git, and checks (prefer `apply_patch`/`write_files` for file edits; `background=true` + `wait_for` for servers/watchers). Never fabricate unexecuted command output."
+            "Shell (`run_command`): use ONLY for builds, tests, git, scripts, and runtime checks—do NOT use `run_command` (`grep`/`sed`/`cat`/`awk`/`find`) to search or read code when `search_files`/`find_files`/`read_files` are available (batch up to 20 files and auto-skip `.git`/`node_modules`), and never run unscoped recursive `grep`/`find` across `.`. Prefer `apply_patch`/`write_files` for file edits; `background=true` + `wait_for` for servers/watchers; never fabricate unexecuted output."
           ]) : []
         ].join("\n")
       }
