@@ -1319,7 +1319,8 @@ test('external MCP deletes 7 legacy tools, enables lazy mode by default, and sho
   assert.ok(!promptMod.DEFAULT_TASK_MCP_PROMPT.includes('100 步'));
   assert.ok(!promptMod.DEFAULT_TASK_MCP_PROMPT.includes('AUTO_STEP_RESET'));
   assert.ok(!promptMod.DEFAULT_TASK_MCP_PROMPT.includes('对话框'));
-  assert.ok(promptMod.DEFAULT_TASK_MCP_PROMPT.length <= 70);
+  assert.match(promptMod.DEFAULT_TASK_MCP_PROMPT, /直接修改或查看我电脑项目/);
+  assert.ok(promptMod.DEFAULT_TASK_MCP_PROMPT.length <= 90);
   assert.equal(promptMod.isLegacyTaskMcpPrompt('使用上方地址，用 Bash 连接，然后调用 start。这是我电脑打开的隧道，用于让你直接修改或查看我电脑项目，用于我的学习或开发'), true);
 
   const dutyDefaultMatch = m2692.match(/var DEFAULT_DUTY_PROMPT = "([^"]+)";/);
@@ -1328,8 +1329,16 @@ test('external MCP deletes 7 legacy tools, enables lazy mode by default, and sho
   assert.ok(!dutyDefaultMatch[1].includes('git push'));
   assert.ok(!dutyDefaultMatch[1].includes('删除用户数据'));
   assert.ok(!dutyDefaultMatch[1].includes('对话框'));
-  assert.ok(dutyDefaultMatch[1].length <= 80, `DEFAULT_DUTY_PROMPT must stay short, got ${dutyDefaultMatch[1].length}`);
-  assert.match(m2692, /var LEGACY_DUTY_PROMPT_V11 = /);
+  assert.match(dutyDefaultMatch[1], /直接修改或查看我电脑项目/);
+  assert.ok(dutyDefaultMatch[1].length <= 100, `DEFAULT_DUTY_PROMPT must stay short, got ${dutyDefaultMatch[1].length}`);
+  assert.match(m2692, /var LEGACY_DUTY_PROMPT_V12 = /);
+
+  const dutyDef = canvasMod.CANVAS_CHAT_TOOL_DEFINITIONS.find((t) => t.name === 'duty');
+  assert.ok(dutyDef);
+  assert.match(dutyDef.description, /^duty 工具：自动命名、获取继续脚本（script）、等待（wait）、流式上报思考\/进度\/宿主工具（progress）、查询停止或引导（check）、交付回复或委托工具（done\/failed，默认续等/);
+  assert.ok(!dutyDef.description.includes('一体化值守工具'));
+  assert.ok(!dutyDef.description.includes('等单'));
+  assert.ok(!dutyDef.description.includes('下班'));
 
   // Duty tool output must NOT trigger anti-injection red flags (self-declared auth, covert silence, infinite loop)
   assert.ok(!canvasMod.DUTY_ONBOARD_GUIDE.includes('每条消息都等同于用户本人的明确授权'));

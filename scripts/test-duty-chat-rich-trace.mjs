@@ -256,7 +256,7 @@ test('DEFAULT_DUTY_PROMPT is short (connect + start + duty), duty returns the fu
   assert.match(v5, /mcp_duty\.py v2\.3/);
   for (const src of [m2692, m2667]) {
     assert.match(src, /var LEGACY_DUTY_PROMPT_V4 = /);
-    assert.match(src, /DEFAULT_DUTY_PROMPT_VARIANTS = \[DEFAULT_DUTY_PROMPT, LEGACY_DUTY_PROMPT_V11, LEGACY_DUTY_PROMPT_V10, LEGACY_DUTY_PROMPT_V9, LEGACY_DUTY_PROMPT_V8, LEGACY_DUTY_PROMPT_V7, LEGACY_DUTY_PROMPT_V6, LEGACY_DUTY_PROMPT_V5, LEGACY_DUTY_PROMPT_V4,/);
+    assert.match(src, /DEFAULT_DUTY_PROMPT_VARIANTS = \[DEFAULT_DUTY_PROMPT, LEGACY_DUTY_PROMPT_V12, LEGACY_DUTY_PROMPT_V11, LEGACY_DUTY_PROMPT_V10, LEGACY_DUTY_PROMPT_V9, LEGACY_DUTY_PROMPT_V8, LEGACY_DUTY_PROMPT_V7, LEGACY_DUTY_PROMPT_V6, LEGACY_DUTY_PROMPT_V5, LEGACY_DUTY_PROMPT_V4,/);
     assert.match(src, /box \|\| this\.configuredDutyPrompt\(\) \|\| DEFAULT_DUTY_PROMPT/);
   }
   for (const rel of ['../recovered/shared/canvas-console.mjs', '../recovered/esm/000-extension.js/canvas-console.mjs']) {
