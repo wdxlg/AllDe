@@ -2961,7 +2961,8 @@ var ChatListItemRenderer = class extends Disposable {
         stop();
         clock.classList.remove("active");
         clearNode(clock);
-        if (element.requestId) globalThis.__ocSettleCompletedReplyTask?.(element.requestId, !element.isCanceled && !element.errorDetails && !!element.isComplete);
+        const isUpdateRestartTurn = Boolean(globalThis.__ocSourceUpdateActive === true || element?.result?.metadata?.alldeUpdateCheckpoint || element?.result?.metadata?.alldeUpdateDutyTask || element?.result?.metadata?.agentCheckpointReason === "update_restart");
+        if (element.requestId && !isUpdateRestartTurn) globalThis.__ocSettleCompletedReplyTask?.(element.requestId, !element.isCanceled && !element.errorDetails && !!element.isComplete);
         onComplete();
         return;
       }
@@ -3069,21 +3070,22 @@ var ChatListItemRenderer = class extends Disposable {
       return;
     }
     this._ocSettledTaskCollapsed ??= /* @__PURE__ */ new Set();
+    const isUpdateRestartMeta = Boolean(globalThis.__ocSourceUpdateActive === true || element?.result?.metadata?.alldeUpdateCheckpoint || element?.result?.metadata?.alldeUpdateDutyTask || element?.result?.metadata?.agentCheckpointReason === "update_restart");
     let needSettle = false;
     const views = taskList.map((task) => {
       const todos = task.todos;
       const hasActiveTodo = todos.some((td) => td?.status === "in_progress" || td?.status === "blocked");
       const pendingQuestion = Array.isArray(task.questions) ? task.questions.find((q) => q?.status === "pending") : void 0;
       const isAwaiting = Boolean(task.state === "awaiting_user" || pendingQuestion);
-      if (element.isComplete && element.requestId && !isAwaiting && (task.state === "running" || hasActiveTodo)) needSettle = true;
+      if (element.isComplete && !isUpdateRestartMeta && element.requestId && !isAwaiting && (task.state === "running" || hasActiveTodo)) needSettle = true;
       const doneCount = todos.filter((td) => td?.status === "completed").length;
       const totalCount = todos.length;
       const allDone = doneCount === totalCount && totalCount > 0 && !isAwaiting;
-      const isStopped = !allDone && !isAwaiting && (element.isComplete || task.state === "interrupted" || task.state === "blocked" || task.state === "cancelled");
-      if (element.isComplete && (allDone || isStopped) && !this._ocSettledTaskCollapsed.has(task.id)) {
+      const isStopped = !allDone && !isAwaiting && !isUpdateRestartMeta && (element.isComplete || task.state === "interrupted" || task.state === "blocked" || task.state === "cancelled");
+      if (element.isComplete && !isUpdateRestartMeta && (allDone || isStopped) && !this._ocSettledTaskCollapsed.has(task.id)) {
         this._ocSettledTaskCollapsed.add(task.id);
         this._ocExpandedTaskIds.delete(task.id);
-      } else if (!element.isComplete && !allDone && !isStopped) {
+      } else if ((!element.isComplete || isUpdateRestartMeta) && !allDone && !isStopped) {
         this._ocSettledTaskCollapsed.delete(task.id);
       }
       const expanded = this._ocExpandedTaskIds.has(task.id);

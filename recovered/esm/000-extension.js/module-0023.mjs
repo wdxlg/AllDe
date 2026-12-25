@@ -658,10 +658,16 @@ async function activate(context) {
     const queues = bridge.getConcurrencyStatus();
     return queues.waiting || queues.external.waiting || queues.external.active ? `仍有工具在队列中（排队 ${queues.waiting + queues.external.waiting}，外部活跃 ${queues.external.active}）` : '';
   };
-  const bridgeStateForUpdate = savedAt => ({
-    savedAt, wasRunning: !stopping() && !bridge.ocPrimaryOff && bridge.mcpTransport.isListening() &&
-      (bridge.state === 'running' || bridge.state === 'reconnecting'), provider: bridge.tunnelProvider
-  });
+  const bridgeStateForUpdate = savedAt => {
+    const activeExtras = [...(bridge.ocExtraExits?.entries?.() ?? [])]
+      .filter(([, s]) => s && (s.state === 'running' || s.state === 'starting' || s.state === 'reconnecting'))
+      .map(([p]) => p);
+    const listening = !stopping() && bridge.mcpTransport.isListening() &&
+      (bridge.state === 'running' || bridge.state === 'reconnecting');
+    const primaryOn = listening && !bridge.ocPrimaryOff;
+    const wasRunning = listening && (primaryOn || activeExtras.length > 0);
+    return { savedAt, wasRunning, primaryOn, provider: bridge.tunnelProvider, extraExits: activeExtras };
+  };
   registerAutomationWorkbench(context, bridge, output2);
   // 工作（看板）与自动化（定时运行，关闭时经 Windows 计划任务唤起）；见 docs/work-and-automations.md
   try { registerWorkAndAutomations(context, bridge, output2); } catch (error) { output2.appendLine('[work] 初始化失败：' + (error instanceof Error ? error.message : String(error))); }
@@ -1332,6 +1338,7 @@ async function activate(context) {
       return bridge.clearNamedTunnelToken();
     }),
     vscode22.commands.registerCommand("allde.bridge.setTunnelProvider", async (provider) => {
+      if (globalThis.__ocUpdatingShutdown === true || globalThis.__ocSourceUpdateDraining === true) return bridge.getStatus();
       await bridgeReady;
       if (typeof provider !== "string") throw new Error("Bridge tunnel provider must be a string.");
       return bridge.setTunnelProvider(provider);
@@ -1722,9 +1729,21 @@ async function activate(context) {
     (diskResume ? resumeBridge?.wasRunning === true : persistentBridge());
   const resumeBridgePromise = bridgeReady.then(async () => {
     if (!canStart()) return false;
-    if (resumeBridge?.provider && resumeBridge.provider !== bridge.readTunnelProvider()) {
-      void vscode22.window.showWarningMessage('MCP 配置的出口已变化，未自动启动。请检查配置后手动连接。');
-      return false;
+    const savedExtras = Array.isArray(resumeBridge?.extraExits) ? resumeBridge.extraExits.filter((p) => typeof p === 'string' && p) : [];
+    let targetPrimary = resumeBridge?.provider || bridge.readTunnelProvider();
+    let followUpExtras = savedExtras;
+    // update-lossless-20261226: if primary tunnel was OFF while an extra exit (e.g. tailscale) was the active running tunnel,
+    // promote that running tunnel as primary so MCP auto-starts with the exact working tunnel instead of staying off or starting an off provider.
+    if (resumeBridge?.primaryOn === false && savedExtras.length > 0) {
+      targetPrimary = savedExtras[0];
+      followUpExtras = savedExtras.slice(1);
+    }
+    if (resumeBridge?.wasRunning && targetPrimary && targetPrimary !== bridge.readTunnelProvider()) {
+      try {
+        await bridge.setTunnelProvider(targetPrimary);
+      } catch {
+        output2.appendLine(`[extension] could not align tunnelProvider to ${targetPrimary} during update resume`);
+      }
     }
     const backoff = resumeBridge ? [0, 1500, 3000, 5000, 7000] : [0];
     for (const delay of backoff) {
@@ -1737,6 +1756,11 @@ async function activate(context) {
         await bridge.verifyLocalHealth();
         if (!canStart() || !bridge.mcpTransport.isListening()) return false;
         output2.appendLine('[extension] background MCP local listener verified');
+        for (const extraProv of followUpExtras) {
+          if (extraProv && extraProv !== bridge.tunnelProvider) {
+            void bridge.ocExtraExitStart?.(extraProv)?.catch?.(() => {});
+          }
+        }
         if (resumeBridge?.wasRunning) vscode22.window.setStatusBarMessage('$(check) 更新后 MCP 本机服务已就绪', 8000);
         return true;
       } catch {
@@ -1748,16 +1772,27 @@ async function activate(context) {
     return false;
   }).catch(() => { output2.appendLine('[extension] Bridge initialization unavailable'); return false; });
   const resumeChat = diskResume?.chat;
-  // update-lossless-20261226: revive active task cards immediately after update restart so they never appear stopped/interrupted.
+  // update-lossless-20261226: guard resuming requestIds immediately against premature post-restart workbench settleChatTurn,
+  // and revive active task cards synchronously so the very first getStatus() sees them running without flicker.
+  if (resumeChat && Array.isArray(resumeChat.turns) && resumeChat.turns.length) {
+    if (!(globalThis.__ocUpdateResumingRequestIds instanceof Set)) globalThis.__ocUpdateResumingRequestIds = /* @__PURE__ */ new Set();
+    for (const t of resumeChat.turns) {
+      const rid = typeof t?.requestId === "string" ? t.requestId.trim() : "";
+      if (!rid) continue;
+      globalThis.__ocUpdateResumingRequestIds.add(rid);
+      setTimeout(() => { try { globalThis.__ocUpdateResumingRequestIds?.delete?.(rid); } catch {} }, 90000).unref?.();
+    }
+  }
   if (diskResume && (diskResume.tasks || resumeChat?.turns?.length)) {
-    void bridgeReady.then(() => {
-      try {
-        const revivedCount = bridge.dispatcher?.taskStore?.restoreAfterUpdateRestart?.(diskResume.tasks, resumeChat?.turns);
-        if (revivedCount > 0) output2.appendLine(`[extension] restored ${revivedCount} active task card(s) across source update`);
-      } catch (err) {
-        output2.appendLine('[extension] task card restore after update failed: ' + (err?.message || err));
+    try {
+      const revivedCount = bridge.dispatcher?.taskStore?.restoreAfterUpdateRestart?.(diskResume.tasks, resumeChat?.turns);
+      if (revivedCount > 0) {
+        bridge.revision += 1;
+        output2.appendLine(`[extension] restored ${revivedCount} active task card(s) across source update`);
       }
-    }).catch(() => {});
+    } catch (err) {
+      output2.appendLine('[extension] task card restore after update failed: ' + (err?.message || err));
+    }
   }
   // update-lossless-20261226: restore previously open AllDe panels, active tab, sidebar/panel visibility, chat session, draft & scroll position.
   const hasSavedUpdateUi = Boolean(diskResume?.ui && typeof diskResume.ui === "object" && (Date.now() - Number(diskResume.ui.savedAt || diskResume.savedAt || 0) < 10 * 60 * 1e3));

@@ -645,8 +645,9 @@ var BridgeManager = class {
       context.subscriptions.push(vscode9.commands.registerCommand("allde.bridge.workspace.manage", () => this.ocWsManage()));
       context.subscriptions.push(vscode9.commands.registerCommand("allde.bridge.workspace.action", (action, value) => this.ocWsAction(action, value))); // hark-ws-ui-20261127
       context.subscriptions.push(vscode9.commands.registerCommand("allde.bridge.settleChatTurn", (input) => {
-        if (globalThis.__ocUpdatingShutdown === true || globalThis.__ocSourceUpdateDraining === true) return 0;
-        return this.dispatcher?.taskStore?.settleChatRequestTasks?.(input?.requestId, { succeeded: input?.succeeded !== false, cancelled: input?.cancelled === true });
+        const reqId = typeof input?.requestId === "string" ? input.requestId.trim() : "";
+        if (globalThis.__ocUpdatingShutdown === true || globalThis.__ocSourceUpdateDraining === true || (reqId && globalThis.__ocUpdateResumingRequestIds?.has?.(reqId))) return 0;
+        return this.dispatcher?.taskStore?.settleChatRequestTasks?.(reqId, { succeeded: input?.succeeded !== false, cancelled: input?.cancelled === true });
       }));
       context.subscriptions.push(vscode9.workspace.onDidChangeWorkspaceFolders(() => { this.revision += 1; try { globalThis.__ocBridgeWsChanged?.(); } catch {} }));
       setTimeout(() => { try { globalThis.__ocBridgeWsChanged?.(); } catch {} }, 1500);
@@ -1689,6 +1690,9 @@ ${custom}` : builtIn;
     return this.getStatus();
   }
   async setTunnelProvider(provider) {
+    if (globalThis.__ocUpdatingShutdown === true || globalThis.__ocSourceUpdateDraining === true) {
+      return this.getStatus();
+    }
     if (provider !== "cloudflare" && provider !== "cloudflare-named" && provider !== "ngrok" && provider !== "tailscale") {
       throw new Error("Bridge tunnel provider must be cloudflare, cloudflare-named, ngrok, or tailscale.");
     }

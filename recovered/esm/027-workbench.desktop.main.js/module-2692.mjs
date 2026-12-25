@@ -799,6 +799,7 @@ var AllDeBridgeWidget = class extends Disposable {
     for (let i = 0; i < 80 && this.busy; i++) await new Promise((resolve) => setTimeout(resolve, 250));
   }
   async selectTunnelProvider(provider) {
+    if (globalThis.__ocSourceUpdateActive === true) return;
     this.revealedSetupProvider = void 0;
     // 正在一键连接时点别的模式：先取消连接，再切换。
     if (this.connectingTailscale && this.lastStatus?.tunnelProvider !== provider) await this.cancelConnect();

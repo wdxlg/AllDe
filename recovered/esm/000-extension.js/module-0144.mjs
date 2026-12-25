@@ -1816,15 +1816,17 @@ var BridgeTaskStore = class {
     const activeReqId = (typeof requestId === "string" && requestId) || this.activeChatTurns?.get?.(owner)?.requestId || (Array.isArray(task?.chatRequestIds) && task.chatRequestIds.length ? task.chatRequestIds[task.chatRequestIds.length - 1] : "");
     return this.settleChatRequestTasks(activeReqId, { owner, taskId, succeeded }) > 0;
   }
-  /** update-lossless-20261226: snapshot active task cards before source-update restart and flush them cleanly to disk. */
+  /** update-lossless-20261226: snapshot ONLY genuinely live task cards before source-update restart (never resurrect old executionUnverified/stale cards). */
   preserveForUpdateRestart() {
     const at = this.now();
     const activeTaskIds = [];
     const ownerTasks = [];
     const dirtyTasks = [];
     for (const task of this.tasks.values()) {
-      if (task.displayDeleted) continue;
+      if (task.displayDeleted || task.executionUnverified === true || task.supersededAt) continue;
       if (!isActive(task.state) && !isAwaitingUser(task)) continue;
+      const pubState = this.publicTask(task).state;
+      if (pubState !== "running" && pubState !== "waiting_plan" && pubState !== "awaiting_user") continue;
       activeTaskIds.push(task.id);
       ownerTasks.push({
         id: task.id,
@@ -1834,10 +1836,6 @@ var BridgeTaskStore = class {
         chatSessionKey: task.chatSessionKey || task.dutyChatSessionKey || ""
       });
       task.updatedAt = at;
-      if (task.executionUnverified) task.executionUnverified = false;
-      if (task.interruptReason === "allde_restart" || task.interruptReason === "turn_interrupted" || task.interruptReason === "update_restart") {
-        delete task.interruptReason;
-      }
       dirtyTasks.push(task);
     }
     if (dirtyTasks.length) {

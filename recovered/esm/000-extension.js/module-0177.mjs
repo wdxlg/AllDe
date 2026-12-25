@@ -5927,6 +5927,9 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       if (result?.checkpoint && typeof result.checkpoint === "object") persistCheckpoint(result.checkpoint);
       await drainCheckpointWrites();
       if (!(globalThis.__ocUpdatingShutdown === true || draining)) {
+        if (typeof request?.id === "string" && request.id) {
+          try { globalThis.__ocUpdateResumingRequestIds?.delete?.(request.id); } catch {}
+        }
         finishChatPlaceholder(!token.isCancellationRequested && result?.status === "completed");
       }
       if (codeWorktree && (token.isCancellationRequested || result?.status === "interrupted")) void removeBranchWorktree(codeWorktree);
