@@ -2538,7 +2538,40 @@ var BridgeToolDispatcher = class {
     return { structuredContent: { message: message2, ...phase !== void 0 ? { phase } : {}, ...percent !== void 0 ? { percent } : {}, ...linkedTodo ? { todo_id: linkedTodo.id } : {} }, content: [{ type: "text", text: linkedTodo ? `\u5DF2\u5411 AllDe \u4E0A\u62A5\u6B65\u9AA4 ${linkedTodo.id} \u7684\u8FDB\u5EA6\u3002` : "\u5DF2\u5411 AllDe \u4E0A\u62A5\u8FDB\u5EA6\u3002" }] };
   }
   handleSetTodos(value, taskOwnerId) {
-    return this.storeTodos(parseBridgeTodos(value, MAX_TODOS), taskOwnerId, SET_TODOS_TOOL.name, value);
+    let normalized = value && typeof value === "object" && !Array.isArray(value) ? { ...value } : value;
+    if (normalized && typeof normalized === "object") {
+      // Zero-friction Antigravity-style todos normalization: auto-assign missing `id` (`s1`, `s2`, ...) and accept `done` as alias for `completed`.
+      if (Array.isArray(normalized.todos)) {
+        const usedIds = new Set();
+        normalized.todos = normalized.todos.map((item, idx) => {
+          if (!item || typeof item !== "object") return item;
+          const next = { ...item };
+          let id = typeof next.id === "string" && next.id.trim() ? next.id.trim() : "";
+          if (!id) {
+            let n = idx + 1;
+            while (usedIds.has(`s${n}`)) n += 1;
+            id = `s${n}`;
+          }
+          usedIds.add(id);
+          next.id = id;
+          if (next.status === "done") next.status = "completed";
+          return next;
+        });
+      }
+      // For native Chat turns, auto-bind the owner's own active card (avoiding revision/task_id friction) or auto-start a new card if none is active.
+      if (String(taskOwnerId || "").startsWith("native-chat:") && normalized.handoff !== true && normalized.new_task !== true) {
+        const ownId = this.taskStore.currentByOwner?.get?.(taskOwnerId);
+        const ownTask = ownId ? this.taskStore.tasks?.get?.(ownId) : void 0;
+        const ownActive = ownTask && ownTask.state !== "completed" && ownTask.state !== "cancelled";
+        if (ownActive && (!normalized.task_id || normalized.task_id === ownTask.id)) {
+          normalized.task_id = ownTask.id;
+          normalized.expected_revision = ownTask.revision;
+        } else if (!ownActive && !normalized.task_id) {
+          normalized.new_task = true;
+        }
+      }
+    }
+    return this.storeTodos(parseBridgeTodos(normalized, MAX_TODOS), taskOwnerId, SET_TODOS_TOOL.name, normalized);
   }
   // handoff-takeover: 接班一步到位。接班提示词只让新会话调用 handoff(action="takeover")；
   // 这里在 Bridge 侧完成：核对记忆目录 → set_todos(handoff=true) 接管同一张卡（修订冲突自动重试一次）→ 有记忆桶就绑定 → handoff start 读交接卡。

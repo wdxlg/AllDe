@@ -432,10 +432,10 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
       const strippedForSlim = advertisedTools.map(({ outputSchema, annotations, ...rest }) => rest);
       const slimmed = ocSlimToolList(strippedForSlim, { budgetTokens: slimChatBudget });
       if (Array.isArray(slimmed?.tools) && slimmed.tools.length === advertisedTools.length) {
-        // `objective` is conditionally required. Required-only slimming would
-        // remove it, leaving set/revise impossible to express to strict clients.
+        // Preserve full schema/catalog for conditionally-required goal tool and index-bearing `skill` tool.
         const goalDefinition = advertisedTools.find(t => t.name === GOAL_TOOL && t.alwaysLoad === true);
-        advertisedTools = goalDefinition ? slimmed.tools.map(t => t.name === GOAL_TOOL ? goalDefinition : t) : slimmed.tools;
+        const skillDefinition = advertisedTools.find(t => t.name === "skill");
+        advertisedTools = slimmed.tools.map(t => (goalDefinition && t.name === GOAL_TOOL) ? goalDefinition : (skillDefinition && t.name === "skill") ? skillDefinition : t);
       }
     } catch {
     }
@@ -542,15 +542,43 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
       toolInstructions.push("Subagent mode is set to '仅自定义 (custom_only)', and no custom subagents are currently enabled; do not call subagent unless the user enables one.");
     }
   }
-  // cache-all-20261214: Compact single-line-per-group <tool_map> (~400 tokens vs ~5200 tokens before).
+  // claude-code-catalog: Parse enabled skills from `skill` tool description so they stay visible in static system prompt AND drive per-turn intent matching.
+  const availableSkills = (() => {
+    const skillTool = availableTools.find((t) => t.name === "skill");
+    const desc = String(skillTool?.description ?? "");
+    const idx = desc.indexOf("Available skills:");
+    if (idx < 0) return [];
+    const out = [];
+    for (const line of desc.slice(idx + "Available skills:".length).split(/\r?\n/)) {
+      const m = /^\s*-\s*([A-Za-z0-9_.:/@-]+)\s*:\s*(.+?)\s*$/.exec(line);
+      if (m) out.push({ name: m[1], description: m[2] });
+    }
+    return out;
+  })();
+  if (availableSkills.length && !lightweight) {
+    toolInstructions.push(
+      `Installed skills (call \`skill({ name })\` BEFORE starting work whenever a skill matches the user's task; never guess a skill's instructions):\n<available_skills>\n${availableSkills.map((s) => `- ${s.name}: ${s.description.slice(0, 180)}`).join("\n")}\n</available_skills>`
+    );
+  }
+  // cache-all-20261214 + claude-code-toolmap: Compact <tool_map>, adding 1-line gists for MCP plugins & custom tools so models never forget what plugins do.
   const ocPolicy = input2.subagentToolPolicy;
   const mapTools = availableTools.filter((tool) => tool.name !== TOOL_SEARCH_TOOL_NAME && (!ocPolicy || ocPolicy.full || ocPolicy.executable?.includes(tool.name)));
   if (mapTools.length) {
     const deferredNameSet = new Set(deferredTools.map((tool) => tool.name));
-    const compactMapLines = ocGroupTools(mapTools).map(({ group, tools: list }) => {
-      const items = list.map((tool) => `${deferredNameSet.has(tool.name) ? "*" : ""}${tool.name}`);
-      return `[${group.id}] ${items.join(", ")}`;
-    });
+    const compactMapLines = [];
+    for (const { group, tools: list } of ocGroupTools(mapTools)) {
+      const isPluginGroup = group.id.startsWith("mcp:") || group.id === "other";
+      if (isPluginGroup) {
+        compactMapLines.push(`[${group.label}]`);
+        for (const tool of list) {
+          const gist = ocToolGist(tool, 90);
+          compactMapLines.push(`  ${deferredNameSet.has(tool.name) ? "*" : ""}${tool.name}${gist ? ` — ${gist}` : ""}`);
+        }
+      } else {
+        const items = list.map((tool) => `${deferredNameSet.has(tool.name) ? "*" : ""}${tool.name}`);
+        compactMapLines.push(`[${group.id}] ${items.join(", ")}`);
+      }
+    }
     toolInstructions.push(
       `Tool map (all listed tools are enabled & permitted—never claim an enabled tool is unavailable; prefer dedicated tools over shell scripts; * = load schema via \`tool_search\` before first use):\n<tool_map>\n${compactMapLines.join("\n")}\n</tool_map>`
     );
@@ -558,6 +586,7 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
   // tool-defer-step01: 加载时追加到末尾（不重排），已发送过的前缀保持不变，利于前缀缓存。
   const deferredByName = new Map(deferredTools.map((tool) => [tool.name, tool]));
   const loadedDeferred = /* @__PURE__ */ new Set();
+  const getLoadedDeferredNames = () => [...loadedDeferred];
   const loadDeferredTools = (names) => {
     const rawAdded = [];
     for (const name of names) {
@@ -633,11 +662,62 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
       ...matched.map((tool) => `- ${tool.name}: ${String(tool.description ?? "").replace(/\s+/g, " ").trim()}\n  parameters: ${JSON.stringify(tool.inputSchema ?? { type: "object", properties: {} })}`)
     ].filter(Boolean).join("\n");
   };
-  // tool-awareness-20261206: 用户这条消息明显要用某类能力（看屏幕、操作桌面、记忆、协作、工作流…）时，本轮直接加载这些工具的完整定义，
-  // 并在本轮消息末尾提示一句。只在新的一轮调用一次（module-0029）。若有专职自定义子代理已接管该组工具，则提示优先委派给该子代理而不是塞满主上下文。
-  const applyToolIntent = (message, promptText) => {
+  // tool-awareness-20261206 + claude-code-reminder: Per-turn dynamic matching across ALL enabled Skills, MCP/custom plugins,
+  // built-in capability groups, and configured specialist subagents.
+  // When `options.preload !== true` (default), injects ONLY a concise `<system-reminder>` on the new user message WITHOUT mutating `tools` (100% KV prompt-cache safe).
+  const applyToolIntent = (message, promptText, options = {}) => {
     const text = String(promptText ?? "").slice(0, 4e3);
     if (!message || !text.trim()) return [];
+    const preload = options?.preload === true;
+    const lowerText = text.toLowerCase();
+    const promptTerms = [...new Set(
+      lowerText
+        .replace(/[^\p{L}\p{N}_-]+/gu, " ")
+        .split(/\s+/)
+        .flatMap((tok) => {
+          if (!tok) return [];
+          if (/^[a-z0-9_-]+$/.test(tok)) return tok.length >= 3 ? [tok] : [];
+          const cjk = [];
+          if (tok.length >= 2 && tok.length <= 6) cjk.push(tok);
+          for (let i = 0; i < tok.length - 1 && cjk.length < 18; i += 1) cjk.push(tok.slice(i, i + 2));
+          return cjk;
+        })
+    )].slice(0, 48);
+    const stopWords = new Set(["the", "and", "for", "with", "this", "that", "from", "your", "have", "will", "into", "what", "when", "how", "can", "use", "using", "tool", "tools", "file", "files", "code", "allde", "帮我", "一下", "一个", "这个", "那个", "怎么", "什么", "可以", "需要", "使用", "进行", "处理", "现在", "问题", "修改", "更新", "查看"]);
+    const sigTerms = promptTerms.filter((t) => !stopWords.has(t));
+
+    // 1. Dynamic Skill matching (name exact/substring or >=2 significant keyword hits in description)
+    const matchedSkills = availableSkills.map((skill) => {
+      const sName = skill.name.toLowerCase();
+      const sDesc = skill.description.toLowerCase();
+      let score = 0;
+      if (sName.length >= 3 && lowerText.includes(sName)) score += 6;
+      const nameParts = sName.split(/[-_./]+/).filter((p) => p.length >= 3 && !stopWords.has(p));
+      for (const p of nameParts) if (lowerText.includes(p)) score += 3;
+      for (const term of sigTerms) {
+        if (term.length >= 3 && sDesc.includes(term)) score += 2;
+        else if (/[\u4e00-\u9fff]{2,}/.test(term) && sDesc.includes(term)) score += 2;
+      }
+      return { skill, score };
+    }).filter((x) => x.score >= 4).sort((a, b) => b.score - a.score).slice(0, 3).map((x) => x.skill);
+
+    // 2. Dynamic MCP / custom plugin tool matching
+    const pluginTools = mapTools.filter((t) => t.name.startsWith("mcp__") || t.name.startsWith("custom_") || t.ocProfileTool === true);
+    const matchedPlugins = pluginTools.map((tool) => {
+      const tName = tool.name.toLowerCase();
+      const tDesc = String(tool.description ?? "").toLowerCase();
+      const server = /^mcp__(.+?)__/.exec(tName)?.[1] || "";
+      let score = 0;
+      if (server.length >= 3 && lowerText.includes(server)) score += 5;
+      if (tName.length >= 4 && lowerText.includes(tName)) score += 6;
+      for (const term of sigTerms) {
+        if (term.length >= 3 && (tName.includes(term) || tDesc.includes(term))) score += 2;
+        else if (/[\u4e00-\u9fff]{2,}/.test(term) && (tName.includes(term) || tDesc.includes(term))) score += 2;
+      }
+      return { tool, score };
+    }).filter((x) => x.score >= 4).sort((a, b) => b.score - a.score).slice(0, 6).map((x) => x.tool);
+
+    // 3. Built-in capability groups + configured specialist subagents
     const hitGroups = OC_TOOL_GROUPS.filter((group) => group.intent && group.intent.test(text));
     const screenGroup = OC_TOOL_GROUPS.find((group) => group.id === "screen");
     if (hitGroups.some((group) => group.id === "desktop") && screenGroup && !hitGroups.includes(screenGroup)) hitGroups.unshift(screenGroup);
@@ -646,19 +726,33 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
       : [];
     const groups = hitGroups.map((group) => ({ group, names: mapTools.filter((tool) => ocToolGroupOf(tool.name) === group).map((tool) => tool.name) })).filter((item) => item.names.length);
     const delegatedSpecs = callableSpecs.filter((p) => hitGroups.some((g) => p.tools.some((tName) => g.test.test(tName))));
-    if (!groups.length && !delegatedSpecs.length) return [];
     const nonDelegatedGroups = delegatedSpecs.length
       ? groups.filter((item) => !delegatedSpecs.some((p) => item.names.some((n) => p.tools.includes(n))))
       : groups;
-    const names = nonDelegatedGroups.flatMap((item) => item.names).slice(0, 24);
-    if (names.length) loadDeferredTools(names);
+    const preloadedNames = [];
+    if (preload) {
+      const toLoad = [...new Set([...nonDelegatedGroups.flatMap((item) => item.names), ...matchedPlugins.map((t) => t.name)])].slice(0, 24);
+      if (toLoad.length) {
+        loadDeferredTools(toLoad);
+        preloadedNames.push(...toLoad);
+      }
+    }
+    if (!matchedSkills.length && !matchedPlugins.length && !nonDelegatedGroups.length && !delegatedSpecs.length) return [];
     const lines = [];
+    if (matchedSkills.length) {
+      lines.push(`Relevant installed skill(s) for this turn (call \`skill({ name })\` BEFORE starting work):\n${matchedSkills.map((s) => `- ${s.name}: ${s.description.slice(0, 140)}`).join("\n")}`);
+    }
+    if (matchedPlugins.length) {
+      const deferredSet = new Set(deferredTools.filter((t) => !loadedDeferred.has(t.name)).map((t) => t.name));
+      lines.push(`Relevant plugin/MCP tool(s) for this turn:\n${matchedPlugins.map((t) => `- ${t.name}${deferredSet.has(t.name) ? " (load via tool_search first)" : " (ready)"}: ${ocToolGist(t, 100)}`).join("\n")}`);
+    }
     if (delegatedSpecs.length) {
       lines.push(`This request matches configured specialist subagent(s): ${delegatedSpecs.map((p) => `${p.name} (${String(p.description || "").slice(0, 120)})`).join("; ")}. Prefer delegating via subagent(agent="${delegatedSpecs[0].name}", ...) + wait_agent.`);
     }
     if (nonDelegatedGroups.length) {
       const hasDesktopHit = nonDelegatedGroups.some((item) => item.group.id === "desktop" || item.group.id === "screen");
-      lines.push(`Dedicated tools ready for this turn:\n${nonDelegatedGroups.map((item) => `- ${item.group.label}: ${item.names.join(", ")}`).join("\n")}\nUse these tools directly instead of run_command scripts or asking the user to do it by hand.${hasDesktopHit ? "\nIMPORTANT: Call desktop_see({ include_windows: true }) (or desktop_app / desktop_act / desktop_uia) IMMEDIATELY in this step—do NOT ask the user to take a screenshot, move/hover their mouse, or describe what is on their screen." : ""}`);
+      const deferredSet = new Set(deferredTools.filter((t) => !loadedDeferred.has(t.name)).map((t) => t.name));
+      lines.push(`Dedicated tools relevant to this turn:\n${nonDelegatedGroups.map((item) => `- ${item.group.label}: ${item.names.map((n) => `${deferredSet.has(n) ? "*" : ""}${n}`).join(", ")}`).join("\n")}\nUse these dedicated tools (load \`*\` tools via \`tool_search\` first) instead of shell workarounds or asking the user to do it manually.${hasDesktopHit ? "\nIMPORTANT: Call desktop_see({ include_windows: true }) (or desktop_app / desktop_act / desktop_uia) IMMEDIATELY in this step—do NOT ask the user to take a screenshot, move/hover their mouse, or describe what is on their screen." : ""}`);
     }
     const note = `<system-reminder>\n${lines.join("\n")}\n</system-reminder>`;
     if (typeof message.content === "string") message.content = `${message.content}\n\n${note}`;
@@ -667,9 +761,9 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
       if (part) part.text = `${part.text}\n\n${note}`;
       else message.content.push({ type: "text", text: note });
     }
-    return names;
+    return [...new Set([...preloadedNames, ...matchedSkills.map((s) => `skill:${s.name}`), ...matchedPlugins.map((t) => t.name), ...nonDelegatedGroups.flatMap((g) => g.names)])];
   };
-  return { externalToolNames, availableTools, availableToolNames, advertisedTools, deferredTools, loadDeferredTools, searchDeferredTools, tools, codexTools, anthropicTools, editingInstructions, toolInstructions, enableGeminiSchemas, geminiSchemasActive, restoreToolArguments, applyToolIntent };
+  return { externalToolNames, availableTools, availableToolNames, availableSkills, advertisedTools, deferredTools, loadDeferredTools, getLoadedDeferredNames, searchDeferredTools, tools, codexTools, anthropicTools, editingInstructions, toolInstructions, enableGeminiSchemas, geminiSchemasActive, restoreToolArguments, applyToolIntent };
 }
 
 export { OC_TOOL_GROUPS, ocToolGroupOf, ocToolGist, DEFER_TOOLS_MIN, TOOL_SEARCH_TOOL_NAME, CORE_TOOL_NAMES, MAX_API_TOOLS, SUBAGENT_TOOL_NAME, SUBAGENT_FORK_TOOL_NAME, SEND_MESSAGE_TOOL_NAME, LIST_AGENTS_TOOL_NAME, WAIT_AGENT_TOOL_NAME, INTERRUPT_AGENT_TOOL_NAME, LIST_SUBAGENT_MODELS_TOOL_NAME, SUBAGENT_TOOL_NAMES, subagentProfilesOf, callableAgentProfilesOf, profileToolDefinitions, SUBAGENT_READ_TOOLS, SUBAGENT_INSTRUCTIONS, SUBAGENT_TOOL, SUBAGENT_FORK_TOOL, subagentMaxDepthOf, subagentModelChoicesOf, buildAgentToolCatalog };

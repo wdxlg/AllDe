@@ -65,6 +65,8 @@ function createContextCompactor(env, deps) {
     const runtimeHint = cs.runtimeContext ? `\n\n${cs.runtimeContext}` : "";
     const activeGoalText = typeof deps.goalNote === "function" ? String(deps.goalNote() || "").trim() : "";
     const goalHint = activeGoalText ? `\n\n<active_goal_pin>\n${activeGoalText}\n</active_goal_pin>` : "";
+    const activeCapsText = typeof deps.capabilitiesNote === "function" ? String(deps.capabilitiesNote() || "").trim() : "";
+    const capsHint = activeCapsText ? `\n\n<active_capabilities>\n${activeCapsText}\n</active_capabilities>` : "";
     // handoff-compaction stage2: 压缩后自动注入 HANDOFF.json 交接卡（子 agent 与仅压缩模式不注入；读失败即为空）
     if (cs.handoffInjection === void 0) {
       try {
@@ -75,7 +77,7 @@ function createContextCompactor(env, deps) {
       }
     }
     const handoffHint = cs.handoffInjection ? `\n\n${cs.handoffInjection}` : "";
-    const content = `${dshFrameSummary(cs.compactionSummary)}${historyAnchor(cs.coveredHistory, availableToolNames, input2)}${transcriptHint}${recallHint}${pinned}${goalHint}${runtimeHint}${handoffHint}`;
+    const content = `${dshFrameSummary(cs.compactionSummary)}${historyAnchor(cs.coveredHistory, availableToolNames, input2)}${transcriptHint}${recallHint}${pinned}${goalHint}${capsHint}${runtimeHint}${handoffHint}`;
     if (existing > 0) {
       env.messages[existing].content = content;
       return;

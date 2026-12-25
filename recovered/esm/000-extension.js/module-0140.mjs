@@ -120,9 +120,9 @@ var SET_TODOS_TOOL = {
         description: "For replace, the complete ordered snapshot; for patch, only changed steps. An empty patch preserves existing steps; an empty replace clears an existing job.",
         items: {
           type: "object",
-          required: ["id", "title", "status"],
+          required: ["title", "status"],
           properties: {
-            id: { type: "string", minLength: 1, maxLength: 80, description: "Stable id reused across later set_todos updates." },
+            id: { type: "string", minLength: 1, maxLength: 80, description: "Optional stable id (auto-assigned s1, s2... if omitted)." },
             title: { type: "string", minLength: 1, maxLength: 400, description: "\u6B65\u9AA4\u6807\u9898\u5FC5\u987B\u4F7F\u7528\u7B80\u4F53\u4E2D\u6587\uFF0C\u53EF\u4FDD\u7559\u5FC5\u8981\u7684\u6280\u672F\u6807\u8BC6\uFF1B\u4E0D\u8981\u5199\u6210\u5355\u6B21\u5DE5\u5177\u8C03\u7528\u3002" },
             status: { type: "string", enum: ["pending", "in_progress", "completed"], description: "Current todo state. Keep at most one todo in_progress. Common aliases (content→title, state→status, done→completed, in-progress→in_progress) are accepted and reported back in normalized." }
           },

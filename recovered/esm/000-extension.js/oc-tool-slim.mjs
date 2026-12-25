@@ -3,7 +3,7 @@
 // in tiers, until the whole list fits a token budget. Core tools keep the most text.
 
 const OC_SLIM_CORE_TOOLS = new Set([
-  "start", "handoff", "D", "duty", "duty_takeover", "set_todos", "allde_update_goal", "bridge_batch",
+  "start", "handoff", "D", "duty", "duty_takeover", "set_todos", "report_progress", "skill", "allde_update_goal", "bridge_batch",
   "run_command", "get_command_output", "send_command_input", "cancel_command", "list_commands", "wait",
   "read_files", "read_image", "apply_patch", "write_files", "search_files", "find_files", "list_directory", "get_diagnostics", "lsp", "bridge_ask_user", "present_files", "send_notification",
   "tool_search", "web_fetch", "web_search", "subagent", "subagent_fork",
@@ -120,9 +120,12 @@ function ocSlimBoilerplate(tools, minTools = 2) { // fix-slim-sentences-20261213
 
 function ocSlimTool(tool, level, boilerplate) {
   const core = OC_SLIM_CORE_TOOLS.has(tool.name);
-  const max = core ? level.core : level.other;
-  const own = boilerplate && boilerplate.size ? ocSlimSentences(tool.description).filter((sentence) => !boilerplate.has(sentence.trim())).join("") : tool.description;
-  const description = ocSlimText(own || tool.description, max);
+  // Index-bearing tools (`skill` lists all installed skills; `tool_search` lists deferred tool groups):
+  // never chop their catalog list down to 30-200 chars, or the model goes blind to installed skills/plugins.
+  const isCatalogIndexTool = tool.name === "skill" || tool.name === "tool_search";
+  const max = isCatalogIndexTool ? Math.max(level.core, 6e3) : (core ? level.core : level.other);
+  const own = !isCatalogIndexTool && boilerplate && boilerplate.size ? ocSlimSentences(tool.description).filter((sentence) => !boilerplate.has(sentence.trim())).join("") : tool.description;
+  const description = isCatalogIndexTool ? String(tool.description ?? "").trim().slice(0, max) : ocSlimText(own || tool.description, max);
   const out = { name: tool.name };
   if (level.title && tool.title && tool.title !== tool.name) out.title = tool.title;
   if (description) out.description = description;

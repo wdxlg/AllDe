@@ -2179,7 +2179,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     input2.onTrace?.(item);
   };
   try {
-    const { externalToolNames, availableTools, availableToolNames, advertisedTools, loadDeferredTools, searchDeferredTools, tools, codexTools, anthropicTools, editingInstructions, toolInstructions, enableGeminiSchemas, geminiSchemasActive, restoreToolArguments, applyToolIntent } = await buildAgentToolCatalog(input2, client, fileToolRequestOptions);
+    const { externalToolNames, availableTools, availableToolNames, availableSkills, advertisedTools, loadDeferredTools, getLoadedDeferredNames, searchDeferredTools, tools, codexTools, anthropicTools, editingInstructions, toolInstructions, enableGeminiSchemas, geminiSchemasActive, restoreToolArguments, applyToolIntent } = await buildAgentToolCatalog(input2, client, fileToolRequestOptions);
     const executeToolCall = createToolCallExecutor({ input2, client, availableToolNames, externalToolNames, fileToolRequestOptions });
     const canReadImage = availableToolNames.has("read_image") && !externalToolNames.has("read_image") &&
       (!input2.subagentToolPolicy || input2.subagentToolPolicy.full || input2.subagentToolPolicy.executable?.includes("read_image")) &&
@@ -2217,7 +2217,18 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       throw new Error(`无法恢复检查点：${reason}。已停止，未从头执行。`);
     }
     const toolDefinitionTokens = advertisedTools.length ? estimatedTokens(advertisedTools.map((tool) => [tool.name, tool.description ?? "", tool.inputSchema ?? {}])) + 4 : 0;
-    const contextCompactor = createContextCompactor({ input2, fetchImpl, emitTrace, availableToolNames, toolDefinitionTokens, codex, anthropic, deepSeek, deepSeekThinking, tools, anthropicTools, codexTools, anthropicMaxOutputTokens, genericReasoningEffort, responsesReasoningEffort, codexServiceTier, maxOutputTokens, calibrated, usableContextWindow, keepRecentContextTokens, get messages() { return messages; }, get endpoint() { return endpoint; }, get responses() { return responses; }, get managedContextWindow() { return managedContextWindow; }, get promptCacheKey() { return promptCacheKey; } }, { requestModelStream, requestChatCompletion, contextHistoryHash, summarizeEvictedHistory, streamUsageUnsupportedRoutes, isStreamUsageOptionRejected, promptCacheKeyUnsupportedRoutes, isPromptCacheKeyRejected, writeHistoryTranscript: ocWriteHistoryTranscript, changedFilesNote: () => ocMeowChangedFilesNote(input2, messages), goalNote: () => sessionGoal?.compactionNote?.() }); /*meow:cfnote*/
+    const ocActiveSkills = /* @__PURE__ */ new Set();
+    const ocBuildCapabilitiesNote = () => {
+      const parts = [];
+      if (ocActiveSkills.size) parts.push(`Active skills already loaded in this conversation (continue following their rules; reload via skill({ name }) if details were compacted): ${[...ocActiveSkills].join(", ")}`);
+      const loadedTools = typeof getLoadedDeferredNames === "function" ? getLoadedDeferredNames() : [];
+      if (loadedTools.length) parts.push(`Loaded plugin/deferred tools ready to call directly: ${loadedTools.join(", ")}`);
+      if (ocTurnCard && ocTurnCard.lifecycle === "running" && Number.isInteger(ocTurnCard.total) && ocTurnCard.total > 0) {
+        parts.push(`Active task card: ${ocTurnCard.completed ?? 0}/${ocTurnCard.total} completed (keep updating via set_todos and close before final reply).`);
+      }
+      return parts.join("\n");
+    };
+    const contextCompactor = createContextCompactor({ input2, fetchImpl, emitTrace, availableToolNames, toolDefinitionTokens, codex, anthropic, deepSeek, deepSeekThinking, tools, anthropicTools, codexTools, anthropicMaxOutputTokens, genericReasoningEffort, responsesReasoningEffort, codexServiceTier, maxOutputTokens, calibrated, usableContextWindow, keepRecentContextTokens, get messages() { return messages; }, get endpoint() { return endpoint; }, get responses() { return responses; }, get managedContextWindow() { return managedContextWindow; }, get promptCacheKey() { return promptCacheKey; } }, { requestModelStream, requestChatCompletion, contextHistoryHash, summarizeEvictedHistory, streamUsageUnsupportedRoutes, isStreamUsageOptionRejected, promptCacheKeyUnsupportedRoutes, isPromptCacheKeyRejected, writeHistoryTranscript: ocWriteHistoryTranscript, changedFilesNote: () => ocMeowChangedFilesNote(input2, messages), goalNote: () => sessionGoal?.compactionNote?.(), capabilitiesNote: ocBuildCapabilitiesNote }); /*meow:cfnote*/
     const cs = contextCompactor.state;
     const { applyContextCheckpoint, contextCheckpointResult, currentContextTokens, requestPlainCompletion, compactContext } = contextCompactor;
     let promptCacheKey;
@@ -2241,13 +2252,12 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       messages = [];
       buildFreshTurnMessages(messages, { input2, cs, contextSettings, deepSeek, deepSeekThinking, anthropic, contextWindow, maxOutputTokens, tools, toolDefinitionTokens, availableToolNames, editingInstructions, toolInstructions, calibrated, usableContextWindow, historyBudgetTokens, applyContextCheckpoint }, { ALLDE_CHAT_BEHAVIOR_CONTRACT, userMessageContent, selectHistoryWithinTokenBudget, MAX_GENERIC_HISTORY_ITEMS, contextHistoryHash, summarizeEvictedHistory });
       firstStep = 1;
-      // cache-all-20261214: Disabled applyToolIntent per-turn tool preloading by default because mutating `tools`
-      // on keyword hits and shrinking it back on the next turn invalidates 100% of upstream prompt cache.
-      // Explicit tool_search still loads tools on demand and is deterministically replayed from history below.
-      if (input2.intentPreloadTools === true && !input2.compactOnly && !isDutyModel && typeof applyToolIntent === "function") {
+      // claude-code-reminder + cache-all: Always run KV-cache-safe per-turn <system-reminder> matching for installed Skills,
+      // MCP/custom plugins, built-in capability groups, and specialist subagents. Only mutate `tools` (preload schemas) when `intentPreloadTools === true`.
+      if (!input2.compactOnly && !isDutyModel && typeof applyToolIntent === "function") {
         try {
-          const ocIntentTools = applyToolIntent(cs.turnUserMessage, input2.prompt);
-          if (ocIntentTools.length) console.error(`[tool-awareness] intent preload: ${ocIntentTools.join(",")}`);
+          const ocIntentHits = applyToolIntent(cs.turnUserMessage, input2.prompt, { preload: input2.intentPreloadTools === true });
+          if (ocIntentHits.length) console.error(`[tool-awareness] intent hints (preload=${input2.intentPreloadTools === true}): ${ocIntentHits.join(",")}`);
         } catch {
         }
       }
@@ -2268,7 +2278,15 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     // tool-defer-step01 + cache-all-20261214: 恢复的检查点或历史里已调用/已 tool_search 加载过的延迟工具，保持工具列表稳定不回缩
     for (const message of messages) {
       for (const call of Array.isArray(message?.tool_calls) ? message.tool_calls : []) {
-        if (typeof call?.function?.name === "string") loadDeferredTools([call.function.name]);
+        if (typeof call?.function?.name === "string") {
+          loadDeferredTools([call.function.name]);
+          if (call.function.name === "skill") {
+            try {
+              const a = typeof call.function.arguments === "string" ? JSON.parse(call.function.arguments) : call.function.arguments;
+              if (typeof a?.name === "string" && a.name.trim()) ocActiveSkills.add(a.name.trim());
+            } catch {}
+          }
+        }
       }
       if (message?.role === "tool" && typeof message.content === "string" && /^Loaded \d+ tool\(s\);/m.test(message.content)) {
         const names = [...message.content.matchAll(/^- ([a-zA-Z0-9_.:-]+):/gm)].map((m) => m[1]);
@@ -3511,6 +3529,9 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         const ocDone = ocCardStopped()
           ? { call: prepared.call, toolName: prepared.toolName, toolResult: { isError: true }, toolText: "任务卡已停止，未执行此调用。", toolImages: [], durationMs: 0 }
           : await baseToolRunner(prepared);
+        if (ocDone.toolName === "skill" && !Boolean(ocDone.toolResult?.isError) && typeof prepared?.args?.name === "string" && prepared.args.name.trim()) {
+          ocActiveSkills.add(prepared.args.name.trim());
+        }
         if (!ocCardStopped() && ["set_todos", "update_plan", "bridge_batch"].includes(ocDone.toolName)) {
           const receipt = ocDone.toolResult?.taskCard;
           if (receipt) {

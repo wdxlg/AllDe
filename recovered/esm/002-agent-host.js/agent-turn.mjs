@@ -259,12 +259,12 @@ function buildFreshTurnMessages(messages, env, deps) {
             "Authority: The latest `<runtime_context>` supersedes earlier snapshots with system authority. If `<allde_goal>` is active, never stop after a partial milestone while the overall goal remains unfinished.",
           ...!lightweight ? [
             OC_REPLY_FORMAT_GUIDE,
-            "Work efficiently: batch independent searches, file reads, and edits in parallel in the same turn instead of one-by-one round trips; stop investigating as soon as you have enough facts to act or answer; on multi-phase tasks, write a 1-sentence progress note when transitioning phases.",
+            "Work efficiently: batch independent searches, file reads, and edits in parallel in the same turn instead of one-by-one round trips; stop investigating as soon as you have enough facts to act or answer.",
             ...availableToolNames.has("set_todos") ? [
-              "Task card (`set_todos`): skip for greetings, Q&A, 1-2 commands, or small single-file fixes; for genuine multi-phase work (3+ distinct phases or multi-file edit + test/build/commit), create one Simplified Chinese card (`new_task=true`) at the start or as soon as scope expands, update it across phases, and close honestly before replying."
+              "Task checklist (`set_todos` — Steps): skip for greetings, Q&A, 1-2 step tasks, single-file fixes, or open-ended exploration before a plan is clear (never invent steps just to fill a card). Once committed to 3+ distinct phases, group them into 3-8 plain-language Simplified Chinese steps and call `set_todos` IN PARALLEL with your first work tool (no extra turn; just pass `task_title` and `todos`). Update in parallel when transitioning phases (briefly tell the user in 1-2 sentences what finished and what comes next) and mark all done / close honestly before your final reply."
             ] : [],
             ...availableToolNames.has("report_progress") ? [
-              "Live progress (`report_progress`): during multi-step scans, batch processing, builds, tests, packaging, or long waits, proactively show and update a live progress bar or timer card (`id`, `title`, `current`/`total` or `mode=\"timer\"`, `status=\"running\"` → `\"completed\"`/`\"failed\"`) in place so the user can see live progress."
+              "Live status (`report_progress` — Focus): on any multi-step task (3+ tool calls), open-ended investigation, batch operation, or long build/test/package, call `report_progress` IN PARALLEL with your work tools (reuse the same `id`, `title`, `current`/`total` or `mode=\"timer\"`, `status=\"running\"` → `\"completed\"`/`\"failed\"`) so the user always sees live high-level progress instead of a black box."
             ] : []
           ] : [],
           ...!lightweight && !input2.subagentNode && !input2.compactOnly && availableToolNames.has("present_files") && availableToolNames.has("apply_patch") ? [
