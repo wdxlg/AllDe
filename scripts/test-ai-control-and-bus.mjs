@@ -649,6 +649,13 @@ test('static guardrails: modal approval popup is completely deleted and in-chat 
   assert.match(mod2812, /allde_control_confirm/);
   assert.match(mod2787, /allde_control_confirm/);
   assert.match(mod177, /tool\.name === "allde_control".*alwaysLoad: true/);
+
+  const extPkg = JSON.parse(fs.readFileSync(path.join(root, 'assets/resources/app/extensions/allde/package.json'), 'utf8'));
+  const lmTools = extPkg?.contributes?.languageModelTools || [];
+  const ctrlConfirmDecl = lmTools.find((t) => t?.name === 'allde_control_confirm');
+  assert.ok(ctrlConfirmDecl, 'allde_control_confirm must be contributed in extensions/allde/package.json languageModelTools');
+  assert.equal(ctrlConfirmDecl.canBeReferencedInPrompt, false);
+  assert.ok(Array.isArray(ctrlConfirmDecl.tags) && ctrlConfirmDecl.tags.includes('allde-internal'));
 });
 
 test('allde_ai_chat interconnects Chat, Collab, Blueprint, and Floatball with strict AI identity separation', async () => {

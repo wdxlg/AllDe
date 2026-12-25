@@ -1183,6 +1183,30 @@
             }
           }
         }
+      },
+      {
+        "name": "allde_control_confirm",
+        "displayName": "AllDe 配置变更确认",
+        "modelDescription": "Internal UI helper AllDe uses to ask the user to review and approve high-risk AllDe configuration changes (with diff/preview) inside the chat. Never call this tool yourself.",
+        "userDescription": "AllDe 内部使用：在对话内展示差异/预览并请求确认高风险配置变更",
+        "canBeReferencedInPrompt": false,
+        "tags": [
+          "allde-internal"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "markdown": {
+              "type": "string"
+            }
+          }
+        }
       }
     ],
     "configuration": {
