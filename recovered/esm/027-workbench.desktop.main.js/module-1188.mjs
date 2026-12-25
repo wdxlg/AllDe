@@ -40,13 +40,24 @@ export function recordedTurnStats(response) {
 
 function recordedSessionStats(model) {
   let added = 0, removed = 0, fileCount = 0;
+  const seenPaths = new Set();
+  let anonFiles = 0;
   for (const request of model.getRequests()) {
-    const stats = recordedTurnStats(request.response);
+    const live = !request.response?.isComplete ? globalThis.__ocLiveEditStatsMap?.get?.(request.id) : void 0;
+    const stats = live || recordedTurnStats(request.response) || globalThis.__ocLiveEditStatsMap?.get?.(request.id);
     if (!stats) continue;
     added += stats.added;
     removed += stats.removed;
-    fileCount += stats.fileCount;
+    if (Array.isArray(stats.files) && stats.files.length) {
+      for (const f of stats.files) {
+        const k = String(f?.absolutePath || f?.path || "").replace(/\\/g, "/").toLowerCase();
+        if (k) seenPaths.add(k);
+      }
+    } else {
+      anonFiles += stats.fileCount;
+    }
   }
+  fileCount = seenPaths.size + anonFiles;
   return added || removed ? { added, removed, fileCount } : void 0;
 }
 
@@ -63,7 +74,8 @@ async function awaitStatsForSession(model) {
 function currentSessionStats(model, reader) {
   const read = observable => reader ? observable?.read(reader) : observable?.get();
   const diffs = read(model.editingSession?.entries);
-  if (!diffs?.length) return recordedSessionStats(model);
+  const rec = recordedSessionStats(model);
+  if (!diffs?.length) return rec;
   const reduceResult = diffs.reduce((acc, diff4) => {
     acc.fileUris.add(diff4.originalURI);
     acc.added += read(diff4.linesAdded) ?? 0;
@@ -71,12 +83,16 @@ function currentSessionStats(model, reader) {
     return acc;
   }, { fileUris: new ResourceSet(), added: 0, removed: 0 });
   if (reduceResult.fileUris.size > 0 && (reduceResult.added > 0 || reduceResult.removed > 0)) {
-    return {
+    const nativeStat = {
       fileCount: reduceResult.fileUris.size,
       added: reduceResult.added,
       removed: reduceResult.removed
     };
+    if (rec && (rec.fileCount > nativeStat.fileCount || (rec.added + rec.removed) > (nativeStat.added + nativeStat.removed))) {
+      return rec;
+    }
+    return nativeStat;
   }
-  return recordedSessionStats(model);
+  return rec;
 }
 export { checkModeOption, migrateLegacyTerminalToolSpecificData, awaitStatsForSession, currentSessionStats };

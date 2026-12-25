@@ -381,11 +381,14 @@ var PromptTimelineRulerRail = class extends Disposable {
       return void 0;
     }
     pts.sort((a, b) => a.contentTop - b.contentTop);
+    const last = pts[pts.length - 1];
+    if (layout2.scrollHeight <= layout2.viewportHeight + 2 || layout2.scrollTop + layout2.viewportHeight >= layout2.scrollHeight - 16) {
+      return last.center;
+    }
     const scrollTop = layout2.scrollHeight > 0 ? layout2.scrollTop / layout2.scrollHeight * layout2.total : layout2.scrollTop;
     if (scrollTop <= pts[0].contentTop) {
       return pts[0].center;
     }
-    const last = pts[pts.length - 1];
     if (scrollTop >= last.contentTop) {
       return last.center;
     }

@@ -7,7 +7,7 @@ import { ocChoosePelicanUri, ocReadPelicanDrawing } from "./oc-pelican-preview.m
 import { ocCollectTurnArtifacts } from "./module-2234.mjs";
 import { recordedTurnStats } from "./module-1188.mjs";
 import { isRequestVM, isResponseVM } from "./module-0979.mjs";
-import { Disposable, MutableDisposable } from "./module-0012.mjs";
+import { Disposable, MutableDisposable, toDisposable } from "./module-0012.mjs";
 import { observableValue } from "./module-0048.mjs";
 import { derived } from "./module-0054.mjs";
 import { MAX_TICKS, budgetBucketPrompts } from "./module-2497.mjs";
@@ -181,6 +181,46 @@ function promptsEqual(a, b) {
   return a.length === b.length && a.every((p, i2) => p.requestId === b[i2].requestId && p.text === b[i2].text && p.timestamp === b[i2].timestamp && p.ocMath === b[i2].ocMath && p.ocMathReply === b[i2].ocMathReply && p.ocPelican === b[i2].ocPelican && p.ocPelicanUri === b[i2].ocPelicanUri);
 }
 
+function ocEnsureLiveEditStore() {
+  if (!(globalThis.__ocLiveEditStatsMap instanceof Map)) globalThis.__ocLiveEditStatsMap = /* @__PURE__ */ new Map();
+  if (!(globalThis.__ocLiveEditStatsListeners instanceof Set)) globalThis.__ocLiveEditStatsListeners = /* @__PURE__ */ new Set();
+  if (typeof globalThis.__ocSetLiveEditStats !== "function") {
+    globalThis.__ocSetLiveEditStats = (requestId, stats) => {
+      if (typeof requestId !== "string" || !requestId) return;
+      const map = globalThis.__ocLiveEditStatsMap;
+      if (!stats || typeof stats !== "object" || !(Number(stats.added) + Number(stats.removed) > 0)) {
+        if (map.delete(requestId)) {
+          for (const fn of globalThis.__ocLiveEditStatsListeners) { try { fn(); } catch {} }
+        }
+        return;
+      }
+      const cleanFiles = Array.isArray(stats.files)
+        ? stats.files.filter((f) => f && typeof f === "object" && (f.path || f.absolutePath) && (Number(f.added) + Number(f.removed) > 0)).slice(0, 60).map((f) => ({
+            path: String(f.path || ""),
+            absolutePath: String(f.absolutePath || ""),
+            added: Math.max(0, Number(f.added) || 0),
+            removed: Math.max(0, Number(f.removed) || 0)
+          }))
+        : [];
+      const next = {
+        fileCount: Math.max(cleanFiles.length, Number(stats.fileCount) || 0),
+        added: Math.max(0, Number(stats.added) || 0),
+        removed: Math.max(0, Number(stats.removed) || 0),
+        ...(cleanFiles.length ? { files: cleanFiles } : {})
+      };
+      const sig = JSON.stringify(next);
+      const prev = map.get(requestId);
+      if (prev && prev._sig === sig) return;
+      next._sig = sig;
+      map.delete(requestId);
+      map.set(requestId, next);
+      if (map.size > 120) map.delete(map.keys().next().value);
+      for (const fn of globalThis.__ocLiveEditStatsListeners) { try { fn(); } catch {} }
+    };
+  }
+  return { map: globalThis.__ocLiveEditStatsMap, listeners: globalThis.__ocLiveEditStatsListeners };
+}
+
 var PromptTimelineModel = class extends Disposable {
   constructor(widget, chatEditingService, chatResponseFileChangesService, editorService, instantiationService, fileService) {
     super();
@@ -281,6 +321,11 @@ var PromptTimelineModel = class extends Disposable {
     });
     /** Fires when the transcript scroll offset or content height changes (drives the ruler rail). */
     this._scrollLayoutSignal = observableSignal(this);
+    this._liveEditSignal = observableSignal(this);
+    const liveEditStore = ocEnsureLiveEditStore();
+    const onLiveEdit = () => transaction((tx) => this._liveEditSignal.trigger(tx));
+    liveEditStore.listeners.add(onLiveEdit);
+    this._register(toDisposable(() => liveEditStore.listeners.delete(onLiveEdit)));
     this._viewModelListener = this._register(new MutableDisposable());
     /** Per-item content-signal cache (id -> {version, signal}) for height estimation; version invalidates on content growth. */
     this._signalCache = /* @__PURE__ */ new Map();
@@ -292,7 +337,10 @@ var PromptTimelineModel = class extends Disposable {
       this._updateActive();
       this._triggerScrollLayout();
     }));
-    this._register(this.widget.onDidChangeContentHeight(() => this._triggerScrollLayout()));
+    this._register(this.widget.onDidChangeContentHeight(() => {
+      this._updateActive();
+      this._triggerScrollLayout();
+    }));
     this._register(autorun((reader) => {
       this._baseTicks.read(reader);
       this._updateActive();
@@ -568,7 +616,7 @@ var PromptTimelineModel = class extends Disposable {
       return;
     }
     const scrollTop = this.widget.scrollTop;
-    const isScrolledToBottom = scrollTop + this.widget.viewportHeight >= this.widget.scrollHeight - 2;
+    const isScrolledToBottom = this.widget.scrollHeight <= this.widget.viewportHeight + 2 || scrollTop + this.widget.viewportHeight >= this.widget.scrollHeight - 16;
     let activeRequestId;
     let activeTimestamp = 0;
     let activeTop = -1;
@@ -579,12 +627,9 @@ var PromptTimelineModel = class extends Disposable {
           continue;
         }
         const top2 = this.widget.getElementTop(item);
-        if (top2 === void 0 || top2 > scrollTop) {
-          continue;
-        }
         activeRequestId = item.id;
         activeTimestamp = item.timestamp;
-        activeTop = top2;
+        activeTop = top2 ?? scrollTop;
         break;
       }
     } else {
@@ -621,7 +666,7 @@ var PromptTimelineModel = class extends Disposable {
         }
       }
     }
-    const pinned = activeTop < scrollTop - 2;
+    const pinned = activeTop >= 0 && activeTop < scrollTop - 2;
     transaction((tx) => {
       this._activeRequestId.set((activeTick ?? ticks[ticks.length - 1]).requestId, tx);
       this._activePromptId.set(activeRequestId, tx);
@@ -654,12 +699,15 @@ var PromptTimelineModel = class extends Disposable {
   /** The changed files for a tick's prompts, aggregated per file (for the hover card / drill-down). */
   getRequestFiles(tick) {
     const byPath = /* @__PURE__ */ new Map();
+    const seenNorm = /* @__PURE__ */ new Set();
+    const normFs = (p) => String(p || "").replace(/\\/g, "/").toLowerCase();
     for (const requestId of tick.allRequestIds) {
       for (const diff4 of this._diffsForRequest(requestId)) {
         if (diff4.identical || diff4.isBusy || diff4.quitEarly || !(diff4.added || diff4.removed)) {
           continue;
         }
         const key3 = diff4.modifiedURI.toString();
+        seenNorm.add(normFs(diff4.modifiedURI.fsPath || diff4.modifiedURI.path));
         const existing = byPath.get(key3);
         if (existing) {
           byPath.set(key3, {
@@ -676,6 +724,24 @@ var PromptTimelineModel = class extends Disposable {
             diffModifiedURI: diff4.modifiedSnapshotURI ?? diff4.modifiedURI,
             added: diff4.added,
             removed: diff4.removed
+          });
+        }
+      }
+      const rec = globalThis.__ocLiveEditStatsMap?.get?.(requestId) ?? this._turnResults?.get(requestId)?.receipt;
+      if (Array.isArray(rec?.files)) {
+        for (const f of rec.files) {
+          const rawFs = f?.absolutePath || f?.path || "";
+          const nKey = normFs(rawFs);
+          if (!nKey || seenNorm.has(nKey) || !(f.added + f.removed > 0)) continue;
+          seenNorm.add(nKey);
+          const uri = f.absolutePath ? URI.file(f.absolutePath) : URI.file(f.path);
+          byPath.set(uri.toString(), {
+            name: basename2(uri),
+            originalURI: uri,
+            modifiedURI: uri,
+            diffModifiedURI: uri,
+            added: f.added,
+            removed: f.removed
           });
         }
       }
@@ -768,34 +834,66 @@ var PromptTimelineModel = class extends Disposable {
     return [];
   }
   _withEditStats(tick, reader) {
+    if (reader) this._liveEditSignal.read(reader);
     let added = 0, removed = 0, receiptFiles = 0;
     let pending = false, missing = false, identical = false;
-    const files = new Set(), keys = [];
+    let hasLiveOrExtraFiles = false;
+    const files = new Set(), normPaths = new Set(), keys = [];
+    const normFs = (p) => String(p || "").replace(/\\/g, "/").toLowerCase();
     for (const id of tick.allRequestIds) {
       const turn = this._turnResults?.get(id);
       const changes = this._diffsForRequest(id, reader);
       let measured = false;
+      let nativeAdded = 0, nativeRemoved = 0, nativeCount = 0;
       for (const diff of changes) {
         if (diff.isBusy) { pending = true; continue; }
         if (diff.identical) { identical = measured = true; continue; }
         if (diff.quitEarly || !(diff.added || diff.removed)) { missing = true; continue; }
         measured = true;
+        nativeAdded += diff.added;
+        nativeRemoved += diff.removed;
+        nativeCount += 1;
         added += diff.added;
         removed += diff.removed;
         const key = diff.modifiedURI.toString();
         files.add(key);
+        normPaths.add(normFs(diff.modifiedURI.fsPath || diff.modifiedURI.path));
         keys.push([key, diff.added, diff.removed]);
       }
-      if (!measured && turn?.receipt) {
-        added += turn.receipt.added;
-        removed += turn.receipt.removed;
-        receiptFiles += turn.receipt.fileCount;
-        keys.push([id, turn.receipt.added, turn.receipt.removed, turn.receipt.fileCount]);
+      const liveRec = globalThis.__ocLiveEditStatsMap?.get?.(id);
+      const rec = (!turn?.complete && liveRec) ? liveRec : (turn?.receipt ?? liveRec);
+      if (rec && rec.added + rec.removed > 0) {
+        if (Array.isArray(rec.files) && rec.files.length > 0) {
+          for (const f of rec.files) {
+            const pKey = normFs(f.absolutePath || f.path);
+            if (!pKey || normPaths.has(pKey) || !(f.added + f.removed > 0)) continue;
+            normPaths.add(pKey);
+            files.add(`live:${pKey}`);
+            added += f.added;
+            removed += f.removed;
+            hasLiveOrExtraFiles = true;
+            keys.push([pKey, f.added, f.removed]);
+          }
+        } else if (!measured) {
+          added += rec.added;
+          removed += rec.removed;
+          receiptFiles += rec.fileCount;
+          keys.push([id, rec.added, rec.removed, rec.fileCount]);
+        } else if (rec.fileCount > nativeCount || (rec.added + rec.removed) > (nativeAdded + nativeRemoved)) {
+          added += Math.max(0, rec.added - nativeAdded);
+          removed += Math.max(0, rec.removed - nativeRemoved);
+          receiptFiles += Math.max(0, rec.fileCount - nativeCount);
+          keys.push([id, rec.added, rec.removed, rec.fileCount]);
+        }
       }
-      if (turn && !turn.complete && !measured) pending = true;
-      if (!changes.length && turn?.result?.metadata?.alldeEditStatsUnavailable) missing = true;
+      if (turn && !turn.complete && !measured && !rec) pending = true;
+      if (!changes.length && !rec && turn?.result?.metadata?.alldeEditStatsUnavailable) missing = true;
     }
-    if (added || removed) return { ...tick, stat: { added, removed, fileCount: files.size + receiptFiles, receiptOnly: receiptFiles > 0, signature: JSON.stringify(keys) } };
+    if (added || removed) {
+      const totalFiles = files.size + receiptFiles;
+      const receiptOnly = receiptFiles > 0 && files.size === 0 && !hasLiveOrExtraFiles;
+      return { ...tick, stat: { added, removed, fileCount: totalFiles, receiptOnly, signature: JSON.stringify(keys) } };
+    }
     const editStatus = pending ? "正在统计改动…" : missing ? "未获取到改动行数" : identical ? "本轮无内容变化" : "本轮无已记录的改动";
     return { ...tick, editStatus };
   }

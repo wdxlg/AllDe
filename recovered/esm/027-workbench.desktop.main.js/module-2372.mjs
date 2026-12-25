@@ -2902,6 +2902,9 @@ var ChatListItemRenderer = class extends Disposable {
       Promise.resolve(this.commandService.executeCommand("allde.liveTurnUsage", element.requestId)).then((usage) => {
         if (usage && typeof usage === "object") {
           ocLiveUsage = usage;
+          if (usage.editStats && element.requestId) {
+            try { globalThis.__ocSetLiveEditStats?.(element.requestId, usage.editStats); } catch {}
+          }
           if (ocWatchDuty || ocIsDuty(usage)) {
             ocWatchMarkDuty(element.requestId);
             ocShowTok = false;

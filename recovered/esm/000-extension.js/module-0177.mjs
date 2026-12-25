@@ -1025,17 +1025,54 @@ function ocParseGitNumstat(numstatText) {
   return stats;
 }
 
-function ocCreateTurnChangeTracker(output2) {
+function ocCreateTurnChangeTracker(output2, onUpdate) {
   const baselines = /* @__PURE__ */ new Map();
   const reportedFsPaths = /* @__PURE__ */ new Set();
   const receipts = new Map();
   const extraChanges = /* @__PURE__ */ new Map();
+  const callArgsById = /* @__PURE__ */ new Map();
+  const stepCursorsById = /* @__PURE__ */ new Map();
   const trackEdits = vscode19.workspace.getConfiguration("allde.chat").get("trackEdits", true) !== false;
   const writeTools = new Set(["apply_patch", "write_files", "write_file", "edit_file", "create_file"]);
-  const shellMutationCmdRe = /\b(?:node\s+(?:--test|scripts\/|\S+\.(?:c?m?js|ts))|python(?:3)?\s+\S+|sed\s+-i|perl\s+-i|git\s+(?:commit|apply|cherry-pick|merge|mv|rm)|Set-Content\b|Out-File\b|Add-Content\b|Remove-Item\b|Move-Item\b|Copy-Item\b|fs\.(?:writeFile|appendFile|rm|unlink|rename)|writeFileSync|appendFileSync|mv\s|cp\s|rm\s|tee\b)\b|(?:^|[^0-9&>])>>?(?!=)/i;
+  const shellMutationCmdRe = /\b(?:node\s+(?:--test|scripts\/|\S+\.(?:c?m?js|ts))|python(?:3)?\s+\S+|sed\s+-i|perl\s+-i|git\s+(?:commit|apply|cherry-pick|merge|revert|checkout|restore|reset|stash|mv|rm)|Set-Content\b|Out-File\b|Add-Content\b|Remove-Item\b|Move-Item\b|Copy-Item\b|New-Item\b|fs\.(?:writeFile|appendFile|rm|unlink|rename|copyFile|mkdir|truncate|createWriteStream)|writeFileSync|appendFileSync|unlinkSync|rmSync|renameSync|copyFileSync|mv\s|cp\s|rm\s|tee\b|touch\b|mkdir\b)\b/i;
   let writeReported = false;
   let shellMutationRan = false;
+  let lastLiveSig = "";
   const normKey = (fsP) => String(fsP || "").replace(/\\/g, "/").toLowerCase();
+  const stripQuotes = (s) => {
+    const str = String(s ?? "");
+    let out = "", q = "";
+    for (let i = 0; i < str.length; i += 1) {
+      const ch = str[i];
+      if (q) {
+        if (q === '"' && ch === "\\" && i + 1 < str.length) { i += 1; continue; }
+        if (ch === q) q = "";
+        continue;
+      }
+      if (ch === "'" || ch === '"') { q = ch; out += " "; continue; }
+      out += ch;
+    }
+    return out;
+  };
+  const isShellMutationCmd = (rawCmd) => {
+    const cmd = String(rawCmd ?? "").trim();
+    if (!cmd) return false;
+    if (shellMutationCmdRe.test(cmd)) return true;
+    const unquoted = stripQuotes(cmd)
+      .replace(/\b[012]?>&\s*[012]\b/g, " ")
+      .replace(/\b[012]?>\s*(?:\/dev\/null|nul|NUL)\b/g, " ")
+      .replace(/=>|->/g, " ")
+      .replace(/[=!<>]=/g, " ");
+    return /(?:^|[^0-9&>])>>?(?!=)/.test(unquoted);
+  };
+  const parseArgsObj = (rawInput, rawArgs) => {
+    if (rawInput && typeof rawInput === "object") return rawInput;
+    if (rawArgs && typeof rawArgs === "object") return rawArgs;
+    if (typeof rawArgs === "string" && rawArgs.trim()) {
+      try { const p = JSON.parse(rawArgs); if (p && typeof p === "object") return p; } catch {}
+    }
+    return {};
+  };
   const parseJsonLineVal = (raw) => {
     const s = String(raw ?? "").trim();
     if (!s) return "";
@@ -1054,40 +1091,181 @@ function ocCreateTurnChangeTracker(output2) {
       const pathM = /^path:\s*(.+)$/m.exec(body);
       const addM = /^additions:\s*(\d+)\s*$/m.exec(body);
       const delM = /^deletions:\s*(\d+)\s*$/m.exec(body);
-      const rawPath = parseJsonLineVal(absM?.[1] || pathM?.[1] || "");
+      const absPath = parseJsonLineVal(absM?.[1] || "");
+      const relPath = parseJsonLineVal(pathM?.[1] || "");
+      const rawPath = absPath || relPath;
       const added = addM ? Number(addM[1]) : 0;
       const removed = delM ? Number(delM[1]) : 0;
       if (rawPath && Number.isSafeInteger(added) && Number.isSafeInteger(removed) && added + removed > 0) {
-        out.push({ pathKey: normKey(rawPath), files: 1, added, removed });
+        out.push({ pathKey: normKey(rawPath), path: relPath || rawPath, absolutePath: absPath || (import_node_path_mm.default.isAbsolute(rawPath) ? rawPath : ""), files: 1, added, removed });
       }
     }
     return out;
   };
-  function recordPatch(data) {
-    if (!trackEdits) return;
-    const batch = data.name === "bridge_batch";
-    let calls = data.raw_input?.calls ?? data.arguments?.calls;
-    if (batch && !Array.isArray(calls) && typeof data.arguments === "string") {
-      try { calls = JSON.parse(data.arguments)?.calls; } catch { /* Truncated tool input. */ }
+  const computeStats = () => {
+    if (!receipts.size && !extraChanges.size) return void 0;
+    const byPath = /* @__PURE__ */ new Map();
+    let anonFileCount = 0;
+    let added = 0;
+    let removed = 0;
+    for (const rows of receipts.values()) {
+      for (const row of rows) {
+        added += row.added;
+        removed += row.removed;
+        if (row.pathKey) {
+          const prev = byPath.get(row.pathKey);
+          if (prev) {
+            prev.added += row.added;
+            prev.removed += row.removed;
+            if (!prev.absolutePath && row.absolutePath) prev.absolutePath = row.absolutePath;
+          } else {
+            byPath.set(row.pathKey, { path: row.path || row.pathKey, absolutePath: row.absolutePath || "", added: row.added, removed: row.removed });
+          }
+        } else {
+          anonFileCount += row.files;
+        }
+      }
     }
+    for (const [pKey, st] of extraChanges.entries()) {
+      if (byPath.has(pKey)) continue;
+      byPath.set(pKey, { path: st.path || pKey, absolutePath: st.absolutePath || "", added: st.added, removed: st.removed });
+      added += st.added;
+      removed += st.removed;
+    }
+    const fileCount = byPath.size + anonFileCount;
+    if (fileCount <= 0 || added + removed <= 0) return void 0;
+    const files = [...byPath.values()].slice(0, 50).map((f) => ({
+      path: f.path,
+      ...(f.absolutePath ? { absolutePath: f.absolutePath } : {}),
+      added: f.added,
+      removed: f.removed
+    }));
+    return { fileCount, added, removed, ...(files.length ? { files } : {}) };
+  };
+  const emitLiveUpdate = () => {
+    if (typeof onUpdate !== "function") return;
+    const st = computeStats();
+    if (!st) return;
+    const sig = `${st.fileCount}:${st.added}:${st.removed}:${st.files?.length ?? 0}`;
+    if (sig === lastLiveSig) return;
+    lastLiveSig = sig;
+    try { onUpdate(st); } catch {}
+  };
+  const captureStepCursor = (repoRoot) => {
+    if (!repoRoot) return void 0;
+    try {
+      const head = ocGitExecLines(repoRoot, ["rev-parse", "--verify", "HEAD"], 1500).trim();
+      const statusMap = ocParseGitStatusPaths(ocGitExecLines(repoRoot, ["status", "--porcelain=v1", "-uall"], 2000));
+      const wtNum = ocParseGitNumstat(ocGitExecLines(repoRoot, ["diff", "--numstat", "HEAD"], 2500));
+      const meta = /* @__PURE__ */ new Map();
+      let count = 0;
+      for (const [rel, xy] of statusMap.entries()) {
+        if (++count > 250) break;
+        const abs = import_node_path_mm.default.join(repoRoot, rel);
+        let mtimeMs = -1, size = -1;
+        try {
+          const st = import_node_fs_mm.default.statSync(abs);
+          if (!st.isDirectory()) { mtimeMs = Math.round(st.mtimeMs); size = st.size; }
+        } catch {}
+        const n = wtNum.get(rel);
+        meta.set(rel, { xy, mtimeMs, size, added: n?.added ?? 0, removed: n?.removed ?? 0 });
+      }
+      return { repoRoot, head, meta };
+    } catch {
+      return void 0;
+    }
+  };
+  const scanLiveStepDelta = (cursor) => {
+    if (!trackEdits || !cursor?.repoRoot) return false;
+    const { repoRoot, head: beforeHead, meta: beforeMeta } = cursor;
+    let changed = false;
+    try {
+      const afterHead = ocGitExecLines(repoRoot, ["rev-parse", "--verify", "HEAD"], 1500).trim();
+      if (beforeHead && afterHead && beforeHead !== afterHead) {
+        const commitNum = ocParseGitNumstat(ocGitExecLines(repoRoot, ["diff", "--numstat", beforeHead, afterHead], 3000));
+        const nameSt = ocGitExecLines(repoRoot, ["diff", "--name-status", beforeHead, afterHead], 3000);
+        for (const ln of nameSt.split(/\r?\n/)) {
+          const m = /^([AMDRTC])\d*\t(.+)$/.exec(ln.trim());
+          if (!m) continue;
+          const rel = m[2].split("\t").pop().trim().replace(/\\/g, "/");
+          if (!rel || OC_NOISY_CHANGE_PATH_RE.test(rel)) continue;
+          const abs = import_node_path_mm.default.join(repoRoot, rel);
+          const k = normKey(abs);
+          if (reportedFsPaths.has(k)) continue;
+          const st = commitNum.get(rel) || { added: 0, removed: 0 };
+          if (st.added + st.removed <= 0) continue;
+          const prev = extraChanges.get(k);
+          if (!prev || prev.added < st.added || prev.removed < st.removed) {
+            extraChanges.set(k, { path: rel, absolutePath: abs, added: Math.max(prev?.added ?? 0, st.added), removed: Math.max(prev?.removed ?? 0, st.removed) });
+            changed = true;
+          }
+        }
+      }
+      const postStatus = ocParseGitStatusPaths(ocGitExecLines(repoRoot, ["status", "--porcelain=v1", "-uall"], 2000));
+      const wtNum = ocParseGitNumstat(ocGitExecLines(repoRoot, ["diff", "--numstat", "HEAD"], 2500));
+      for (const [rel, xy] of postStatus.entries()) {
+        if (!rel || OC_NOISY_CHANGE_PATH_RE.test(rel)) continue;
+        const abs = import_node_path_mm.default.join(repoRoot, rel);
+        const k = normKey(abs);
+        if (reportedFsPaths.has(k)) continue;
+        let mtimeMs = -1, size = -1;
+        try {
+          const st = import_node_fs_mm.default.statSync(abs);
+          if (st.isDirectory()) continue;
+          mtimeMs = Math.round(st.mtimeMs);
+          size = st.size;
+        } catch {}
+        const prev = beforeMeta.get(rel);
+        if (prev && prev.xy === xy && prev.mtimeMs === mtimeMs && prev.size === size) continue;
+        const isDeleted = xy.includes("D") || mtimeMs < 0;
+        const isAdded = xy === "??" || xy.includes("A");
+        let st = wtNum.get(rel);
+        if (!st && isAdded && !isDeleted && size >= 0 && size <= 524288) {
+          try {
+            const txt = import_node_fs_mm.default.readFileSync(abs, "utf8");
+            st = { added: txt.length ? txt.split(/\r?\n/).length : 0, removed: 0 };
+          } catch {}
+        }
+        const addDelta = prev ? Math.max(0, (st?.added ?? 0) - prev.added) : (st?.added ?? 0);
+        const remDelta = prev ? Math.max(0, (st?.removed ?? 0) - prev.removed) : (st?.removed ?? 0);
+        const effAdd = addDelta > 0 ? addDelta : (st?.added ?? 0);
+        const effRem = remDelta > 0 ? remDelta : (st?.removed ?? 0);
+        if (effAdd + effRem <= 0) continue;
+        const existing = extraChanges.get(k);
+        if (!existing || existing.added !== effAdd || existing.removed !== effRem) {
+          extraChanges.set(k, { path: rel, absolutePath: abs, added: Math.max(existing?.added ?? 0, effAdd), removed: Math.max(existing?.removed ?? 0, effRem) });
+          changed = true;
+        }
+      }
+    } catch {}
+    return changed;
+  };
+  function recordPatch(data) {
+    if (!trackEdits) return false;
+    const id = data.call_id || data.id;
+    const savedCall = id ? callArgsById.get(id) : void 0;
+    const rawA = (() => {
+      const a = parseArgsObj(data.raw_input, data.arguments);
+      return Object.keys(a).length ? a : (savedCall?.args || {});
+    })();
+    const batch = data.name === "bridge_batch";
+    let calls = rawA?.calls;
     if (!data.isError && !data.is_error) {
       if (writeTools.has(data.name) || (batch && Array.isArray(calls) && calls.some(step => writeTools.has(step?.tool)))) writeReported = true;
-      const checkShell = (tName, rawArgs) => {
+      const checkShell = (tName, stepArgs) => {
         if (tName !== "run_command" && tName !== "allde_run_command") return;
-        const cmd = String(rawArgs?.command ?? rawArgs?.cmd ?? "").replace(/\b[012]?>&\s*[012]\b/g, " ").replace(/\b[012]?>\s*(?:\/dev\/null|nul|NUL)\b/g, " ");
-        if (cmd && shellMutationCmdRe.test(cmd)) shellMutationRan = true;
+        const cmd = String(stepArgs?.command ?? stepArgs?.cmd ?? "");
+        if (cmd && isShellMutationCmd(cmd)) shellMutationRan = true;
       };
       if (batch && Array.isArray(calls)) {
         for (const step of calls) checkShell(step?.tool ?? step?.name, step?.arguments ?? step?.args);
       } else {
-        const rawA = data.raw_input && typeof data.raw_input === "object" ? data.raw_input : (typeof data.arguments === "string" ? (() => { try { return JSON.parse(data.arguments); } catch { return {}; } })() : data.arguments);
         checkShell(data.name, rawA);
       }
     }
-    const id = data.call_id || data.id;
-    if (!id || receipts.has(id) || (data.name !== "apply_patch" && data.name !== "write_files" && data.name !== "bridge_batch")) return;
+    if (!id || receipts.has(id) || (data.name !== "apply_patch" && data.name !== "write_files" && data.name !== "bridge_batch")) return false;
     const text = typeof data.text === "string" && data.text ? data.text : data.output;
-    if (typeof text !== "string") return;
+    if (typeof text !== "string") return false;
     const rows = [];
     // An earlier patch/write may have succeeded even if a later step failed.
     const sections = batch ? text.split(/^=== \[(?=\d+\/\d+\] )/m).slice(1, 21) : [text];
@@ -1116,9 +1294,13 @@ function ocCreateTurnChangeTracker(output2) {
         if (perFile.length) rows.push(...perFile);
       }
     }
-    if (rows.length) receipts.set(id, rows);
+    if (rows.length) {
+      receipts.set(id, rows);
+      return true;
+    }
+    return false;
   }
-  return {
+  const api = {
     exportSnapshot() {
       const baseList = [];
       for (const [k, v] of baselines.entries()) {
@@ -1152,8 +1334,10 @@ function ocCreateTurnChangeTracker(output2) {
       if (Array.isArray(snap.extraChanges)) {
         for (const entry of snap.extraChanges) {
           if (!Array.isArray(entry) || typeof entry[0] !== "string" || !entry[1] || typeof entry[1] !== "object" || extraChanges.has(entry[0])) continue;
-          const { added, removed } = entry[1];
-          if (Number.isSafeInteger(added) && Number.isSafeInteger(removed) && added + removed > 0) extraChanges.set(entry[0], { added, removed });
+          const { added, removed, path: p, absolutePath } = entry[1];
+          if (Number.isSafeInteger(added) && Number.isSafeInteger(removed) && added + removed > 0) {
+            extraChanges.set(entry[0], { path: typeof p === "string" ? p : entry[0], absolutePath: typeof absolutePath === "string" ? absolutePath : "", added, removed });
+          }
         }
       }
       if (Array.isArray(snap.reportedFsPaths)) {
@@ -1174,20 +1358,24 @@ function ocCreateTurnChangeTracker(output2) {
           baselines.set(entry[0], { repoRoot: b.repoRoot, head: typeof b.head === "string" ? b.head : "", preMeta });
         }
       }
+      emitLiveUpdate();
     },
     hasShellMutation() {
       return shellMutationRan;
     },
     recordExtraChanges(items) {
       if (!trackEdits || !Array.isArray(items)) return;
+      let changed = false;
       for (const item of items) {
         if (!item || typeof item !== "object") continue;
         const pKey = normKey(item.absolutePath || item.path || "");
         const added = Number.isSafeInteger(item.added) && item.added >= 0 ? item.added : 0;
         const removed = Number.isSafeInteger(item.removed) && item.removed >= 0 ? item.removed : 0;
         if (!pKey || added + removed <= 0) continue;
-        extraChanges.set(pKey, { added, removed });
+        extraChanges.set(pKey, { path: String(item.path || pKey), absolutePath: String(item.absolutePath || ""), added, removed });
+        changed = true;
       }
+      if (changed) emitLiveUpdate();
     },
     ensureBaseline(candidatePath) {
       const repoRoot = ocFindEnclosingGitRoot(candidatePath);
@@ -1217,42 +1405,69 @@ function ocCreateTurnChangeTracker(output2) {
       }
       return repoRoot;
     },
-    editMetadata() {
-      if (!receipts.size && !extraChanges.size) return writeReported ? { alldeEditStatsUnavailable: true } : {};
-      const uniquePaths = /* @__PURE__ */ new Set();
-      let anonFileCount = 0;
-      let added = 0;
-      let removed = 0;
-      for (const rows of receipts.values()) {
-        for (const row of rows) {
-          if (row.pathKey) uniquePaths.add(row.pathKey);
-          else anonFileCount += row.files;
-          added += row.added;
-          removed += row.removed;
+    noteToolCall(item, rootUri) {
+      if (!trackEdits || !item || item.type !== "tool_call") return;
+      const data = dataRecord(item);
+      const id = data.call_id || data.id;
+      const tName = String(data.name || "");
+      const args = parseArgsObj(data.raw_input, data.arguments);
+      if (id) {
+        callArgsById.set(id, { name: tName, args });
+        if (callArgsById.size > 300) callArgsById.delete(callArgsById.keys().next().value);
+      }
+      const checkMutatingShell = (name, a) => {
+        if (name !== "run_command" && name !== "allde_run_command") return null;
+        const cmd = String(a?.command ?? a?.cmd ?? "");
+        if (!cmd || !isShellMutationCmd(cmd)) return null;
+        return typeof a?.cwd === "string" && a.cwd.trim() ? a.cwd.trim() : "";
+      };
+      let mutCwd = null;
+      if (tName === "bridge_batch" && Array.isArray(args?.calls)) {
+        for (const step of args.calls) {
+          const hit = checkMutatingShell(step?.tool ?? step?.name, step?.arguments ?? step?.args);
+          if (hit !== null) { mutCwd = hit || mutCwd || ""; break; }
+        }
+      } else {
+        mutCwd = checkMutatingShell(tName, args);
+      }
+      if (mutCwd !== null && id) {
+        shellMutationRan = true;
+        const cand = mutCwd || rootUri?.fsPath || [...baselines.values()][0]?.repoRoot || "";
+        const repoRoot = cand ? api.ensureBaseline(cand) : "";
+        const cursor = repoRoot ? captureStepCursor(repoRoot) : void 0;
+        if (cursor) {
+          stepCursorsById.set(id, cursor);
+          if (stepCursorsById.size > 80) stepCursorsById.delete(stepCursorsById.keys().next().value);
         }
       }
-      for (const [pKey, st] of extraChanges.entries()) {
-        if (uniquePaths.has(pKey)) continue;
-        uniquePaths.add(pKey);
-        added += st.added;
-        removed += st.removed;
-      }
-      const fileCount = uniquePaths.size + anonFileCount;
-      if (fileCount <= 0 || added + removed <= 0) return writeReported ? { alldeEditStatsUnavailable: true } : {};
-      return { alldeEditStats: { fileCount, added, removed } };
+    },
+    editMetadata() {
+      const st = computeStats();
+      if (!st) return writeReported ? { alldeEditStatsUnavailable: true } : {};
+      return { alldeEditStats: st };
     },
     noteReportedTool(item, rootUri) {
       if (!item || item.type !== "tool_result") return;
       const data = dataRecord(item);
-      recordPatch(data);
-      if (data.isError || data.is_error) return;
-      const tName = String(data.name || "");
-      if (presentationKind(tName) !== "edit") return;
-      for (const p of collectWorkspacePaths(item)) {
-        const r = relativeResource(rootUri, p);
-        const u = r?.uri ?? r;
-        if (u?.scheme === "file" && u.fsPath) reportedFsPaths.add(normKey(u.fsPath));
+      const id = data.call_id || data.id;
+      let changed = recordPatch(data);
+      const cursor = id ? stepCursorsById.get(id) : void 0;
+      if (cursor) {
+        stepCursorsById.delete(id);
+        if (scanLiveStepDelta(cursor)) changed = true;
       }
+      if (id) callArgsById.delete(id);
+      if (!data.isError && !data.is_error) {
+        const tName = String(data.name || "");
+        if (presentationKind(tName) === "edit") {
+          for (const p of collectWorkspacePaths(item)) {
+            const r = relativeResource(rootUri, p);
+            const u = r?.uri ?? r;
+            if (u?.scheme === "file" && u.fsPath) reportedFsPaths.add(normKey(u.fsPath));
+          }
+        }
+      }
+      if (changed) emitLiveUpdate();
     },
     collectUnreported() {
       const found = /* @__PURE__ */ new Map();
@@ -1314,6 +1529,7 @@ function ocCreateTurnChangeTracker(output2) {
       return [...found.values()].slice(0, 80);
     }
   };
+  return api;
 }
 
 function pushNativeToolCard(stream, item, toolInputs, useAllDeStyle, workspaceRoot3) {
@@ -3279,7 +3495,12 @@ function ocLiveTurnSnapshot(live) {
   ocCostAttach(usage, live.key, stats); // hark-turn-cost-20261214
   if (meta.duty) usage.duty = true; // duty-live-20261127: 值守模型拿不到 token，运行中那一行不显示用量
   usage.estimatedOutput = estimate;
-  if (live.duty || meta.duty) return ocDutyUsageOnly(usage); // watch-no-tok-20261128
+  if (live.editStats && live.editStats.added + live.editStats.removed > 0) usage.editStats = live.editStats;
+  if (live.duty || meta.duty) {
+    const out = ocDutyUsageOnly(usage);
+    if (live.editStats && live.editStats.added + live.editStats.removed > 0) out.editStats = live.editStats;
+    return out;
+  } // watch-no-tok-20261128
   return usage;
 }
 // hark-turn-cost-20261214: 「运行中 / 回复完成」那一行 token 后面的实际消耗。
@@ -4602,7 +4823,19 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     const referenced = /* @__PURE__ */ new Set();
     const toolInputs = /* @__PURE__ */ new Map();
     let ocEffectiveRootPath = activeFolderRoot || workspaceRoot3 || folder?.uri?.fsPath || "";
-    const ocTurnChanges = ocCreateTurnChangeTracker(output2);
+    const ocPushLiveEditStats = (stats) => {
+      if (!stats || !(stats.added + stats.removed > 0) || codeWorktree || backgroundRun || ocIsFloatBallTemp) return;
+      try { if (ocLive) ocLive.editStats = stats; } catch {}
+      const reqId = typeof request?.id === "string" && request.id ? request.id : "";
+      if (reqId) {
+        void Promise.resolve(vscode19.commands.executeCommand("allde.chat.liveEditStats", {
+          sessionResource: ocSessionResourceString(request?.sessionResource),
+          requestId: reqId,
+          editStats: stats
+        })).catch(() => {});
+      }
+    };
+    const ocTurnChanges = ocCreateTurnChangeTracker(output2, ocPushLiveEditStats);
     if (!codeWorktree && !backgroundRun && !ocIsFloatBallTemp && resumedCheckpoint?.checkpoint?.turnChanges) {
       try { ocTurnChanges.importSnapshot(resumedCheckpoint.checkpoint.turnChanges); } catch {}
     }
@@ -5325,6 +5558,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
               if (!toolInputs.has(cid)) {
                 const callItem = { type: "tool_call", data: { id: cid, call_id: cid, name: hName, arguments: baseArgs, raw_input: baseArgs } };
                 toolHistory.accept(callItem);
+                if (!ocIsFloatBallTemp) ocTurnChanges.noteToolCall(callItem, wsUri);
                 try { bpTurn?.onTrace?.(callItem); } catch {}
                 if (!bpTurn) pushNativeToolCard(stream, callItem, toolInputs, useAllDeStyle, wsUri);
               }
@@ -5353,6 +5587,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           const argsJson = (() => { try { return JSON.stringify(toolArgs ?? {}); } catch { return "{}"; } })();
           const item = { type: "tool_call", data: { id: callId, call_id: callId, name: toolName, arguments: safeArgs, raw_input: safeArgs } };
           toolHistory.accept(item);
+          if (!ocIsFloatBallTemp) ocTurnChanges.noteToolCall(item, ocEffectiveWorkspaceUri());
           try { bpTurn?.onTrace?.(item); } catch {}
           if (!bpTurn) {
             pushNativeToolCard(stream, item, toolInputs, useAllDeStyle, ocEffectiveWorkspaceUri());
@@ -5743,6 +5978,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           ocDutyLiveEntry?.flushStream?.();
           { const ocRest = ocTextToolFilter.flush(); if (ocRest) stream.markdown(ocRest); } // leak-guard
           ocAdoptRootFromArgs(itemData.arguments);
+          if (!ocIsFloatBallTemp) ocTurnChanges.noteToolCall(item, ocEffectiveWorkspaceUri());
           closeOpenThinking();
         }
         if (item.type === "tool_result") {

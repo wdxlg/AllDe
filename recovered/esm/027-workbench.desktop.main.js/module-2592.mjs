@@ -1950,4 +1950,11 @@ CommandsRegistry.registerCommand("allde.chat.dictation", async (accessor, args) 
   }
   return { state: String(speech.state), recording: speech.state === "recording" && speech.currentSurface === surface };
 });
+CommandsRegistry.registerCommand("allde.chat.liveEditStats", (_accessor, args) => {
+  if (!args || typeof args !== "object") return false;
+  const reqId = typeof args.requestId === "string" ? args.requestId.trim() : "";
+  if (!reqId) return false;
+  try { globalThis.__ocSetLiveEditStats?.(reqId, args.editStats); } catch {}
+  return true;
+});
 export {};
