@@ -1,6 +1,39 @@
 (() => {
   'use strict';
 
+  // 全局防止外部文件/图片拖入画布或 webview 时触发浏览器默认导航导致蓝图/协作页面报错置空
+  if (typeof window !== 'undefined' && !window.__ALLDE_CANVAS_DROP_GUARD__) {
+    window.__ALLDE_CANVAS_DROP_GUARD__ = true;
+    const isExternalDrag = (dt) => {
+      if (!dt) return false;
+      const types = dt.types;
+      if (types && typeof types.includes === 'function' && (types.includes('Files') || types.includes('text/uri-list'))) return true;
+      if (types && types.length) {
+        for (let i = 0; i < types.length; i++) {
+          if (types[i] === 'Files' || types[i] === 'text/uri-list') return true;
+        }
+      }
+      return Boolean(dt.files && dt.files.length);
+    };
+    const isEditableTarget = (target) => Boolean(target && target.closest && target.closest('input, textarea, [contenteditable="true"], [contenteditable=""]'));
+    window.addEventListener('dragover', (ev) => {
+      if (ev.defaultPrevented) return;
+      if (isExternalDrag(ev.dataTransfer) || !isEditableTarget(ev.target)) {
+        ev.preventDefault();
+        try { if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'none'; } catch {}
+      }
+    }, false);
+    window.addEventListener('drop', (ev) => {
+      if (ev.defaultPrevented) return;
+      if (isExternalDrag(ev.dataTransfer) || !isEditableTarget(ev.target)) {
+        ev.preventDefault();
+        if (isExternalDrag(ev.dataTransfer)) {
+          window.dispatchEvent(new CustomEvent('allde:externalFileDropBlocked'));
+        }
+      }
+    }, false);
+  }
+
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const NODE_W = 224;
   const NODE_H = 116;
@@ -4576,7 +4609,7 @@
         cell.type = 'button';
         cell.title = `${s.name}（点击跳转第 ${s.line} 行编辑）`;
         const prev = el('div', '', 'vc-svg-preview');
-        prev.innerHTML = s.snippet;
+        prev.innerHTML = String(s.snippet || '').replace(/<script\b[\s\S]*?<\/script>/gi, '');
         cell.append(prev, el('div', s.name, 'vc-lv-name'));
         cell.addEventListener('click', (ev) => { ev.stopPropagation(); host?.open?.(item.path, s.line); });
         grid.append(cell);
@@ -4734,40 +4767,44 @@
 
     function renderCardBody(entry, bust) {
       entry.body.replaceChildren();
-      const host = getHost();
-      const R = window.AllDeRich;
-      const kind = entry.meta.kind;
-      const getParentIframe = () => {
-        const p = entry.item.parentCardKey ? entries.get(entry.item.parentCardKey) : null;
-        return p?.body?.querySelector('iframe') || null;
-      };
-      if (kind === 'html-audio') {
-        renderHtmlAudioBody(entry.body, entry.item, host, getParentIframe);
-        return;
-      }
-      if (kind === 'html-palette') {
-        const refreshParent = () => {
+      try {
+        const host = getHost();
+        const R = window.AllDeRich;
+        const kind = entry.meta.kind;
+        const getParentIframe = () => {
           const p = entry.item.parentCardKey ? entries.get(entry.item.parentCardKey) : null;
-          if (p) renderCardBody(p, Date.now());
+          return p?.body?.querySelector('iframe') || null;
         };
-        renderHtmlPaletteBody(entry.body, entry.item, host, refreshParent);
-        return;
-      }
-      if (kind === 'html-visuals') {
-        renderHtmlVisualsBody(entry.body, entry.item, host, getParentIframe);
-        return;
-      }
-      if (!R || !host) {
-        entry.body.append(el('div', '等待连接预览通道…', 'vc-empty'));
-        return;
-      }
-      const ref = { path: entry.item.path, updatedAt: bust || entry.item.updatedAt || Date.now() };
-      if (kind === 'html' || kind === 'pdf') {
-        const node = R.render(ref, host, { height: '100%', headless: true, fresh: Boolean(bust) });
-        entry.body.append(node);
-      } else {
-        const node = R.render(ref, host, { headless: true, fresh: Boolean(bust) });
-        entry.body.append(node);
+        if (kind === 'html-audio') {
+          renderHtmlAudioBody(entry.body, entry.item, host, getParentIframe);
+          return;
+        }
+        if (kind === 'html-palette') {
+          const refreshParent = () => {
+            const p = entry.item.parentCardKey ? entries.get(entry.item.parentCardKey) : null;
+            if (p) renderCardBody(p, Date.now());
+          };
+          renderHtmlPaletteBody(entry.body, entry.item, host, refreshParent);
+          return;
+        }
+        if (kind === 'html-visuals') {
+          renderHtmlVisualsBody(entry.body, entry.item, host, getParentIframe);
+          return;
+        }
+        if (!R || !host) {
+          entry.body.append(el('div', '等待连接预览通道…', 'vc-empty'));
+          return;
+        }
+        const ref = { path: entry.item.path, updatedAt: bust || entry.item.updatedAt || Date.now() };
+        if (kind === 'html' || kind === 'pdf') {
+          const node = R.render(ref, host, { height: '100%', headless: true, fresh: Boolean(bust) });
+          entry.body.append(node);
+        } else {
+          const node = R.render(ref, host, { headless: true, fresh: Boolean(bust) });
+          entry.body.append(node);
+        }
+      } catch (err) {
+        entry.body.replaceChildren(el('div', '预览加载失败：' + String(err?.message || err), 'vc-empty'));
       }
     }
 

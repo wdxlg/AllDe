@@ -1275,6 +1275,8 @@ export function registerWorkAndAutomations(context, bridge, output) {
       : bpBootPayload
         ? `<script nonce="${nonce}">window.__ALLDE_BOOT_BP__=${safeBootJson(bpBootPayload)};</script>`
         : '';
+    // 防止外部文件/图片/链接拖入 webview 时触发 Chromium 默认导航导致页面报错置空
+    const dropGuardScript = `<script nonce="${nonce}">(function(){if(window.__ALLDE_DROP_GUARD__)return;window.__ALLDE_DROP_GUARD__=1;var isFileDrag=function(dt){if(!dt)return false;var t=dt.types;if(t&&typeof t.includes==="function"&&(t.includes("Files")||t.includes("text/uri-list")))return true;if(t&&t.length){for(var i=0;i<t.length;i++){if(t[i]==="Files"||t[i]==="text/uri-list")return true;}}return !!(dt.files&&dt.files.length);};var isEditable=function(el){return !!(el&&el.closest&&el.closest("input,textarea,[contenteditable=true],[contenteditable=\\"\\"]"));};window.addEventListener("dragover",function(e){if(e.defaultPrevented)return;if(isFileDrag(e.dataTransfer)||!isEditable(e.target)){e.preventDefault();try{if(e.dataTransfer)e.dataTransfer.dropEffect="none";}catch(_){}}},false);window.addEventListener("drop",function(e){if(e.defaultPrevented)return;if(isFileDrag(e.dataTransfer)||!isEditable(e.target)){e.preventDefault();}},false);})();</script>`;
     if (page === 'workflows') {
       const resource = name => panel.webview.asWebviewUri(vscode.Uri.joinPath(directory, name));
       html = richInjectAssets(html, panel.webview, directory, nonce)
@@ -1303,7 +1305,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
       catch (error) { safePost(panel, { type: 'result', id: message.id, error: String(error?.reason || error?.message || error).replace(/^[A-Z][A-Z0-9_]+: /, ''), code: error?.code, details: error?.details }); }
       if (!opts.standalone && message.action !== 'rich' && message.action !== 'blueprint' && message.action !== 'blueprintOpen' && message.action !== 'blueprintOpenStandalone') post(page);
     });
-    panel.webview.html = html.replace(/<style>/g, '<style nonce="' + nonce + '">').replace('<head>', () => '<head>' + csp + fontFace + bootScript).replace('href="automation.css"', () => 'href="' + style + '"').replace('href="work.css"', () => 'href="' + own + '"').replace('src="' + screen.script + '"', () => 'nonce="' + nonce + '" src="' + script + '"').replace('<body class="wk-app', font ? '<body class="oc-codicons wk-app' : '<body class="wk-app');
+    panel.webview.html = html.replace(/<style>/g, '<style nonce="' + nonce + '">').replace('<head>', () => '<head>' + csp + fontFace + bootScript + dropGuardScript).replace('href="automation.css"', () => 'href="' + style + '"').replace('href="work.css"', () => 'href="' + own + '"').replace('src="' + screen.script + '"', () => 'nonce="' + nonce + '" src="' + script + '"').replace('<body class="wk-app', font ? '<body class="oc-codicons wk-app' : '<body class="wk-app');
   }
 
   // ---------------- status bar entries ----------------

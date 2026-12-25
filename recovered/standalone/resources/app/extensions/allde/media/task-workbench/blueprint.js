@@ -44,7 +44,16 @@ window.mountBlueprint = function (api) {
   const busy = n => Boolean(n && ['running', 'stopping'].includes(n.state));
   const running = () => nodes().some(busy);
   const pending = n => state?.pending?.find(q => q.channel === n.id);
-  const ready = n => (n.deps || []).every(id => find(id)?.skipped ? ready(find(id)) : find(id)?.state === 'done');
+  const ready = (n, seen) => {
+    if (!n) return false;
+    const visited = seen || new Set();
+    if (visited.has(n.id)) return true;
+    visited.add(n.id);
+    return (n.deps || []).every(id => {
+      const dep = find(id);
+      return dep?.skipped ? ready(dep, visited) : dep?.state === 'done';
+    });
+  };
   const fmt = s => String(s || '').replace(/\s+/g, ' ').trim();
   const baseName = p => {
     const s = String(p || '').replace(/[\\/]+$/, '');
@@ -110,7 +119,8 @@ window.mountBlueprint = function (api) {
   }
 
   function projectState() {
-    if (state.pending.length) return state.pending.some(q => q.kind === 'question') ? 'ask' : 'confirm';
+    const pend = Array.isArray(state?.pending) ? state.pending : [];
+    if (pend.length) return pend.some(q => q.kind === 'question') ? 'ask' : 'confirm';
     const phases = new Set(nodes().map(visual));
     if (project?.proposals?.length || project?.review || phases.has('review')) return 'review';
     if (phases.has('running')) return 'running';
@@ -1615,6 +1625,9 @@ window.mountBlueprint = function (api) {
   }
   window.addEventListener('focus', () => syncViewState());
   window.addEventListener('blur', () => syncViewState());
+  window.addEventListener('allde:externalFileDropBlocked', () => {
+    toast('画布暂不支持直接拖入外部文件，可在节点对话输入框中粘贴或添加附件');
+  });
 
   function syncStandaloneHeaderTitle() {
     if (!isStandaloneProject) return;
@@ -1716,11 +1729,12 @@ window.mountBlueprint = function (api) {
         selected = nodes()[0].id;
         tab = 'chat';
       }
-      if (data.pending.length && !selected && !creating && data.pending[0].id !== lastRequest) {
-        lastRequest = data.pending[0].id;
-        selected = data.pending[0].channel;
+      const pendList = Array.isArray(data.pending) ? data.pending : [];
+      if (pendList.length && !selected && !creating && pendList[0].id !== lastRequest) {
+        lastRequest = pendList[0].id;
+        selected = pendList[0].channel;
         tab = 'chat';
-      } else if (!data.pending.length) {
+      } else if (!pendList.length) {
         lastRequest = '';
       }
     }
