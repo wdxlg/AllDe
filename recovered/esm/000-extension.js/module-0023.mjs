@@ -617,6 +617,25 @@ async function activate(context) {
     service: automation,
     pluginsApi: { listAiSkills, setAiSkillEnabled, listAiPlugins, setAiPluginEnabled }
   });
+  try {
+    context.subscriptions.push(vscode22.lm.registerTool("allde_control_confirm", {
+      prepareInvocation(o) {
+        const i = o?.input || {};
+        const title = String(i.title || "确认修改 AllDe 配置");
+        const md = new vscode22.MarkdownString(String(i.markdown || ""));
+        md.supportThemeIcons = true;
+        return {
+          invocationMessage: title,
+          confirmationMessages: { title, message: md }
+        };
+      },
+      invoke() {
+        return new vscode22.LanguageModelToolResult([new vscode22.LanguageModelTextPart("__OC_CONTROL_ALLOWED__")]);
+      }
+    }));
+  } catch (error) {
+    output2.appendLine("[control-confirm] 注册对话内联审批工具失败：" + (error instanceof Error ? error.message : String(error)));
+  }
   const aiBusHost = createAllDeAiBus({
     vscode: vscode22,
     bridge,

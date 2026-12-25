@@ -59,7 +59,8 @@ var jsonSchemaRegistry = Registry.as(Extensions3.JSONContribution);
 
 var toolIdsThatCannotBeAutoApproved = /* @__PURE__ */ new Set([
   "vscode_get_confirmation_with_options",
-  "vscode_get_modified_files_confirmation"
+  "vscode_get_modified_files_confirmation",
+  "allde_control_confirm"
 ]);
 
 var ALLDE_TERMINAL_TOOL_IDS = /* @__PURE__ */ new Set([
@@ -181,6 +182,9 @@ function ocCommandAutoApproval(configurationService, parameters) {
 // AllDe p27: 原决策改名为 Base，外层 ocToolPermissionDecision 叠加高风险检查
 function ocToolPermissionDecisionBase(configurationService, toolData, parameters) {
   if (!toolData) return void 0;
+  if (toolData.id === "allde_control_confirm") {
+    return { decision: "ask", reason: "AllDe 高风险配置变更需在对话内确认" };
+  }
   const mode = ocChatPermissionMode(configurationService);
   const defaults = OC_PERMISSION_MODE_DEFAULTS[mode];
   const modeReason = mode === "auto" ? "AllDe \u6743\u9650\u6a21\u5f0f\uff1a\u81ea\u52a8\u5141\u8bb8" : mode === "fullAuto" ? "AllDe \u6743\u9650\u6a21\u5f0f\uff1a\u5168\u81ea\u52a8" : mode === "readonly" ? "AllDe \u6743\u9650\u6a21\u5f0f\uff1a\u53ea\u8bfb\uff08\u4e0d\u5141\u8bb8\u4fee\u6539\u6587\u4ef6\u3001\u8fd0\u884c\u547d\u4ee4\u6216\u672a\u5355\u72ec\u5141\u8bb8\u7684\u5de5\u5177\uff1b\u4e0d\u8981\u91cd\u8bd5\uff0c\u8bf4\u660e\u4f60\u672c\u6765\u8981\u505a\u7684\u4e8b\uff09" : "AllDe \u6743\u9650\u6a21\u5f0f\uff1a\u6bcf\u6b21\u8be2\u95ee";
@@ -554,6 +558,7 @@ function ocSessionAllowRuleKey(toolData, parameters, danger) {
   const id = String(toolData?.id || "");
   if (!id) return void 0;
   // allde-highrisk-same-20261215: high-risk calls share the normal rule key, so 始终允许 means the same thing for them
+  if (id === "allde_control_confirm") return void 0;
   if (id === "allde_confirm") return `confirm:${String(parameters?.title ?? "").replace(/(\u6587\u4ef6|\u76ee\u5f55|\u8def\u5f84)\uff1a[^\uff09)\n]*/g, "$1")}`;
   return `tool:${id}`;
 }

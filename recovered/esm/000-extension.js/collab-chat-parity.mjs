@@ -941,10 +941,11 @@ export function createCollabInteractionBroker({ onUpdate, osNotify }) {
     allowLearn,
     cts
   }) {
+    const noSessionBypass = toolName === 'allde_control_confirm';
     const sessKeyCat = `${teamId}|${channel}|cat:${category}`;
     const sessKeyTool = `${teamId}|${channel}|tool:${toolName}`;
-    // allde-highrisk-same-20261215: session approvals cover high-risk calls too
-    if (sessionApprovals.has(sessKeyCat) || sessionApprovals.has(sessKeyTool)) {
+    // allde-highrisk-same-20261215: session approvals cover high-risk calls too (except allde_control_confirm)
+    if (!noSessionBypass && (sessionApprovals.has(sessKeyCat) || sessionApprovals.has(sessKeyTool))) {
       return { allowed: true };
     }
     const id = 'ci_' + crypto.randomUUID().replace(/-/g, '').slice(0, 14);
@@ -959,9 +960,10 @@ export function createCollabInteractionBroker({ onUpdate, osNotify }) {
       toolName,
       category,
       title: String(title || `调用工具 ${toolName}`),
-      detail: String(detail || '').slice(0, 3000),
+      detail: String(detail || '').slice(0, noSessionBypass ? 6000 : 3000),
       dangerReason: String(dangerReason || ''),
-      allowLearn: Boolean(allowLearn && workspaceRoot && ocApprovalEnabled()),
+      allowLearn: Boolean(!noSessionBypass && allowLearn && workspaceRoot && ocApprovalEnabled()),
+      noSessionBypass,
       createdAt: new Date().toISOString(),
       cancelKey
     };
@@ -975,7 +977,7 @@ export function createCollabInteractionBroker({ onUpdate, osNotify }) {
     onUpdate?.();
 
     // Also fire non-blocking OS notification with quick action buttons so background windows alert the user
-    const toastChoices = ['允许本次', '本对话同类免问', '拒绝'];
+    const toastChoices = noSessionBypass ? ['允许本次', '拒绝'] : ['允许本次', '本对话同类免问', '拒绝'];
     if (typeof osNotify === 'function') {
       Promise.resolve(osNotify(
         `团队协作 · ${entry.memberName} 请求确认`,
@@ -986,7 +988,7 @@ export function createCollabInteractionBroker({ onUpdate, osNotify }) {
       )).then(res => {
         if (!pending.has(id)) return;
         if (res && typeof res === 'object' && typeof res.actionIndex === 'number') {
-          const map = ['allow_once', 'allow_session', 'deny'];
+          const map = noSessionBypass ? ['allow_once', 'deny'] : ['allow_once', 'allow_session', 'deny'];
           respond(id, { decision: map[res.actionIndex] || 'deny' });
         }
       }).catch(() => {});
@@ -998,11 +1000,11 @@ export function createCollabInteractionBroker({ onUpdate, osNotify }) {
       const decision = String(reply?.decision || 'deny');
       if (decision === 'allow_once') return { allowed: true };
       if (decision === 'allow_session') {
-        sessionApprovals.add(sessKeyCat);
+        if (!noSessionBypass) sessionApprovals.add(sessKeyCat);
         return { allowed: true };
       }
       if (decision === 'allow_tool') {
-        sessionApprovals.add(sessKeyTool);
+        if (!noSessionBypass) sessionApprovals.add(sessKeyTool);
         return { allowed: true };
       }
       if (decision === 'allow_learn') {
@@ -1457,7 +1459,7 @@ export async function collectCollabChatTools({ bridge, workspaceRoot, team, memb
 
   // 5. Any VS Code LM MCP tools not already in bridge
   for (const t of vscode.lm?.tools || []) {
-    if (!t?.name || seen.has(t.name) || t.name === 'allde_confirm') continue;
+    if (!t?.name || seen.has(t.name) || t.name === 'allde_confirm' || t.name === 'allde_control_confirm') continue;
     if (mcpServerOf(t.name) || /^mcp_/.test(t.name) || t.name === 'allde_github') {
       add({ name: t.name, description: t.description, inputSchema: t.inputSchema }, { via: 'lm' });
     }
@@ -2138,7 +2140,26 @@ export async function runCollabMemberTurn({
         commandOwnerId: owner,
         taskOwnerId: owner,
         // collab-file-scope: 协作自己的文件访问范围（allde.collab.fileScope）
-        ...(workspaceScope ? { fileScope: workspaceScope } : {})
+        ...(workspaceScope ? { fileScope: workspaceScope } : {}),
+        ...(name === 'allde_control' && interactionBroker?.requestToolApproval ? {
+          requestInlineApproval: async (publicView, inlineCts) => {
+            const verdict = await interactionBroker.requestToolApproval({
+              teamId,
+              channel,
+              member,
+              toolName: 'allde_control_confirm',
+              category: 'allde_control_confirm',
+              title: String(publicView?.title || '确认 AllDe 配置变更'),
+              detail: String(publicView?.markdown || publicView?.summary || ''),
+              dangerReason: String(publicView?.reason || 'AllDe 高风险配置变更'),
+              workspaceRoot,
+              args,
+              allowLearn: false,
+              cts: inlineCts || cts
+            });
+            return { approved: Boolean(verdict?.allowed), reason: verdict?.reason || (verdict?.allowed ? '已在协作对话内确认' : '用户在协作对话内拒绝') };
+          }
+        } : {})
       });
       if (!res?.isError && name === 'apply_patch' && workspaceRoot) {
         ocApprovalRefreshOwn(workspaceRoot);

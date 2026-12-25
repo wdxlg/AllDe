@@ -3597,8 +3597,54 @@ export function createBlueprint({
         reply: String(sendRes?.reply || n.lastAnswer || '')
       };
     },
+    resolveNode(projectId, ref) {
+      const p = projectId ? projects.find(x => x.id === projectId || x.name === projectId) : current;
+      if (!p) return null;
+      const raw = String(ref || '').trim();
+      if (!raw) return p.nodes?.[0] || null;
+      const low = raw.toLowerCase();
+      return (p.nodes || []).find(n =>
+        n.id === raw ||
+        String(n.number || '').toLowerCase() === low ||
+        String(n.name || '').toLowerCase() === low
+      ) || null;
+    },
     async mutate(action, args = {}) {
-      if (action === 'create') {
+      const act = String(action || '').trim();
+      const aliasMap = {
+        create_project: 'create',
+        create_blank: 'createBlank',
+        select_project: 'select',
+        rename_project: 'renameProject',
+        delete_project: 'deleteProject',
+        add_node: 'add',
+        update_node: 'edit',
+        edit_node: 'edit',
+        rename_node: 'rename',
+        delete_node: 'remove',
+        remove_node: 'remove',
+        duplicate_node: 'duplicate',
+        set_dependencies: 'dependencies',
+        connect_nodes: 'dependencies',
+        disconnect_nodes: 'disconnect_nodes',
+        move_node: 'move_node',
+        save_group: 'save_group',
+        delete_group: 'delete_group',
+        save_note: 'save_note',
+        save_provider: 'portProvider',
+        delete_provider: 'portProviderDelete',
+        feed_port: 'portFeed',
+        unfeed_port: 'portUnfeed',
+        confirm_proposal: 'proposalConfirm',
+        reject_proposal: 'proposalReject',
+        start_node: 'startNode',
+        start_all: 'startAll',
+        export_skill: 'exportSkill',
+        node_to_work_item: 'nodeToWorkItem',
+        toggle_node: 'nodeEnabled'
+      };
+      const op = aliasMap[act] || act;
+      if (op === 'create') {
         return await busApi.createConversation({
           goal: args.goal || args.title || args.name || '新蓝图',
           mode: args.mode || 'direct',
@@ -3607,16 +3653,86 @@ export function createBlueprint({
           model: args.model
         });
       }
-      if (!current && args.project_id) {
-        await handle({ op: 'select', target: args.project_id });
+      if (op === 'select') {
+        const target = args.project_id || args.target || args.id || args.name;
+        const found = projects.find(x => x.id === target || x.name === target);
+        return await handle({ op: 'select', target: found ? found.id : target });
       }
-      return await handle({
-        ...args,
-        ...(args.patch && typeof args.patch === 'object' ? args.patch : {}),
-        op: action,
-        id: args.project_id || current?.id || '',
-        nodeId: args.node_id || args.nodeId || current?.nodes?.[0]?.id
-      });
+      if (args.project_id && (!current || current.id !== args.project_id)) {
+        const found = projects.find(x => x.id === args.project_id || x.name === args.project_id);
+        if (found) await handle({ op: 'select', target: found.id });
+      }
+      const p = current;
+      const resolveId = (ref) => {
+        if (!ref || !p) return ref;
+        const hit = busApi.resolveNode(p.id, ref);
+        return hit ? hit.id : ref;
+      };
+      const merged = { ...args, ...(args.patch && typeof args.patch === 'object' ? args.patch : {}) };
+      const targetNodeId = resolveId(merged.node_id || merged.nodeId || (op !== 'add' && op !== 'renameProject' && op !== 'deleteProject' ? merged.id : '') || '') || current?.nodes?.[0]?.id;
+
+      if (op === 'move_node' && Number.isFinite(Number(merged.x)) && Number.isFinite(Number(merged.y)) && targetNodeId) {
+        return await handle({ op: 'layout', id: current?.id || '', nodes: { [targetNodeId]: { x: Math.round(Number(merged.x)), y: Math.round(Number(merged.y)) } } });
+      }
+      if (op === 'move_node') {
+        return await handle({ op: 'move', id: current?.id || '', nodeId: targetNodeId, parent: merged.parent ? resolveId(merged.parent) : null, order: merged.order });
+      }
+      if (op === 'dependencies' && (merged.from || merged.to) && !Array.isArray(merged.deps)) {
+        const toId = resolveId(merged.to || targetNodeId);
+        const fromIds = [].concat(merged.from || []).map(resolveId).filter(Boolean);
+        const toNode = p?.nodes?.find(x => x.id === toId);
+        const existingDeps = Array.isArray(toNode?.deps) ? toNode.deps : [];
+        const nextDeps = [...new Set([...existingDeps, ...fromIds])].filter(x => x !== toId);
+        return await handle({ op: 'dependencies', id: current?.id || '', nodeId: toId, deps: nextDeps });
+      }
+      if (op === 'disconnect_nodes') {
+        const toId = resolveId(merged.to || targetNodeId);
+        const dropIds = new Set([].concat(merged.from || []).map(resolveId).filter(Boolean));
+        const toNode = p?.nodes?.find(x => x.id === toId);
+        const nextDeps = (Array.isArray(toNode?.deps) ? toNode.deps : []).filter(x => !dropIds.has(x));
+        return await handle({ op: 'dependencies', id: current?.id || '', nodeId: toId, deps: nextDeps });
+      }
+      if (op === 'save_note') {
+        return await handle({
+          op: 'portProvider',
+          id: current?.id || '',
+          ...(merged.id ? { providerId: merged.id } : {}),
+          type: 'note',
+          name: merged.name || merged.title || '便签',
+          x: merged.x,
+          y: merged.y,
+          config: { text: String(merged.text ?? merged.content ?? ''), ...(merged.color ? { color: merged.color } : {}) }
+        });
+      }
+      if (op === 'save_group' || op === 'delete_group') {
+        const curGroups = Array.isArray(current?.groups) ? current.groups.map(g => ({ ...g })) : [];
+        if (op === 'delete_group') {
+          const next = curGroups.filter(g => g.id !== merged.id && g.title !== (merged.title || merged.name));
+          return await handle({ op: 'groups', id: current?.id || '', groups: next });
+        }
+        const gTitle = String(merged.title || merged.name || '分组').trim();
+        const idx = curGroups.findIndex(g => (merged.id && g.id === merged.id) || (!merged.id && g.title === gTitle));
+        const gObj = {
+          id: idx >= 0 ? curGroups[idx].id : (merged.id || 'grp_' + crypto.randomBytes(4).toString('hex')),
+          title: gTitle,
+          color: merged.color || curGroups[idx]?.color || '#4f8cff',
+          x: Number.isFinite(Number(merged.x)) ? Math.round(Number(merged.x)) : (curGroups[idx]?.x ?? 80),
+          y: Number.isFinite(Number(merged.y)) ? Math.round(Number(merged.y)) : (curGroups[idx]?.y ?? 80),
+          w: Number.isFinite(Number(merged.w ?? merged.width)) ? Math.round(Number(merged.w ?? merged.width)) : (curGroups[idx]?.w ?? 420),
+          h: Number.isFinite(Number(merged.h ?? merged.height)) ? Math.round(Number(merged.h ?? merged.height)) : (curGroups[idx]?.h ?? 260)
+        };
+        if (idx >= 0) curGroups[idx] = gObj; else curGroups.push(gObj);
+        return await handle({ op: 'groups', id: current?.id || '', groups: curGroups });
+      }
+      const nextPayload = {
+        ...merged,
+        op,
+        id: merged.project_id || current?.id || '',
+        nodeId: targetNodeId
+      };
+      if (op === 'add' && merged.parent) nextPayload.parent = resolveId(merged.parent);
+      if (op === 'dependencies' && Array.isArray(merged.deps)) nextPayload.deps = merged.deps.map(resolveId);
+      return await handle(nextPayload);
     }
   };
 

@@ -447,10 +447,38 @@
       card.appendChild(hd);
       card.appendChild(el("div", "dp-ttl", esc(c.title || "确认修改 AllDe 配置")));
       card.appendChild(el("div", "dp-msg", `发起方：${esc((who.surfaceLabel || "AI") + " · " + (who.name || "AllDe AI"))}${c.reason ? " — " + esc(c.reason) : ""}`));
-      for (const ch of (c.changes || []).slice(0, 3)) {
+      for (const ch of (c.changes || []).slice(0, 4)) {
         const diff = el("div", "ctrl-diff");
-        diff.appendChild(el("div", "ctrl-diff-lbl", esc(ch.label || "变更预览")));
-        if (ch.after !== undefined) diff.appendChild(el("pre", "ctrl-diff-pre", esc(String(ch.after).slice(0, 500))));
+        const kind = String(ch.kind || (ch.diff ? "update" : ch.after !== undefined && ch.before === undefined ? "create" : ch.before !== undefined && ch.after === undefined ? "delete" : "update"));
+        const badgeText = kind === "create" ? "✚ 新建" : kind === "delete" ? "✕ 删除" : kind === "toggle" ? "⇄ 切换" : "✎ 修改";
+        const hdRow = el("div", "ctrl-diff-lbl");
+        hdRow.innerHTML = `<span class="ctrl-diff-badge is-${esc(kind)}">${esc(badgeText)}</span><span>${esc(ch.label || "变更预览")}</span>`;
+        diff.appendChild(hdRow);
+        const renderDiffLines = (rawText, forcePrefix) => {
+          const pre = el("pre", "ctrl-diff-pre");
+          const lines = String(rawText || "").replace(/\r\n/g, "\n").split("\n").slice(0, 40);
+          for (const ln of lines) {
+            const lineEl = el("div", "ctrl-diff-line");
+            const text = forcePrefix ? `${forcePrefix}${ln}` : ln;
+            if (text.startsWith("+") && !text.startsWith("+++")) lineEl.classList.add("add");
+            else if (text.startsWith("-") && !text.startsWith("---")) lineEl.classList.add("del");
+            else if (text.startsWith("@@")) lineEl.classList.add("hunk");
+            lineEl.textContent = text;
+            pre.appendChild(lineEl);
+          }
+          return pre;
+        };
+        if (typeof ch.diff === "string" && ch.diff.trim()) {
+          diff.appendChild(renderDiffLines(ch.diff, ""));
+        } else if (kind === "create" && ch.after !== undefined) {
+          diff.appendChild(renderDiffLines(String(ch.after).slice(0, 1200), "+ "));
+        } else if (kind === "delete" && ch.before !== undefined) {
+          diff.appendChild(renderDiffLines(String(ch.before).slice(0, 1200), "- "));
+        } else if (ch.before !== undefined && ch.after !== undefined) {
+          diff.appendChild(renderDiffLines(`- ${String(ch.before).slice(0, 500)}\n+ ${String(ch.after).slice(0, 500)}`, ""));
+        } else if (ch.after !== undefined) {
+          diff.appendChild(el("pre", "ctrl-diff-pre", esc(String(ch.after).slice(0, 1200))));
+        }
         card.appendChild(diff);
       }
       const btns = el("div", "dp-btns");

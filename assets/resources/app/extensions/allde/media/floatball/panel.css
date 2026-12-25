@@ -1230,9 +1230,18 @@ body.light .lv-pill.speaking { border-color: #9333ea; color: #7e22ce; background
 .fb-ax-speaker strong { color: var(--fg, #e6e6e6); font-weight: 600; }
 .fb-ax-body > :first-child { margin-top: 0; }
 .fb-ax-body > :last-child { margin-bottom: 0; }
-.ctrl-diff { margin: 4px 0; border-radius: 6px; border: 1px solid var(--border); background: var(--code-bg, rgba(0,0,0,.18)); overflow: hidden; }
-.ctrl-diff-lbl { padding: 3px 8px; font-size: 11px; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--border); }
-.ctrl-diff-pre { margin: 0; padding: 4px 8px; font-size: 11px; max-height: 44px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
+.ctrl-diff { margin: 5px 0; border-radius: 6px; border: 1px solid var(--border); background: var(--code-bg, rgba(0,0,0,.18)); overflow: hidden; }
+.ctrl-diff-lbl { display: flex; align-items: center; gap: 6px; padding: 4px 8px; font-size: 11px; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--border); }
+.ctrl-diff-badge { display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 999px; font-size: 10px; font-weight: 600; background: color-mix(in srgb, var(--fg, #fff) 10%, transparent); color: var(--fg, #e6e6e6); }
+.ctrl-diff-badge.is-create { background: rgba(46, 160, 67, 0.22); color: #56d364; }
+.ctrl-diff-badge.is-delete { background: rgba(248, 81, 73, 0.22); color: #ff7b72; }
+.ctrl-diff-badge.is-update { background: rgba(56, 139, 253, 0.22); color: #79c0ff; }
+.ctrl-diff-badge.is-toggle { background: rgba(210, 153, 34, 0.22); color: #e3b341; }
+.ctrl-diff-pre { margin: 0; padding: 4px 0; font-size: 11px; line-height: 1.45; max-height: 180px; overflow: auto; white-space: pre-wrap; word-break: break-word; font-family: var(--mono, ui-monospace, Consolas, monospace); }
+.ctrl-diff-line { padding: 0 8px; }
+.ctrl-diff-line.add { background: rgba(46, 160, 67, 0.18); color: #7ee787; }
+.ctrl-diff-line.del { background: rgba(248, 81, 73, 0.18); color: #ffa198; }
+.ctrl-diff-line.hunk { color: #79c0ff; opacity: 0.85; }
 
 /* Fluent Acrylic tooltip replacing native Win32 [title] popup */
 .fb-tip {

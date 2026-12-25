@@ -2916,9 +2916,11 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
     inspectTeam(tid) {
       const id = tid || selected.collaboration;
       const v = teamLoad(id);
+      const curMeta = teamsList().find(t => t.id === id) || null;
       return {
         id,
         name: ocTeamName(id),
+        root: curMeta?.root || '',
         mode: v.mode,
         rules: v.rules || '',
         groupTitle: v.groupTitle || '',
@@ -2932,9 +2934,120 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
           roleName: m.roleName,
           enabled: m.enabled,
           onBoard: m.onBoard,
-          model: m.model || null
-        }))
+          model: m.model || null,
+          personaId: m.personaId || '',
+          goal: m.goal || '',
+          backstory: m.backstory || '',
+          readOnly: Boolean(m.readOnly),
+          allowSubagents: v.settings?.[m.memberId || m.id]?.allowSubagents === true,
+          tools: Array.isArray(m.tools) ? m.tools : null
+        })),
+        canvas: {
+          nodes: v.nodes || {},
+          edges: v.edges || [],
+          providers: v.providers || {},
+          feeds: v.feeds || [],
+          groups: v.groups || [],
+          collapsed: v.collapsed || []
+        }
       };
+    },
+    resolveNodeRef(tid, ref) {
+      const id = tid || selected.collaboration;
+      const raw = String(ref || '').trim().replace(/^@/, '');
+      if (!raw) return '';
+      const v = teamLoad(id);
+      if (v.nodes?.[raw]) return raw;
+      const agents = teamAgents(id, v);
+      const exact = agents.find(m => m.id === raw || m.memberId === raw || m.name === raw);
+      if (exact) {
+        const nodeKey = teamMemberNodes(v, exact.memberId || exact.id)[0];
+        return nodeKey || exact.memberId || exact.id;
+      }
+      const lower = raw.toLowerCase();
+      const fuzzy = agents.find(m => String(m.name || '').toLowerCase() === lower);
+      if (fuzzy) {
+        const nodeKey = teamMemberNodes(v, fuzzy.memberId || fuzzy.id)[0];
+        return nodeKey || fuzzy.memberId || fuzzy.id;
+      }
+      return raw;
+    },
+    async createTeam({ name, root = '', select = true } = {}) {
+      const cleanName = String(name || '').trim().slice(0, 60);
+      if (!cleanName) throw new Error('团队名称不能为空。');
+      const home = path.join(homesDir, crypto.randomUUID().replace(/-/g, '').slice(0, 12));
+      fs.mkdirSync(home, { recursive: true });
+      const entry = await service.registerWorkspace(home, cleanName);
+      teamsRegUpdate(r => {
+        r.list = r.list.filter(t => t.id !== entry.id);
+        r.list.push({ id: entry.id, name: cleanName, root: String(root || ''), createdAt: new Date().toISOString() });
+        if (select) r.current = entry.id;
+      });
+      if (select) selected.collaboration = entry.id;
+      postAll();
+      return { id: entry.id, name: cleanName, root: String(root || ''), selected: Boolean(select) };
+    },
+    async selectTeam(tid) {
+      const target = teamsList().find(t => t.id === tid || t.name === tid);
+      if (!target) throw new Error(`找不到团队：${tid}`);
+      teamSelect(target.id);
+      postAll();
+      return { id: target.id, name: target.name };
+    },
+    async renameTeam(tid, name) {
+      const id = tid || selected.collaboration;
+      const cur = teamsList().find(t => t.id === id || t.name === id);
+      if (!cur) throw new Error(`找不到团队：${id}`);
+      const cleanName = String(name || '').trim().slice(0, 60);
+      if (!cleanName) throw new Error('团队名称不能为空。');
+      teamsRegUpdate(r => {
+        const t = r.list.find(x => x.id === cur.id);
+        if (t) t.name = cleanName;
+      });
+      postAll();
+      return { id: cur.id, name: cleanName };
+    },
+    async deleteTeam(tid) {
+      const id = tid || selected.collaboration;
+      const list = teamsList();
+      const cur = list.find(t => t.id === id || t.name === id);
+      if (!cur) throw new Error(`找不到团队：${id}`);
+      if (list.length < 2) throw new Error('至少要保留一个团队。');
+      if (teamBusyAny(cur.id)) throw new Error('该团队正在回复中，请先停止。');
+      teamLeaseTake(cur.id, '');
+      let reg;
+      try {
+        const f = teamFile(cur.id);
+        let moved = null;
+        if (fs.existsSync(f)) {
+          const bin = path.join(teamDir, 'deleted');
+          fs.mkdirSync(bin, { recursive: true });
+          moved = path.join(bin, path.basename(f, '.json') + '-' + Date.now() + '.json');
+          withFileLockSync(f, () => fs.renameSync(f, moved), { timeoutMs: 3000 });
+        }
+        try {
+          reg = teamsRegUpdate(r => {
+            r.list = r.list.filter(t => t.id !== cur.id);
+            if (r.current === cur.id) r.current = r.list[0].id;
+          });
+        } catch (error) {
+          if (moved && !fs.existsSync(f)) { try { fs.renameSync(moved, f); } catch {} }
+          throw error;
+        }
+        teamCancel.delete(cur.id); subRt.delete(cur.id); teamBusy.delete(cur.id);
+        try { fs.rmSync(f + '.lock', { recursive: true, force: true }); } catch {}
+      } finally {
+        teamLeaseDrop(cur.id);
+      }
+      if (selected.collaboration === cur.id) selected.collaboration = reg.current;
+      postAll();
+      return { deletedTeamId: cur.id, name: cur.name, currentTeamId: selected.collaboration };
+    },
+    async runTeamAction(tid, action, input = {}) {
+      const id = tid || selected.collaboration;
+      const res = await teamAction(action, input, id);
+      postAll();
+      return res;
     },
     async mutateTeam(tid, action, args = {}) {
       const id = tid || selected.collaboration;
@@ -2950,20 +3063,28 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
       postAll();
       return { id, mode: v.mode, rules: v.rules };
     },
-    async placeMemberOnCanvas(tid, memberId, x, y) {
+    async placeMemberOnCanvas(tid, memberId, x, y, copyKey = '') {
       const id = tid || selected.collaboration;
       const v = teamLoad(id);
-      if (!teamOnCanvas(v, memberId)) {
+      const targetKey = copyKey || memberId;
+      if (copyKey || !teamOnCanvas(v, memberId)) {
         const idx = Object.keys(v.nodes || {}).length;
-        v.nodes[memberId] = {
-          x: Number.isFinite(Number(x)) ? Math.round(Number(x)) : 140 + (idx % 4) * 240,
+        v.nodes[targetKey] = {
+          x: Number.isFinite(Number(x)) ? Math.round(Number(x)) : 140 + (idx % 4) * 260,
           y: Number.isFinite(Number(y)) ? Math.round(Number(y)) : 140 + Math.floor(idx / 4) * 180,
           memberId
         };
         teamSave(id, v);
         postAll();
+      } else if (Number.isFinite(Number(x)) && Number.isFinite(Number(y))) {
+        const existingKey = teamMemberNodes(v, memberId)[0] || memberId;
+        if (v.nodes[existingKey]) {
+          v.nodes[existingKey] = { ...v.nodes[existingKey], x: Math.round(Number(x)), y: Math.round(Number(y)) };
+          teamSave(id, v);
+          postAll();
+        }
       }
-      return { ok: true };
+      return { ok: true, nodeKey: targetKey };
     },
     listConversations() {
       const out = [];

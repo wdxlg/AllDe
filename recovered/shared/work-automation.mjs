@@ -1359,6 +1359,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
   const blueprintBusProxy = {
     inspect: () => blueprintHost().busApi.inspect(),
     describeNode: (key) => blueprintHost().busApi.describeNode(key),
+    resolveNode: (projectId, ref) => blueprintHost().busApi.resolveNode(projectId, ref),
     listConversations: () => blueprintHost().busApi.listConversations(),
     readConversation: (key, limit) => blueprintHost().busApi.readConversation(key, limit),
     async openConversation(key) {

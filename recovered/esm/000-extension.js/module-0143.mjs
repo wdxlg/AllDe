@@ -2078,6 +2078,8 @@ var BridgeToolDispatcher = class {
             sessionResource: extra?.ocSession?.sessionResource || "",
             ocSession: extra?.ocSession || null,
             bpNodeKey: extra?.ocSession?.bpNodeKey || "",
+            toolInvocationToken: extra?.toolInvocationToken || globalThis.__ocCurrentToolToken || null,
+            requestInlineApproval: typeof extra?.requestInlineApproval === "function" ? extra.requestInlineApproval : null,
             workspaceRoot: this.shadowCheckpointRoot() || "",
             signal: extra?.signal,
             onAiExchange: (exchange) => {

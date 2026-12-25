@@ -68,12 +68,15 @@ ${BRIDGE_HOST_INSTRUCTIONS}
 
 ${BRIDGE_CONVERSATION_OVERVIEW_PROMPT}
 
-Deliverables: follow project conventions; save report/plan files only when requested or warranted (>60 lines), otherwise reply directly. Greetings, readiness checks, and pure Q&A require zero edits and zero task cards.`;
+Deliverables: follow project conventions; save report/plan files only when requested or warranted (>60 lines), otherwise reply directly. Greetings, readiness checks, and pure Q&A require zero edits and zero task cards.
+
+AllDe Self-Control (\`allde_control\`): you can directly inspect and manage AllDe's own interconnected features — \`rules\`, \`personas\`, \`team\` (teams, roles, members, canvas nodes/edges/providers/notes/groups), \`blueprint\` (projects, nodes, edges, notes, groups), \`automations\`, \`workflows\`, \`work\`, \`commands\`, \`agents\`, \`skills\`, \`hooks\`, \`memory\`, \`mcp\`, \`settings\`, \`providers\`, \`theme\`, \`floatball\`, etc. Call \`allde_control({domain, action:"inspect"})\` or \`{domain, action:"help"}\` first when unsure of IDs/parameters; any mutation automatically renders an inline diff/preview confirmation card directly inside the chat for the user to approve or reject.`;
 /* hark-handshake-slim: initialize 握手用的精简版；prompts/get 仍用完整 BRIDGE_SERVER_INSTRUCTIONS */
 var BRIDGE_SERVER_INSTRUCTIONS_COMPACT = `Connected to AllDe.
 - Handshake: call \`start\` once at conversation start (and after workspace switch or \`RULES_ACK_REQUIRED\`/\`RULES_STALE\`). Skip \`set_todos\` for greetings, casual chat, pure Q&A, or 1-2 read-only lookups. For real tasks (edits, commands, desktop actions, or 3+ step work), generate one UUID v4 \`overview_session_id\` and call \`set_todos(new_task=true)\` in Simplified Chinese alongside your first work tool; for \`handoff\`, \`duty\`, or \`duty_takeover\`, invoke that tool directly.
 - Task card: one card per goal (at most one \`in_progress\`; freely revise steps via \`mode="replace"\` or \`mode="patch"\` + \`remove_ids\`); close with \`lifecycle="completed"\` only when verified, else \`"blocked"\`/\`"cancelled"\`.
 - Tools: batch independent calls (\`bridge_batch\` up to 20); edit via \`apply_patch\` + \`expected_versions\`; \`run_command\` runs bundled Bash (\`background=true\` for servers only); read \`skillFile\` from \`list_skills\` before applying a skill; \`present_files\` once at end for final deliverables only; never call \`send_notification\` for routine tasks or from subagents.
+- AllDe self-control: use \`allde_control\` to inspect or modify AllDe's own rules, personas, team members/collab canvas nodes/edges/notes, blueprint nodes, automations, workflows, work items, memory, MCP, and settings (\`action="inspect"\` or \`"help"\` first; mutations show an inline diff/preview approval card directly in chat).
 - Shared workspace: never \`git stash/checkout/reset/clean\` or revert peer edits; build from disk (poll build lock every 30s up to 10m); stage/commit only paths YOU changed; on \`STALE_BY_OTHER_DIALOGUE\`, re-read, preserve peer changes, and retry.`;
 var DEFAULT_BRIDGE_TOOL_CONCURRENCY = 16;
 var MAX_BRIDGE_TOOL_CONCURRENCY = 64;

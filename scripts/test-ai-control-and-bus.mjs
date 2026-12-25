@@ -8,6 +8,8 @@ import {
   ALLDE_CONTROL_TOOL_NAME,
   ALLDE_CONTROL_TOOL_DEFINITION,
   isAllDeControlReadAction,
+  buildUnifiedLineDiff,
+  formatControlApprovalMarkdown,
   createAllDeSelfControlHost
 } from '../recovered/shared/allde-self-control.mjs';
 import {
@@ -94,16 +96,79 @@ function createMockAutomationService() {
     async setSurfacePersona(surface, personaId) {
       state.personaSelection[surface] = personaId;
       state.personaSelectionVersion += 1;
+    },
+    async bindWorkspace(wsId, mode, presetId) {
+      state.bindings[wsId] = { mode, presetId, version: 1 };
+      return { workspaceId: wsId, mode, presetId };
     }
   };
 }
 
-test('allde_control enforces popup approval on every mutation and redacts secrets on read', async () => {
+class MockCancellationTokenSource {
+  constructor() {
+    this._listeners = [];
+    this.token = {
+      isCancellationRequested: false,
+      onCancellationRequested: (fn) => {
+        this._listeners.push(fn);
+        return { dispose() {} };
+      }
+    };
+  }
+  cancel() {
+    if (this.token.isCancellationRequested) return;
+    this.token.isCancellationRequested = true;
+    for (const fn of this._listeners) {
+      try { fn(); } catch {}
+    }
+  }
+  dispose() {}
+}
+
+test('buildUnifiedLineDiff and formatControlApprovalMarkdown render clear diffs and new/deleted previews', () => {
+  const diff = buildUnifiedLineDiff(
+    '第1行保持\n旧的规则内容\n第3行保持',
+    '第1行保持\n新的规则内容\n补充一条安全约束\n第3行保持'
+  );
+  assert.match(diff, /- 旧的规则内容/);
+  assert.match(diff, /\+ 新的规则内容/);
+  assert.match(diff, /\+ 补充一条安全约束/);
+
+  const createMd = formatControlApprovalMarkdown({
+    domainLabel: '规则中心',
+    title: '新建规则「安全规范」',
+    reason: '补全安全要求',
+    requester: { surfaceLabel: '主对话', name: '架构对话', model: 'gpt-5.4' },
+    changes: [{ kind: 'create', label: '新建规则：安全规范', after: '禁止硬编码任何密钥。' }]
+  });
+  assert.match(createMd, /✚ 新建/);
+  assert.match(createMd, /禁止硬编码任何密钥/);
+
+  const updateMd = formatControlApprovalMarkdown({
+    domainLabel: '规则中心',
+    title: '修改规则「安全规范」',
+    changes: [{ kind: 'update', label: '规则正文差异', diff }]
+  });
+  assert.match(updateMd, /```diff/);
+  assert.match(updateMd, /- 旧的规则内容/);
+  assert.match(updateMd, /\+ 新的规则内容/);
+
+  const deleteMd = formatControlApprovalMarkdown({
+    domainLabel: '规则中心',
+    title: '删除规则「旧规则」',
+    changes: [{ kind: 'delete', label: '将删除规则：旧规则', before: '过时的旧要求' }]
+  });
+  assert.match(deleteMd, /✕ 删除/);
+  assert.match(deleteMd, /- 过时的旧要求/);
+});
+
+test('allde_control uses in-chat confirmation with diff/preview (no modal) and redacts secrets on read', async () => {
   const tmpWs = fs.mkdtempSync(path.join(os.tmpdir(), 'allde-ctrl-test-'));
   try {
     assert.equal(ALLDE_CONTROL_TOOL_NAME, 'allde_control');
     assert.equal(ALLDE_CONTROL_TOOL_DEFINITION.name, 'allde_control');
     assert.equal(isAllDeControlReadAction('inspect'), true);
+    assert.equal(isAllDeControlReadAction('help'), true);
     assert.equal(isAllDeControlReadAction('upsert_rule'), false);
 
     const service = createMockAutomationService();
@@ -115,11 +180,24 @@ test('allde_control enforces popup approval on every mutation and redacts secret
       ['allde.chat.aiTitle', false],
       ['allde.floatBall.hotkey', 'Alt+Space']
     ]);
-    const modalLog = [];
-    let nextModalApproved = false;
+    const confirmLog = [];
+    let nextConfirmApproved = false;
+    const mockToken = { _testToken: true };
 
     const mockVscode = {
+      CancellationTokenSource: MockCancellationTokenSource,
       ConfigurationTarget: { Global: 1, Workspace: 2 },
+      lm: {
+        async invokeTool(toolName, opts) {
+          assert.equal(toolName, 'allde_control_confirm');
+          assert.equal(opts.toolInvocationToken, mockToken);
+          confirmLog.push(opts.input);
+          if (!nextConfirmApproved) {
+            throw new Error('User declined tool invocation');
+          }
+          return { content: [{ value: '__OC_CONTROL_ALLOWED__' }] };
+        }
+      },
       workspace: {
         workspaceFolders: [{ uri: { fsPath: tmpWs } }],
         getConfiguration(section) {
@@ -140,19 +218,20 @@ test('allde_control enforces popup approval on every mutation and redacts secret
         }
       },
       commands: {
-        async executeCommand(cmd, arg) {
-          if (cmd === 'allde.control.confirmModal') {
-            modalLog.push(arg);
-            return { approved: nextModalApproved, reason: nextModalApproved ? '测试批准' : '测试拒绝' };
-          }
-          if (cmd === 'allde.control.dismissModal') return true;
+        async executeCommand(cmd) {
+          assert.notEqual(cmd, 'allde.control.confirmModal', 'modal popup must never be invoked');
+          assert.notEqual(cmd, 'allde.control.dismissModal', 'modal dismiss must never be invoked');
           return null;
         },
         async getCommands() {
           return ['allde.rules.open', 'allde.persona.manage'];
         }
       },
-      window: {}
+      window: {
+        showWarningMessage() {
+          throw new Error('Modal warning dialog fallback must not be called');
+        }
+      }
     };
 
     const mockContext = {
@@ -175,15 +254,28 @@ test('allde_control enforces popup approval on every mutation and redacts secret
       service
     });
 
-    // 1. Read-only inspect does NOT trigger modal and redacts secrets
-    const provRead = await host.execute({ domain: 'providers', action: 'inspect' }, { ownerId: 'native-chat:s1', workspaceRoot: tmpWs });
+    const baseCtx = {
+      ownerId: 'native-chat:s1',
+      toolInvocationToken: mockToken,
+      callerIdentity: { surface: 'chat', surfaceLabel: '主对话', name: '架构对话', sessionId: 'chat:s1', model: 'gpt-5.4' },
+      workspaceRoot: tmpWs
+    };
+
+    // 1. Read-only inspect and help do NOT trigger confirmation and redact secrets
+    const provRead = await host.execute({ domain: 'providers', action: 'inspect' }, baseCtx);
     assert.equal(provRead.isError, false);
-    assert.equal(modalLog.length, 0);
+    assert.equal(confirmLog.length, 0);
     const leaked = JSON.stringify(provRead.structuredContent);
     assert.ok(!leaked.includes('sk-1234567890abcdef123456'), 'secret must be redacted');
 
-    // 2. Rejected rule mutation does NOT modify preset
-    nextModalApproved = false;
+    const helpRes = await host.execute({ domain: 'team', action: 'help' }, baseCtx);
+    assert.equal(helpRes.isError, false);
+    assert.equal(confirmLog.length, 0);
+    assert.ok(Array.isArray(helpRes.structuredContent.actions));
+    assert.ok(helpRes.structuredContent.actions.includes('save_member'));
+
+    // 2. Rejected rule creation does NOT modify preset, and displays new rule preview in markdown
+    nextConfirmApproved = false;
     const rejectedRes = await host.execute({
       domain: 'rules',
       action: 'upsert_rule',
@@ -191,18 +283,17 @@ test('allde_control enforces popup approval on every mutation and redacts secret
       name: '禁止硬编码密钥',
       text: '所有密钥必须从环境变量或安全存储读取。',
       reason: '补充安全规范'
-    }, {
-      callerIdentity: { surface: 'chat', surfaceLabel: '主对话', name: '架构对话', sessionId: 'chat:s1', model: 'gpt-5.4' },
-      workspaceRoot: tmpWs
-    });
+    }, baseCtx);
     assert.equal(rejectedRes.isError, true);
     assert.equal(rejectedRes.structuredContent.error, 'USER_REJECTED');
-    assert.equal(modalLog.length, 1);
-    assert.equal(modalLog[0].requester.name, '架构对话');
+    assert.equal(confirmLog.length, 1);
+    assert.match(confirmLog[0].markdown, /补充安全规范/);
+    assert.match(confirmLog[0].markdown, /✚ 新建/);
+    assert.match(confirmLog[0].markdown, /所有密钥必须从环境变量或安全存储读取/);
     assert.equal(service.read().presets.find((p) => p.id === 'preset_chat').rules.length, 1);
 
-    // 3. Approved rule mutation persists to Rule Center
-    nextModalApproved = true;
+    // 3. Approved rule creation persists to Rule Center
+    nextConfirmApproved = true;
     const approvedRule = await host.execute({
       domain: 'rules',
       action: 'upsert_rule',
@@ -210,15 +301,49 @@ test('allde_control enforces popup approval on every mutation and redacts secret
       name: '禁止硬编码密钥',
       text: '所有密钥必须从环境变量或安全存储读取。',
       reason: '补充安全规范'
-    }, {
-      callerIdentity: { surface: 'chat', surfaceLabel: '主对话', name: '架构对话', sessionId: 'chat:s1', model: 'gpt-5.4' },
-      workspaceRoot: tmpWs
-    });
+    }, baseCtx);
     assert.equal(approvedRule.isError, false);
-    assert.equal(modalLog.length, 2);
+    assert.equal(confirmLog.length, 2);
     const chatRules = service.read().presets.find((p) => p.id === 'preset_chat').rules;
     assert.equal(chatRules.length, 2);
     assert.ok(chatRules.some((r) => r.name === '禁止硬编码密钥'));
+
+    // 3b. Updating an existing rule displays real line-level diff (- old / + new)
+    const updatedRule = await host.execute({
+      domain: 'rules',
+      action: 'upsert_rule',
+      preset: 'chat',
+      name: '禁止硬编码密钥',
+      text: '所有密钥必须从环境变量或安全存储读取。\n严禁提交 .env 到仓库。',
+      reason: '补充 .env 约束'
+    }, baseCtx);
+    assert.equal(updatedRule.isError, false);
+    assert.equal(confirmLog.length, 3);
+    assert.match(confirmLog[2].markdown, /```diff/);
+    assert.match(confirmLog[2].markdown, /\+ 严禁提交 \.env 到仓库。/);
+
+    // 3c. Deleting a rule displays deleted content with - lines
+    const deletedRule = await host.execute({
+      domain: 'rules',
+      action: 'delete_rule',
+      preset: 'chat',
+      name: '禁止硬编码密钥',
+      reason: '清理临时规则'
+    }, baseCtx);
+    assert.equal(deletedRule.isError, false);
+    assert.equal(confirmLog.length, 4);
+    assert.match(confirmLog[3].markdown, /✕ 删除/);
+    assert.match(confirmLog[3].markdown, /- 严禁提交 \.env 到仓库。/);
+
+    // 3d. Binding workspace preset works
+    const bindRes = await host.execute({
+      domain: 'rules',
+      action: 'bind_workspace',
+      preset: 'chat',
+      reason: '绑定当前工作区'
+    }, baseCtx);
+    assert.equal(bindRes.isError, false);
+    assert.equal(service.read().bindings.ws_main.presetId, 'preset_chat');
 
     // 4. Approved persona creation + activation
     const approvedPersona = await host.execute({
@@ -228,12 +353,27 @@ test('allde_control enforces popup approval on every mutation and redacts secret
       text: '你是严谨的安全架构审计专家，重点关注权限边界与注入防御。',
       activate_for: 'chat',
       reason: '为用户开启安全审查人设'
-    }, { workspaceRoot: tmpWs });
+    }, baseCtx);
     assert.equal(approvedPersona.isError, false);
     const afterPersona = service.read();
     const createdP = afterPersona.personaLibrary.find((p) => p.name === '首席安全审计官');
     assert.ok(createdP);
     assert.equal(afterPersona.personaSelection.chat, createdP.id);
+
+    // 4b. Updating existing persona displays real line diff
+    const updatedPersona = await host.execute({
+      domain: 'personas',
+      action: 'save',
+      id: createdP.id,
+      name: '首席安全审计官',
+      text: '你是严谨的安全架构审计专家，重点关注权限边界、供应链与注入防御。',
+      reason: '增加供应链审查职责'
+    }, baseCtx);
+    assert.equal(updatedPersona.isError, false);
+    const lastConfirm = confirmLog.at(-1);
+    assert.match(lastConfirm.markdown, /```diff/);
+    assert.match(lastConfirm.markdown, /- 你是严谨的安全架构审计专家，重点关注权限边界与注入防御。/);
+    assert.match(lastConfirm.markdown, /\+ 你是严谨的安全架构审计专家，重点关注权限边界、供应链与注入防御。/);
 
     // 5. Approved workspace slash command file creation + secret key block on storage
     const cmdRes = await host.execute({
@@ -243,7 +383,7 @@ test('allde_control enforces popup approval on every mutation and redacts secret
       name: 'security-audit',
       description: '执行安全审计',
       text: '请全面扫描当前工作区的权限与配置风险。'
-    }, { workspaceRoot: tmpWs });
+    }, baseCtx);
     assert.equal(cmdRes.isError, false);
     assert.equal(fs.existsSync(path.join(tmpWs, '.allde', 'commands', 'security-audit.md')), true);
 
@@ -252,34 +392,32 @@ test('allde_control enforces popup approval on every mutation and redacts secret
       action: 'set',
       key: 'allde.provider.apiKey',
       value: 'secret'
-    }, { workspaceRoot: tmpWs });
+    }, baseCtx);
     assert.equal(secretBlocked.isError, true);
   } finally {
     fs.rmSync(tmpWs, { recursive: true, force: true });
   }
 });
 
-test('allde_control supports out-of-band Floatball approval settlement', async () => {
+test('allde_control supports out-of-band Floatball settlement and Collaboration requestInlineApproval', async () => {
   const service = createMockAutomationService();
-  let dismissedId = '';
+  let inlineTokenCancelled = false;
   const mockVscode = {
+    CancellationTokenSource: MockCancellationTokenSource,
     ConfigurationTarget: { Global: 1 },
-    workspace: { workspaceFolders: [] },
-    commands: {
-      async executeCommand(cmd, arg) {
-        if (cmd === 'allde.control.confirmModal') {
-          // Simulate modal staying open while user approves from Floatball
-          return await new Promise((resolve) => {
-            setTimeout(() => resolve(null), 5000).unref?.();
+    lm: {
+      async invokeTool(_name, _opts, token) {
+        return await new Promise((resolve) => {
+          token?.onCancellationRequested?.(() => {
+            inlineTokenCancelled = true;
+            resolve({ content: [{ value: '__OC_CONTROL_CANCELLED__' }] });
           });
-        }
-        if (cmd === 'allde.control.dismissModal') {
-          dismissedId = arg?.id || '';
-          return true;
-        }
-        return null;
+          setTimeout(() => resolve(null), 5000).unref?.();
+        });
       }
-    }
+    },
+    workspace: { workspaceFolders: [] },
+    commands: { async executeCommand() { return null; } }
   };
   const host = createAllDeSelfControlHost({ vscode: mockVscode, service });
   const pendingExec = host.execute({
@@ -289,18 +427,228 @@ test('allde_control supports out-of-band Floatball approval settlement', async (
     name: '中文回复',
     enabled: false,
     reason: '测试悬浮球联动审批'
-  });
+  }, { toolInvocationToken: { _fb: true } });
 
   await new Promise((r) => setTimeout(r, 30));
   const active = host.getActiveControlPrompts();
   assert.equal(active.length, 1);
+  assert.match(active[0].markdown, /中文回复/);
   const settled = host.resolveControlPrompt({ promptId: active[0].id, approved: true, source: 'floatball' });
   assert.equal(settled.ok, true);
 
   const done = await pendingExec;
   assert.equal(done.isError, false);
-  assert.equal(dismissedId, active[0].id);
+  assert.equal(inlineTokenCancelled, true, 'in-chat confirmation token must be cancelled when settled from Floatball');
   assert.equal(service.read().presets[0].rules[0].enabled, false);
+
+  // Collaboration requestInlineApproval path
+  const collabApprovals = [];
+  const collabRes = await host.execute({
+    domain: 'rules',
+    action: 'toggle_rule',
+    preset: 'global',
+    name: '中文回复',
+    enabled: true,
+    reason: '协作对话内重新开启'
+  }, {
+    requestInlineApproval: async (publicView) => {
+      collabApprovals.push(publicView);
+      return { approved: true, reason: '已在协作对话内确认' };
+    }
+  });
+  assert.equal(collabRes.isError, false);
+  assert.equal(collabApprovals.length, 1);
+  assert.match(collabApprovals[0].markdown, /中文回复/);
+  assert.equal(service.read().presets[0].rules[0].enabled, true);
+});
+
+test('allde_control interconnects full team canvas/members, blueprint nodes, memory, and mcp domains', async () => {
+  const service = createMockAutomationService();
+  const teamState = {
+    id: 'team_1',
+    name: '研发团队',
+    members: [
+      { id: 'm_lead', name: '架构师', roleId: 'developer', model: 'gpt-5.4', personaId: 'p_default', goal: '架构设计', backstory: '', readOnly: false, allowSubagents: true, tools: ['*'], version: 1 }
+    ],
+    canvas: {
+      nodes: [{ id: 'm_lead', x: 120, y: 120 }],
+      edges: [],
+      providers: [],
+      feeds: [],
+      groups: [],
+      collapsed: []
+    }
+  };
+  service.staff = {
+    snapshot: () => ({ employees: JSON.parse(JSON.stringify(teamState.members)) }),
+    async saveEmployee(input) {
+      const idx = teamState.members.findIndex((m) => m.id === input.id);
+      if (idx >= 0) {
+        teamState.members[idx] = { ...teamState.members[idx], ...input, version: (teamState.members[idx].version || 1) + 1 };
+        return teamState.members[idx];
+      }
+      const created = { id: `m_${teamState.members.length + 1}`, version: 1, ...input };
+      teamState.members.push(created);
+      return created;
+    },
+    async deleteEmployee(id) {
+      teamState.members = teamState.members.filter((m) => m.id !== id);
+    }
+  };
+  const teamActions = [];
+  const bpNodes = new Map([
+    ['n_1', { id: 'n_1', number: 1, name: '后端接口', task: '实现用户登录接口', model: 'gpt-5.4', readOnly: false }]
+  ]);
+  const bpActions = [];
+
+  globalThis.__ocCollabBusApi = {
+    selectedTeamId: () => teamState.id,
+    listTeams: () => [{ id: teamState.id, name: teamState.name }],
+    inspectTeam: () => JSON.parse(JSON.stringify(teamState)),
+    resolveNodeRef: (_tid, ref) => teamState.members.find((m) => m.id === ref || m.name === ref)?.id || ref,
+    async saveMember(_tid, input) {
+      const m = { id: input.id || 'm_new', ...input };
+      teamState.members.push(m);
+      return m;
+    },
+    async placeMemberOnCanvas(_tid, memberId, x, y) {
+      teamActions.push({ op: 'placeMemberOnCanvas', memberId, x, y });
+      teamState.canvas.nodes.push({ id: memberId, x, y });
+      return { ok: true };
+    },
+    async runTeamAction(_tid, action, input) {
+      teamActions.push({ op: action, input });
+      if (action === 'teamEdge') teamState.canvas.edges.push({ from: input.from, to: input.to, type: input.type || 'manage' });
+      return { ok: true, action };
+    },
+    async createTeam(input) {
+      teamActions.push({ op: 'createTeam', input });
+      return { id: 'team_2', name: input.name };
+    }
+  };
+
+  globalThis.__ocBlueprintBusApi = {
+    inspect: () => ({ projects: [{ id: 'bp_1', goal: '测试蓝图', nodes: [...bpNodes.values()] }] }),
+    resolveNode: (_pid, ref) => [...bpNodes.values()].find((n) => n.id === ref || `N${n.number}` === ref || n.name === ref) || null,
+    async mutate(action, args) {
+      bpActions.push({ action, args });
+      if (action === 'add_node') {
+        const created = { id: 'n_2', number: 2, name: args.name, task: args.task || args.goal || '', model: args.model || '' };
+        bpNodes.set(created.id, created);
+        return { ok: true, node: created };
+      }
+      if (action === 'update_node') {
+        const cur = [...bpNodes.values()].find((n) => n.id === (args.nodeId || args.node_id) || `N${n.number}` === (args.nodeId || args.node_id));
+        if (cur) Object.assign(cur, { ...args, ...(args.goal ? { task: args.goal } : {}) });
+        return { ok: true, node: cur };
+      }
+      return { ok: true };
+    }
+  };
+
+  const confirmMarkdowns = [];
+  const mockVscode = {
+    CancellationTokenSource: MockCancellationTokenSource,
+    ConfigurationTarget: { Global: 1 },
+    lm: {
+      async invokeTool(_name, opts) {
+        confirmMarkdowns.push(opts.input.markdown);
+        return { content: [{ value: '__OC_CONTROL_ALLOWED__' }] };
+      }
+    },
+    workspace: { workspaceFolders: [] },
+    commands: { async executeCommand() { return null; } }
+  };
+
+  try {
+    const host = createAllDeSelfControlHost({ vscode: mockVscode, service });
+    const ctx = { toolInvocationToken: { _t: 1 } };
+
+    // Team inspect returns full canvas + members
+    const tInspect = await host.execute({ domain: 'team', action: 'inspect' }, ctx);
+    assert.equal(tInspect.isError, false);
+    assert.ok(tInspect.structuredContent.teamDetail?.canvas);
+    assert.equal(tInspect.structuredContent.teamDetail.canvas.nodes.length, 1);
+
+    // Team save_member with modern fields + canvas placement
+    const addMember = await host.execute({
+      domain: 'team',
+      action: 'save_member',
+      name: '测试工程师',
+      role_id: 'developer',
+      persona_id: 'p_default',
+      goal: '负责自动化回归测试',
+      allow_subagents: true,
+      place_on_canvas: true,
+      x: 360,
+      y: 120
+    }, ctx);
+    assert.equal(addMember.isError, false);
+    assert.ok(teamState.members.some((m) => m.name === '测试工程师' && m.goal === '负责自动化回归测试'));
+
+    // Connect two collaboration canvas nodes
+    const connRes = await host.execute({
+      domain: 'team',
+      action: 'connect_nodes',
+      from: '架构师',
+      to: '测试工程师',
+      type: 'manage'
+    }, ctx);
+    assert.equal(connRes.isError, false);
+    assert.equal(teamState.canvas.edges.length, 1);
+
+    // Save note & group on collaboration canvas
+    const noteRes = await host.execute({ domain: 'team', action: 'save_note', text: '本周冲刺目标', x: 200, y: 260 }, ctx);
+    assert.equal(noteRes.isError, false);
+    const grpRes = await host.execute({ domain: 'team', action: 'save_group', name: '核心分组', x: 80, y: 80, w: 420, h: 240 }, ctx);
+    assert.equal(grpRes.isError, false);
+    assert.ok(teamActions.some((a) => a.op === 'portProvider'));
+    assert.ok(teamActions.some((a) => a.op === 'teamGroups'));
+
+    // Blueprint add_node + update_node with real diff
+    const bpAdd = await host.execute({
+      domain: 'blueprint',
+      action: 'add_node',
+      project_id: 'bp_1',
+      name: '前端联调',
+      goal: '对接登录接口并补充表单校验'
+    }, ctx);
+    assert.equal(bpAdd.isError, false);
+    assert.match(confirmMarkdowns.at(-1), /✚ 新建/);
+    assert.match(confirmMarkdowns.at(-1), /前端联调/);
+
+    const bpUpd = await host.execute({
+      domain: 'blueprint',
+      action: 'update_node',
+      project_id: 'bp_1',
+      node_id: 'N1',
+      goal: '实现用户登录接口（含限流与审计日志）'
+    }, ctx);
+    assert.equal(bpUpd.isError, false);
+    assert.match(confirmMarkdowns.at(-1), /```diff/);
+    assert.match(confirmMarkdowns.at(-1), /- .*实现用户登录接口/);
+    assert.match(confirmMarkdowns.at(-1), /\+ .*含限流与审计日志/);
+  } finally {
+    delete globalThis.__ocCollabBusApi;
+    delete globalThis.__ocBlueprintBusApi;
+  }
+});
+
+test('static guardrails: modal approval popup is completely deleted and in-chat confirm tool is non-auto-approvable', () => {
+  const root = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
+  const bridgeSrc = fs.readFileSync(path.join(root, 'recovered/shared/allde-workbench-bridge.mjs'), 'utf8');
+  const ctrlSrc = fs.readFileSync(path.join(root, 'recovered/shared/allde-self-control.mjs'), 'utf8');
+  const mod23 = fs.readFileSync(path.join(root, 'recovered/esm/000-extension.js/module-0023.mjs'), 'utf8');
+  const mod177 = fs.readFileSync(path.join(root, 'recovered/esm/000-extension.js/module-0177.mjs'), 'utf8');
+  const mod2812 = fs.readFileSync(path.join(root, 'recovered/esm/027-workbench.desktop.main.js/module-2812.mjs'), 'utf8');
+  const mod2787 = fs.readFileSync(path.join(root, 'recovered/esm/018-sessions.desktop.main.js/module-2787.mjs'), 'utf8');
+
+  assert.doesNotMatch(bridgeSrc, /allde\.control\.confirmModal|allde\.control\.dismissModal|oc-ctrl-modal-backdrop/);
+  assert.doesNotMatch(ctrlSrc, /allde\.control\.confirmModal|allde\.control\.dismissModal|showWarningMessage/);
+  assert.match(mod23, /registerTool\("allde_control_confirm"/);
+  assert.match(mod2812, /allde_control_confirm/);
+  assert.match(mod2787, /allde_control_confirm/);
+  assert.match(mod177, /tool\.name === "allde_control".*alwaysLoad: true/);
 });
 
 test('allde_ai_chat interconnects Chat, Collab, Blueprint, and Floatball with strict AI identity separation', async () => {
