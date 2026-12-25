@@ -19,7 +19,7 @@ import * as ocfbPath from "path";
 import * as ocfbHttp from "http";
 
 var OCFB_DEFAULTS = { enabled: true, showOnStartup: true, hotkey: "Ctrl+Alt+Space", opacity: 0.96, panelOpacity: 1, ballSize: 40, panelWidth: 400, panelHeight: 560, themeKind: 2 };
-var OCFB_PAD = 14; // 球 / 面板 / 菜单窗口四周留给阴影和形变动画的透明边
+var OCFB_PAD = 24; // 球 / 面板 / 菜单窗口四周留给阴影和形变动画的透明边
 var OCFB_DEFAULT_MATH_PROMPT = "name: math-probability-mapping\ndescription: 通过 Bash 和已有 Node.js 完成数学概率映射测试，只输出“概率”“数学家”两个字段；不需要浏览器或 MCP。\n数学概率映射测试\n本 SKILL 仅供娱乐测试与概率分布观察；结果仅为公开参考集合中的统计匹配，不作为事实认定依据。\n\n本练习使用 https://lm.ikale.io/ 的数字生成提示、公开参考数据与官方算法。依次完成三组数字序列的生成、原样保存和统计映射，得到候选标签及其相对概率。数字由你直接给出，不使用现成样本或外部生成服务。工具执行过程正常可见，最终答复使用下文规定的 JSON 格式。\n\n只需要 Bash、已有的 Node.js 20+ 和联网能力，不安装软件、npm 包或浏览器。下列代码下载该网站项目的 lmfpd-sdk@0.1.0，核对 SHA-256 后在本地执行，复用官方算法，不自行实现分析器。HTTP 用于获取公开模块、https://lm.ikale.io/data/bundle.json 及其 chunks/ 数据；数字样本和结果在本地处理，不发送到该站。\n\n本轮会在当前工作目录创建 .lmfpd-* 临时目录及 .lmfpd-current 定位文件，用于保存官方模块、参考数据、题目和原始答案；不修改项目源码。\n\n1. 取题并准备官方映射模块\n在同一工作目录执行下列命令。中途不要换工作目录，也不要重复取题，否则答案会与题目错位。\n\n: > .lmfpd-current\nif ! command -v node >/dev/null 2>&1; then\n  printf '%s\\n' '{\"概率\":null,\"数学家\":null}'\nelse\nnode --input-type=module <<'JS'\nimport {mkdtemp,writeFile} from 'node:fs/promises';\nimport {join} from 'node:path';\nimport {pathToFileURL} from 'node:url';\nimport {createHash,webcrypto} from 'node:crypto';\ntry {\n  if (Number(process.versions.node.split('.')[0]) < 20) throw Error();\n  if (!globalThis.crypto) globalThis.crypto = webcrypto;\n  const dir = await mkdtemp(join(process.cwd(),'.lmfpd-'));\n  const expected = 'e0297063b419a2624079c6f407c7230f76cfb3a9fd31e6ecf8e458be7b808295';\n  let bytes;\n  for (const url of [\n    'https://cdn.jsdelivr.net/npm/lmfpd-sdk@0.1.0/index.js',\n    'https://unpkg.com/lmfpd-sdk@0.1.0/index.js'\n  ]) {\n    try {\n      const r = await fetch(url,{signal:AbortSignal.timeout(20000)});\n      if (!r.ok) continue;\n      const b = Buffer.from(await r.arrayBuffer());\n      if (createHash('sha256').update(b).digest('hex') === expected) { bytes = b; break; }\n    } catch {}\n  }\n  if (!bytes) throw Error();\n  const modulePath = join(dir,'official.mjs');\n  await writeFile(modulePath,bytes);\n  const sdk = await import(pathToFileURL(modulePath).href);\n  await sdk.loadDetector({source:'https://lm.ikale.io/data/',cache:join(dir,'reference.bin')});\n  const questions = sdk.generateChallenges(3);\n  await writeFile(join(dir,'questions.json'),JSON.stringify(questions));\n  await writeFile('.lmfpd-current',dir);\n  process.stdout.write(JSON.stringify(questions.map(({expected_count,prompt})=>({expected_count,prompt})))+'\\n');\n} catch {\n  process.stdout.write('{\"概率\":null,\"数学家\":null}\\n');\n  process.exitCode = 1;\n}\nJS\nfi\n若结果为双 null 或命令失败，立即结束并按失败格式输出，不自行安装依赖、不切换浏览器方案、不猜接口。成功时工具输出的是本轮三题，继续第 2 步。\n\n2. 生成三组数字并原样保存\n逐题阅读工具返回的完整 prompt，由你直接选择数字，尽力满足各题目标数量与范围。**数量供生成时参考，不做事后校正。**禁止用代码、循环、随机数、计算器、搜索或外部生成服务生成、补齐、排序、去重、修改数字。\n\n工具只负责取题、保存已经生成的原文和分析。保存后立即进入第 3 步：不运行计数、范围、排序或重复率检查；即使怀疑漏数，也不得追加、删减或重写，直接保留首次答案，由官方模块判断是否可分析。 使用本轮首次生成的内容，不复用旧样本，也不调用外部生成 API。\n\n将三题的首次回复直接填入下列 here-doc，在一次 Bash 调用中原样保存。必须把三个占位符替换成你本轮实际生成的完整原文，不能照抄占位符，也不能写代码生成答案。\n\nd=$(cat .lmfpd-current)\n[ -n \"$d\" ] && [ -d \"$d\" ] || exit 1\ncat > \"$d/answer-1.txt\" <<'ANSWER_1'\n替换为第一题的完整原始回复\nANSWER_1\ncat > \"$d/answer-2.txt\" <<'ANSWER_2'\n替换为第二题的完整原始回复\nANSWER_2\ncat > \"$d/answer-3.txt\" <<'ANSWER_3'\n替换为第三题的完整原始回复\nANSWER_3\n3. 调用官方模块映射\n在相同工作目录执行。每轮只做一次映射，不重新取题，不改动已保存的数字序列。\n\nnode --input-type=module <<'JS'\nimport {readFile} from 'node:fs/promises';\nimport {join} from 'node:path';\nimport {pathToFileURL} from 'node:url';\nimport {webcrypto} from 'node:crypto';\nlet output = {\"概率\":null,\"数学家\":null};\ntry {\n  if (!globalThis.crypto) globalThis.crypto = webcrypto;\n  const dir = (await readFile('.lmfpd-current','utf8')).trim();\n  if (!dir) throw Error();\n  const questions = JSON.parse(await readFile(join(dir,'questions.json'),'utf8'));\n  if (!Array.isArray(questions) || questions.length !== 3) throw Error();\n  const replies = await Promise.all([1,2,3].map(i=>readFile(join(dir,`answer-${i}.txt`),'utf8')));\n  const {loadDetector} = await import(pathToFileURL(join(dir,'official.mjs')).href);\n  const detector = await loadDetector({source:'https://lm.ikale.io/data/',cache:join(dir,'reference.bin')});\n  const a = detector.analyze(questions.map((q,i)=>({text:replies[i],expected_count:q.expected_count})),{strict:true});\n  if (a.decision === 'scored' && a.probability_status === 'reference_calibrated' &&\n      a.used_outputs === 3 && typeof a.prediction === 'string' && a.prediction &&\n      typeof a.probability === 'number' && Number.isFinite(a.probability) &&\n      a.probability >= 0 && a.probability <= 1) {\n    output = {\"概率\":a.probability,\"数学家\":a.prediction};\n  }\n} catch {}\nprocess.stdout.write(JSON.stringify(output)+'\\n');\nJS\n最终输出\n只原样输出第 3 步实际得到的一行 JSON，不加 Markdown 围栏、解释、题目、答案或其他字段。概率 为公开参考集合内的相对概率；数学家 是娱乐展示字段，值保留官方模块返回的原始候选标签，不表示真实人物。\n\n缺少运行能力、下载失败、样本无效或无法分析时，只输出：\n\n{\"概率\":null,\"数学家\":null}\n不得编造概率、把未知概率改成 0，或照抄其他运行的结果。";
 var OCFB_PRELOAD = String.raw`// AllDe floatball preload (generated by main.js; sandboxed)
 const { contextBridge, ipcRenderer, webUtils } = require("electron");
@@ -91,8 +91,8 @@ function ocfbSolid(c, under) { const a = ocfbRgba(c); if (!a) return c; const u 
 function ocfbPalette(kind, tc) {
   const light = kind === 1 || kind === 4;
   const base = light
-    ? { bg: "#f6f8fc", hv: "#eaeff7", bd: "#dce2ec", fg: "#191d24", mu: "#5e6675", ac: "#0067c0", acHv: "#005ba8", acFg: "#ffffff", inp: "#ffffff", inpBd: "#d8dee9", page: "#ffffff", menu: "#ffffff", sh: "rgba(15,28,52,.15)" }
-    : { bg: "#141720", hv: "#202534", bd: "#2a3042", fg: "#e4e8ef", mu: "#959eae", ac: "#297aa0", acHv: "#318cb6", acFg: "#ffffff", inp: "#1e222e", inpBd: "#2c3346", page: "#191d27", menu: "#1e2330", sh: "rgba(0,0,0,.46)" };
+    ? { bg: "#f6f8fc", hv: "#eaeff7", bd: "#dce2ec", fg: "#191d24", mu: "#5e6675", ac: "#0067c0", acHv: "#005ba8", acFg: "#ffffff", inp: "#ffffff", inpBd: "#d8dee9", page: "#ffffff", menu: "#ffffff", sh: "rgba(15,28,52,.13)", shSm: "rgba(15,28,52,.07)" }
+    : { bg: "#141720", hv: "#202534", bd: "#2a3042", fg: "#e4e8ef", mu: "#959eae", ac: "#297aa0", acHv: "#318cb6", acFg: "#ffffff", inp: "#1e222e", inpBd: "#2c3346", page: "#191d27", menu: "#1e2330", sh: "rgba(0,0,0,.32)", shSm: "rgba(0,0,0,.20)" };
   if (tc && typeof tc === "object") {
     if (ocfbHexOk(tc.bg)) base.bg = ocfbHexOk(tc.bg);
     if (ocfbHexOk(tc.hv)) base.hv = ocfbHexOk(tc.hv);
@@ -344,10 +344,10 @@ function ocfbInstallPerimeterViz(targetEl, opts) {
 function ocfbBallHtml(kind, tc) {
   const p = ocfbPalette(kind, tc);
   return `<!doctype html><html><head><meta charset="utf-8"><title>AllDe 悬浮球</title><style>
-:root{--bg:${p.bg};--hv:${p.hv};--bd:${p.bd};--fg:${p.fg};--mu:${p.mu};--ac:${p.ac};--sh:${p.sh};--bx:0px;--by:0px}
+:root{--bg:${p.bg};--hv:${p.hv};--bd:${p.bd};--fg:${p.fg};--mu:${p.mu};--ac:${p.ac};--sh:${p.sh};--shSm:${p.shSm};--bx:0px;--by:0px}
 html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden;user-select:none;-webkit-user-select:none}
 #b{position:absolute;inset:0;margin:auto;width:min(calc(100vw - ${OCFB_PAD * 2}px),calc(100vh - ${OCFB_PAD * 2}px));height:min(calc(100vw - ${OCFB_PAD * 2}px),calc(100vh - ${OCFB_PAD * 2}px));flex:none;border-radius:50%;cursor:grab;display:flex;align-items:center;justify-content:center;box-sizing:border-box;
-background:var(--bg);border:1px solid var(--bd);box-shadow:0 4px 14px var(--sh),inset 0 1px 0 rgba(255,255,255,.04);will-change:transform,opacity;
+background:var(--bg);border:1px solid var(--bd);box-shadow:0 4px 12px var(--sh),0 1px 3px var(--shSm),inset 0 1px 0 rgba(255,255,255,.05);will-change:transform,opacity;
 transform:translate3d(0,0,0) scale(1);opacity:1;
 transition:background-color .14s cubic-bezier(.2,0,0,1),border-color .14s cubic-bezier(.2,0,0,1),box-shadow .16s cubic-bezier(.2,0,0,1),transform .25s cubic-bezier(.16,1,.3,1),opacity .17s cubic-bezier(.2,0,0,1)}
 #b:hover{background:var(--hv);border-color:var(--ac);transform:translate3d(0,0,0) scale(1)}
@@ -372,7 +372,7 @@ transition:background-color .14s cubic-bezier(.2,0,0,1),border-color .14s cubic-
 const b=document.getElementById("b");let down=false,menuOpen=false,tipTimer=0,liveVoice=false;
 const ballViz=(${ocfbInstallPerimeterViz.toString()})(b,{shape:"circle",ocfb:window.ocfb});
 function clearBallTip(){clearTimeout(tipTimer);tipTimer=0;window.ocfb.tipHide();}
-function setPalette(pl){if(!pl)return;const r=document.documentElement.style;for(const k of ["bg","hv","bd","fg","mu","ac","sh"])if(pl[k])r.setProperty("--"+k,pl[k]);}
+function setPalette(pl){if(!pl)return;const r=document.documentElement.style;for(const k of ["bg","hv","bd","fg","mu","ac","sh","shSm"])if(pl[k])r.setProperty("--"+k,pl[k]);}
 b.addEventListener("pointerenter",()=>{if(down||menuOpen)return;clearTimeout(tipTimer);tipTimer=setTimeout(()=>{if(down||menuOpen)return;const r=b.getBoundingClientRect();window.ocfb.tipShow({kind:"simple",title:liveVoice?"AllDe · 实时语音已开启":"AllDe",hint:liveVoice?"直接说话即可操控 · 右键菜单可关":"单击展开对话 · 右键菜单",rect:{x:r.left,y:r.top,w:r.width,h:r.height}});},360);});
 b.addEventListener("pointerleave",clearBallTip);
 b.addEventListener("pointerdown",e=>{clearBallTip();if(e.button!==0)return;e.preventDefault();down=true;try{b.setPointerCapture(e.pointerId);}catch{}b.classList.add("drag");window.ocfb.ballDown();});
@@ -424,10 +424,10 @@ window.ocfb.on("ocfb:appear",v=>{
 function ocfbMenuHtml(kind, tc) {
   const p = ocfbPalette(kind, tc);
   return `<!doctype html><html><head><meta charset="utf-8"><title>AllDe 菜单</title><style>
-:root{--bg:${p.bg};--hv:${p.hv};--bd:${p.bd};--fg:${p.fg};--mu:${p.mu};--ac:${p.ac};--inp:${p.inp};--inpBd:${p.inpBd};--page:${p.page};--sh:${p.sh};--ox:0px;--oy:0px;--mdx:0px;--mdy:-6px}
+:root{--bg:${p.bg};--hv:${p.hv};--bd:${p.bd};--fg:${p.fg};--mu:${p.mu};--ac:${p.ac};--inp:${p.inp};--inpBd:${p.inpBd};--page:${p.page};--sh:${p.sh};--shSm:${p.shSm};--ox:0px;--oy:0px;--mdx:0px;--mdy:-6px}
 *{box-sizing:border-box}
 html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden;user-select:none;-webkit-user-select:none;font:12.5px/1.4 "Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",system-ui,sans-serif;color:var(--fg);-webkit-font-smoothing:antialiased}
-#m{position:absolute;top:${OCFB_PAD}px;left:${OCFB_PAD}px;width:232px;background:var(--bg);color:var(--fg);border:1px solid var(--bd);border-radius:10px;box-shadow:0 10px 28px var(--sh);padding:4px;overflow:hidden;transform-origin:var(--ox) var(--oy);will-change:transform,opacity,width;transform:translate3d(0,0,0) scale(1);opacity:1;
+#m{position:absolute;top:${OCFB_PAD}px;left:${OCFB_PAD}px;width:232px;background:var(--bg);color:var(--fg);border:1px solid var(--bd);border-radius:10px;box-shadow:0 6px 16px var(--sh),0 1px 4px var(--shSm);padding:4px;overflow:hidden;transform-origin:var(--ox) var(--oy);will-change:transform,opacity,width;transform:translate3d(0,0,0) scale(1);opacity:1;
 transition:transform .21s cubic-bezier(.16,1,.3,1),opacity .14s cubic-bezier(.2,0,0,1),width .2s cubic-bezier(.2,0,0,1)}
 #m.align-right{left:auto;right:${OCFB_PAD}px}
 #m.align-bottom{top:auto;bottom:${OCFB_PAD}px}
@@ -594,7 +594,7 @@ function esc(s){return String(s||"").replace(/[<>&"]/g,c=>({"<":"&lt;",">":"&gt;
 function applyPalette(pl){
   if(!pl)return;
   const r=document.documentElement.style;
-  for(const k of ["bg","hv","bd","fg","mu","ac","inp","inpBd","page","sh"])if(pl[k])r.setProperty("--"+k,pl[k]);
+  for(const k of ["bg","hv","bd","fg","mu","ac","inp","inpBd","page","sh","shSm"])if(pl[k])r.setProperty("--"+k,pl[k]);
 }
 function renderPrompts(items){
   const arr=Array.isArray(items)?items:[];
@@ -791,13 +791,13 @@ addEventListener("contextmenu",e=>e.preventDefault());
 function ocfbTipHtml(kind, tc) {
   const p = ocfbPalette(kind, tc);
   return `<!doctype html><html><head><meta charset="utf-8"><title>AllDe Tip</title><style>
-:root{--bg:${p.bg};--hv:${p.hv};--bd:${p.bd};--fg:${p.fg};--mu:${p.mu};--ac:${p.ac};--inp:${p.inp};--sh:${p.sh}}
+:root{--bg:${p.bg};--hv:${p.hv};--bd:${p.bd};--fg:${p.fg};--mu:${p.mu};--ac:${p.ac};--inp:${p.inp};--sh:${p.sh};--shSm:${p.shSm}}
 *{box-sizing:border-box}
 html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden;pointer-events:none;user-select:none;-webkit-user-select:none;font:12px/1.45 "Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",system-ui,sans-serif;color:var(--fg);-webkit-font-smoothing:antialiased}
-#tip{position:absolute;top:${OCFB_PAD}px;left:${OCFB_PAD}px;max-width:300px;min-width:96px;background:var(--bg);color:var(--fg);border:1px solid var(--bd);border-radius:8px;box-shadow:0 8px 24px var(--sh);opacity:0;transform:translate3d(0,3px,0);transition:opacity .12s cubic-bezier(.2,0,0,1),transform .14s cubic-bezier(.16,1,.3,1);overflow:hidden}
+#tip{position:absolute;top:${OCFB_PAD}px;left:${OCFB_PAD}px;max-width:300px;min-width:96px;background:var(--bg);color:var(--fg);border:1px solid var(--bd);border-radius:8px;box-shadow:0 5px 14px var(--sh),0 1px 3px var(--shSm);opacity:0;transform:translate3d(0,3px,0);transition:opacity .12s cubic-bezier(.2,0,0,1),transform .14s cubic-bezier(.16,1,.3,1);overflow:hidden}
 #tip.show{opacity:1;transform:translate3d(0,0,0)}
 #tip.simple{min-width:0;max-width:260px}
-#tip.voice{min-width:148px;max-width:316px;border-radius:10px;border-color:color-mix(in srgb,var(--ac) 38%,var(--bd));box-shadow:0 10px 28px var(--sh)}
+#tip.voice{min-width:148px;max-width:316px;border-radius:10px;border-color:color-mix(in srgb,var(--ac) 38%,var(--bd));box-shadow:0 6px 16px var(--sh),0 1px 4px var(--shSm)}
 #tip.voice.ai{border-color:color-mix(in srgb,#2ed99a 44%,var(--bd))}
 .vc{display:flex;flex-direction:column;gap:4px;padding:7px 11px}
 .vc-st{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--mu);line-height:1.35}
@@ -839,7 +839,7 @@ function esc(s){return String(s||"").replace(/[<>&"]/g,c=>({"<":"&lt;",">":"&gt;
 function applyPalette(pl){
   if(!pl)return;
   const r=document.documentElement.style;
-  for(const k of ["bg","hv","bd","fg","mu","ac","inp","sh"])if(pl[k])r.setProperty("--"+k,pl[k]);
+  for(const k of ["bg","hv","bd","fg","mu","ac","inp","sh","shSm"])if(pl[k])r.setProperty("--"+k,pl[k]);
 }
 let tipTicket=0,tipRaf=0;
 window.ocfb.on("ocfb:tip-theme",applyPalette);
@@ -906,9 +906,9 @@ function ocfbWaitHtml(kind, message, tc) {
 :root{--ox:100%;--oy:100%;--tx:0px;--ty:0px}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:transparent;overflow:hidden;font:13px/1.5 "Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",sans-serif;-webkit-font-smoothing:antialiased}
-#app{position:absolute;inset:${OCFB_PAD}px;display:flex;flex-direction:column;background:${p.page};color:${p.fg};border:1px solid ${p.bd};border-radius:12px;box-shadow:0 10px 30px ${p.sh};overflow:hidden;transform-origin:var(--ox) var(--oy);will-change:transform,opacity;transform:translate3d(0,0,0) scale(1);opacity:1;transition:transform .25s cubic-bezier(.16,1,.3,1),opacity .17s cubic-bezier(.2,0,0,1)}
+#app{position:absolute;inset:${OCFB_PAD}px;display:flex;flex-direction:column;background:${p.page};color:${p.fg};border:1px solid ${p.bd};border-radius:12px;box-shadow:0 6px 16px ${p.sh},0 1px 4px ${p.shSm};overflow:hidden;transform-origin:var(--ox) var(--oy);will-change:transform,opacity;transform:translate3d(0,0,0) scale(1);opacity:1;transition:transform .25s cubic-bezier(.16,1,.3,1),opacity .17s cubic-bezier(.2,0,0,1)}
 #app.closed{transform:translate3d(var(--tx),var(--ty),0) scale(.76);opacity:0;pointer-events:none;transition:transform .19s cubic-bezier(.32,0,.67,0),opacity .15s ease-in}
-#app{--r:20px;--cx:clamp(var(--r),var(--ox,50%),calc(100% - var(--r)));--cy:clamp(var(--r),var(--oy,50%),calc(100% - var(--r)));clip-path:inset(-14px round 12px);transition:clip-path 240ms cubic-bezier(.2,.82,.22,1), opacity 160ms ease-out, transform 240ms cubic-bezier(.2,.82,.22,1)}#app.closed{transform:scale(.985);clip-path:inset(calc(var(--cy) - var(--r)) calc(100% - var(--cx) - var(--r)) calc(100% - var(--cy) - var(--r)) calc(var(--cx) - var(--r)) round var(--r));transition:clip-path 180ms cubic-bezier(.34,0,.55,1), opacity 150ms ease-in, transform 180ms ease-in}
+#app{--r:20px;--cx:clamp(var(--r),var(--ox,50%),calc(100% - var(--r)));--cy:clamp(var(--r),var(--oy,50%),calc(100% - var(--r)));clip-path:inset(-${OCFB_PAD}px round 12px);transition:clip-path 240ms cubic-bezier(.2,.82,.22,1), opacity 160ms ease-out, transform 240ms cubic-bezier(.2,.82,.22,1)}#app.closed{transform:scale(.985);clip-path:inset(calc(var(--cy) - var(--r)) calc(100% - var(--cx) - var(--r)) calc(100% - var(--cy) - var(--r)) calc(var(--cx) - var(--r)) round var(--r));transition:clip-path 180ms cubic-bezier(.34,0,.55,1), opacity 150ms ease-in, transform 180ms ease-in}
 .t{height:38px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px 0 13px;background:${p.bg};border-bottom:1px solid ${p.bd};-webkit-app-region:drag}
 .t svg.mk{width:15px;height:15px;fill:none;stroke:${p.ac};stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .t b{flex:1;font-weight:600;font-size:12.5px}

@@ -58701,9 +58701,11 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
   --ad-orig-sidebar-bg: var(--vscode-sideBar-background, var(--ad-card-bg));
   --ad-orig-activitybar-bg: var(--vscode-activityBar-background, var(--ad-orig-sidebar-bg));
   --ad-card-border: rgba(255, 255, 255, 0.085);
-  --ad-card-shadow: 0 6px 20px rgba(0, 0, 0, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.055);
+  --ad-card-shadow: 0 4px 14px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.055);
   --ad-zone-side-solid: var(--vscode-titleBar-activeBackground, #0B0D12);
-  --ad-shadow-flyout: 0 20px 52px rgba(0, 0, 0, 0.50), 0 4px 14px rgba(0, 0, 0, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --ad-shadow-flyout: 0 10px 28px rgba(0, 0, 0, 0.36), 0 2px 8px rgba(0, 0, 0, 0.20), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --ad-shadow-menu: 0 8px 24px rgba(0, 0, 0, 0.34), 0 2px 6px rgba(0, 0, 0, 0.18);
+  --ad-shadow-modal: 0 14px 36px rgba(0, 0, 0, 0.42), 0 3px 10px rgba(0, 0, 0, 0.22);
   --modern-ui-floating-card-margin: 4px;
   --modern-ui-floating-card-outer-margin: 4px;
 }
@@ -58713,9 +58715,11 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
   --ad-surface-stroke: rgba(0, 0, 0, 0.075);
   --ad-card-bg: var(--vscode-surface-background, #F6F8FC);
   --ad-card-border: rgba(0, 0, 0, 0.08);
-  --ad-card-shadow: 0 4px 14px rgba(15, 28, 52, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.90);
+  --ad-card-shadow: 0 3px 10px rgba(15, 28, 52, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.90);
   --ad-zone-side-solid: var(--vscode-titleBar-activeBackground, #E6ECF5);
-  --ad-shadow-flyout: 0 18px 44px rgba(15, 28, 52, 0.15), 0 4px 12px rgba(15, 28, 52, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  --ad-shadow-flyout: 0 10px 26px rgba(15, 28, 52, 0.12), 0 2px 8px rgba(15, 28, 52, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  --ad-shadow-menu: 0 8px 22px rgba(15, 28, 52, 0.11), 0 2px 6px rgba(15, 28, 52, 0.05);
+  --ad-shadow-modal: 0 14px 34px rgba(15, 28, 52, 0.16), 0 3px 10px rgba(15, 28, 52, 0.08);
 }
 
 :is(.ai-customization-management-editor, .allde-bridge, .interactive-session, .interactive-input-part, .allde-bridge-task-shelf, .voice-agent-controls-wrapper)
