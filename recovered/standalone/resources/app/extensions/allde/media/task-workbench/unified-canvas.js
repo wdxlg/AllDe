@@ -5440,6 +5440,59 @@
           entry.body.append(el('div', '等待连接预览通道…', 'vc-empty'));
           return;
         }
+        if (kind === 'image') {
+          // 纯净无框图片直出（与 Chat 内图片预览同路：无马赛克底、按真实宽高比自适应尺寸、拖拽本体直接移动）
+          const img = document.createElement('img');
+          img.className = 'vc-pure-img';
+          img.alt = entry.item.title || basenameOf(entry.item.path) || '';
+          img.decoding = 'async';
+          img.draggable = false;
+          entry.body.append(img);
+          const formatBytes = (b) => {
+            if (!Number.isFinite(b) || b <= 0) return '';
+            if (b < 1024) return `${b} B`;
+            if (b < 1024 * 1024) return `${(b / 1024).toFixed(b < 10240 ? 1 : 0)} KB`;
+            return `${(b / (1024 * 1024)).toFixed(1)} MB`;
+          };
+          let resolvedSize = 0;
+          img.onload = () => {
+            const nw = img.naturalWidth || 0;
+            const nh = img.naturalHeight || 0;
+            if (nw > 0 && nh > 0) {
+              entry.aspectRatio = nw / nh;
+              if (entry.metaEl) {
+                entry.metaEl.textContent = [`${nw}×${nh}`, formatBytes(resolvedSize)].filter(Boolean).join(' · ');
+              }
+              const g = layout.get(entry.key);
+              if (g && !entry.userResized) {
+                const maxW = 340;
+                const maxH = 280;
+                let scale = Math.min(1, maxW / nw, maxH / nh);
+                if (nw * scale < 120 && nh * scale < 120) {
+                  scale = Math.min(160 / Math.max(nw, nh), 2);
+                }
+                g.w = Math.max(96, Math.round(nw * scale));
+                g.h = Math.max(64, Math.round(nh * scale));
+                const rec = importedAssets.get(entry.key);
+                if (rec) { rec.w = g.w; rec.h = g.h; }
+                applyCardGeom(entry);
+                updateConnectors();
+              }
+            }
+          };
+          img.onerror = () => {
+            entry.body.replaceChildren(el('div', '图片无法预览', 'vc-empty'));
+          };
+          host.resolve(entry.item.path).then((r) => {
+            if (!r || !r.ok || !r.url) throw new Error(r?.error || '文件不存在');
+            resolvedSize = typeof r.size === 'number' ? r.size : 0;
+            const sep = r.url.includes('?') ? '&' : '?';
+            img.src = bust ? `${r.url}${sep}t=${bust}` : r.url;
+          }).catch((err) => {
+            entry.body.replaceChildren(el('div', '图片加载失败：' + String(err?.message || err), 'vc-empty'));
+          });
+          return;
+        }
         const ref = { path: entry.item.path, updatedAt: bust || entry.item.updatedAt || Date.now() };
         if (kind === 'html' || kind === 'pdf') {
           const node = R.render(ref, host, { height: '100%', headless: true, fresh: Boolean(bust) });
@@ -5934,44 +5987,56 @@
           card.append(body);
         }
       } else {
-        // 大空间/渲染预览节点（图片/HTML/关卡视觉/视频/PDF）：无冗余标题栏，左右上角悬停浮显操作（类似 Chat）
-        const dragStrip = el('div', null, 'vc-drag-strip');
-        dragStrip.title = '拖动移动节点';
-        const floatTL = el('div', null, 'vc-float-tl');
-        const badge = el('span', meta.badge, 'vc-card-badge is-' + meta.kind);
-        floatTL.append(badge, title, ownerTag);
+        // 大空间/渲染预览节点（图片/HTML/关卡视觉/视频/PDF）：走与 Chat 图片预览同一套顶部渐变悬停栏（不显示类型徽章、只保留该类型真正有用的按钮）
+        const hoverTop = el('div', null, 'vc-media-hover-top');
+        const infoBox = el('div', null, 'vc-media-hover-info');
+        title.className = 'vc-media-hover-name';
+        const metaEl = el('div', '', 'vc-media-hover-meta');
+        if (ownerTag.textContent) metaEl.textContent = ownerTag.textContent;
+        infoBox.append(title, metaEl);
+        card._metaEl = metaEl;
 
-        const floatTR = el('div', null, 'vc-float-tr');
-        btnRefresh = !isDerived ? el('button', '↻', 'vc-card-btn is-subtle') : null;
-        if (btnRefresh) {
+        const actBox = el('div', null, 'vc-media-hover-actions');
+        const isImg = meta.kind === 'image';
+        const isVid = meta.kind === 'video';
+        const isPdf = meta.kind === 'pdf';
+        const isHtml = meta.kind === 'html';
+        const isHtmlVis = meta.kind === 'html-visuals';
+
+        if (isHtml) {
+          btnRefresh = el('button', '↻', 'vc-media-glass-btn');
           btnRefresh.type = 'button';
           btnRefresh.title = '刷新预览';
+          actBox.append(btnRefresh);
         }
-        btnExpand = !isDerived ? el('button', '⛶', 'vc-card-btn is-subtle') : null;
-        if (btnExpand) {
+        if (isImg || isVid || isPdf || isHtml) {
+          btnExpand = el('button', '⛶', 'vc-media-glass-btn');
           btnExpand.type = 'button';
-          btnExpand.title = meta.editable ? '大屏预览与快速编辑' : '大屏预览';
+          btnExpand.title = isImg ? '查看大图' : (meta.editable ? '大屏预览与快速编辑' : '大屏预览');
+          actBox.append(btnExpand);
         }
-        btnOpen = el('button', '✎', 'vc-card-btn is-subtle');
-        btnOpen.type = 'button';
-        btnOpen.title = '在编辑器中打开编辑';
-        btnReveal = !isDerived ? el('button', '⌕', 'vc-card-btn is-subtle') : null;
-        if (btnReveal) {
+        if (isHtml || isHtmlVis) {
+          btnOpen = el('button', '✎', 'vc-media-glass-btn');
+          btnOpen.type = 'button';
+          btnOpen.title = '在编辑器中打开源码';
+          actBox.append(btnOpen);
+        }
+        if (isImg || isVid || isPdf) {
+          btnReveal = el('button', '⌕', 'vc-media-glass-btn');
           btnReveal.type = 'button';
           btnReveal.title = '在文件夹中定位素材';
+          actBox.append(btnReveal);
         }
-        btnFold = el('button', null, 'vc-card-btn is-fold');
-        btnFold.type = 'button';
-        btnFold.title = '收起预览';
-        btnFold.setAttribute('aria-expanded', 'true');
-        btnFold.innerHTML = '<svg class="vc-fold-chev" width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2.75 4.5L6 7.75L9.25 4.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-        if (btnRefresh) floatTR.append(btnRefresh);
-        if (btnExpand) floatTR.append(btnExpand);
-        floatTR.append(btnOpen);
-        if (btnReveal) floatTR.append(btnReveal);
-        floatTR.append(btnFold);
-        if (item.isUserAsset) {
-          const btnDel = el('button', '✕', 'vc-card-btn is-subtle');
+        if (isHtml || isHtmlVis || isPdf) {
+          btnFold = el('button', null, 'vc-media-glass-btn is-fold');
+          btnFold.type = 'button';
+          btnFold.title = '收起预览';
+          btnFold.setAttribute('aria-expanded', 'true');
+          btnFold.innerHTML = '<svg class="vc-fold-chev" width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2.75 4.5L6 7.75L9.25 4.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+          actBox.append(btnFold);
+        }
+        if (item.isUserAsset && (isImg || isVid)) {
+          const btnDel = el('button', '✕', 'vc-media-glass-btn');
           btnDel.type = 'button';
           btnDel.title = '从画布移除此素材节点（不删除本地文件）';
           btnDel.addEventListener('click', ev => {
@@ -5980,45 +6045,18 @@
             persistImportedAssets();
             sync(lastSyncItems, lastNodePos);
           });
-          floatTR.append(btnDel);
+          actBox.append(btnDel);
         }
+        hoverTop.append(infoBox, actBox);
         resize = el('div', null, 'vc-card-resize');
         resize.title = '拖动缩放预览卡片';
-        card.append(body, dragStrip, floatTL, floatTR, resize);
-        dragHandleEl = meta.kind === 'image' ? card : dragStrip;
-        // 左上角标题胶囊也可直接拖动
-        if (dragHandleEl !== card) {
-          floatTL.addEventListener('pointerdown', ev => {
-            if (ev.button !== 0 || ev.target.closest('button')) return;
-            ev.preventDefault();
+        card.append(body, hoverTop, resize);
+        dragHandleEl = isImg ? card : hoverTop;
+        if (isImg) {
+          body.addEventListener('dblclick', ev => {
+            if (ev.target.closest('button, .vc-port-out, .vc-card-resize')) return;
             ev.stopPropagation();
-            const g = layout.get(key);
-            if (!g) return;
-            manualKeys.add(key);
-            dragState = { mode: 'move', key, sx: ev.clientX, sy: ev.clientY, orig: { ...g } };
-            card.classList.add('is-dragging');
-            try { floatTL.setPointerCapture(ev.pointerId); } catch {}
-          });
-          floatTL.addEventListener('pointermove', ev => {
-            if (!dragState || dragState.mode !== 'move' || dragState.key !== key) return;
-            const k = getView().k || 1;
-            const g = layout.get(key);
-            g.x = Math.round(dragState.orig.x + (ev.clientX - dragState.sx) / k);
-            g.y = Math.round(dragState.orig.y + (ev.clientY - dragState.sy) / k);
-            applyCardGeom(entry);
-            if (entry.item.groupId) updateVisualGroupBounds(entry.item.groupId);
-            updateConnectors();
-          });
-          floatTL.addEventListener('pointerup', () => {
-            if (!dragState || dragState.key !== key) return;
-            dragState = null;
-            card.classList.remove('is-dragging');
-            if (importedAssets.has(key)) persistImportedAssets();
-          });
-          floatTL.addEventListener('pointercancel', () => {
-            if (!dragState || dragState.key !== key) return;
-            dragState = null;
-            card.classList.remove('is-dragging');
+            openVisualModal(entry.item, getHost());
           });
         }
       }
@@ -6087,7 +6125,7 @@
         });
       }
 
-      const entry = { key, item, meta, el: card, title, ownerTag, btnFold, body, rev: item.updatedAt || 0 };
+      const entry = { key, item, meta, el: card, title, ownerTag, metaEl: card._metaEl || null, btnFold, body, rev: item.updatedAt || 0, aspectRatio: 0, userResized: false };
 
       if (btnRefresh) btnRefresh.addEventListener('click', ev => { ev.stopPropagation(); renderCardBody(entry, Date.now()); });
       if (btnExpand) btnExpand.addEventListener('click', ev => { ev.stopPropagation(); openVisualModal(entry.item, getHost()); });
@@ -6156,8 +6194,17 @@
           if (!dragState || dragState.mode !== 'resize' || dragState.key !== key) return;
           const k = getView().k || 1;
           const g = layout.get(key);
-          g.w = Math.max(180, Math.min(960, Math.round(dragState.orig.w + (ev.clientX - dragState.sx) / k)));
-          g.h = Math.max(96, Math.min(760, Math.round(dragState.orig.h + (ev.clientY - dragState.sy) / k)));
+          entry.userResized = true;
+          const rawW = Math.max(96, Math.min(960, Math.round(dragState.orig.w + (ev.clientX - dragState.sx) / k)));
+          if (meta.kind === 'image' && entry.aspectRatio > 0 && !ev.shiftKey) {
+            g.w = rawW;
+            g.h = Math.max(64, Math.min(760, Math.round(rawW / entry.aspectRatio)));
+          } else {
+            g.w = Math.max(160, rawW);
+            g.h = Math.max(96, Math.min(760, Math.round(dragState.orig.h + (ev.clientY - dragState.sy) / k)));
+          }
+          const rec = importedAssets.get(key);
+          if (rec) { rec.w = g.w; rec.h = g.h; }
           applyCardGeom(entry);
           updateConnectors();
         });
