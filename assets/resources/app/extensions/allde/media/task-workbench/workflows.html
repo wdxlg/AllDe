@@ -389,7 +389,7 @@ mark{background:color-mix(in srgb,#f5c518 40%,transparent);color:inherit;border-
           <div class="bp-detail-top">
             <div class="bp-detail-titlewrap">
               <h2 class="wk-ellipsis" id="bp-name"></h2>
-              <span class="bp-status-pill" id="bp-status-pill" hidden></span>
+              <span class="bp-status-text" id="bp-status-pill" hidden></span>
             </div>
             <div class="bp-detail-actions">
               <button type="button" class="wk-btn ghost sm" id="bp-ro-badge" title="当前节点为只读（点击切换为可写）" hidden><span class="codicon codicon-lock" aria-hidden="true"></span>只读</button>
@@ -399,9 +399,9 @@ mark{background:color-mix(in srgb,#f5c518 40%,transparent);color:inherit;border-
             </div>
           </div>
           <div class="wk-tabs-inline bp-detail-tabs" role="tablist" aria-label="节点内容">
-            <button class="wk-tab" id="bp-chat-tab" role="tab" aria-controls="bp-chat-slot" data-tab="chat" aria-selected="true"><span class="codicon codicon-comment" aria-hidden="true"></span><span>对话</span></button>
-            <button class="wk-tab" id="bp-files-tab" role="tab" aria-controls="bp-log" data-tab="files" aria-selected="false" tabindex="-1"><span class="codicon codicon-file" aria-hidden="true"></span><span>文件</span><span class="wk-count" id="bp-file-count" hidden></span></button>
-            <button class="wk-tab" id="bp-tools-tab" role="tab" aria-controls="bp-log" data-tab="tools" aria-selected="false" tabindex="-1"><span class="codicon codicon-tools" aria-hidden="true"></span><span>活动</span><span class="wk-count" id="bp-note-count" hidden></span></button>
+            <button class="wk-tab" id="bp-chat-tab" role="tab" aria-controls="bp-chat-slot" data-tab="chat" aria-selected="true">对话</button>
+            <button class="wk-tab" id="bp-files-tab" role="tab" aria-controls="bp-log" data-tab="files" aria-selected="false" tabindex="-1">文件<span class="wk-count" id="bp-file-count" hidden></span></button>
+            <button class="wk-tab" id="bp-tools-tab" role="tab" aria-controls="bp-log" data-tab="tools" aria-selected="false" tabindex="-1">活动<span class="wk-count" id="bp-note-count" hidden></span></button>
           </div>
         </div>
         <div id="bp-chat-slot" class="bp-chat-slot bp-node-chat-slot" role="tabpanel" aria-labelledby="bp-chat-tab"></div>
