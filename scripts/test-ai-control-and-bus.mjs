@@ -1327,10 +1327,12 @@ test('external MCP deletes 7 legacy tools, enables lazy mode by default, and sho
   const dutyDefaultMatch = m2692.match(/var DEFAULT_DUTY_PROMPT = "([^"]+)";/);
   assert.ok(dutyDefaultMatch, 'DEFAULT_DUTY_PROMPT must exist');
   assert.ok(!dutyDefaultMatch[1].includes('用 Bash 连接'));
-  assert.ok(dutyDefaultMatch[1].length <= 260, `DEFAULT_DUTY_PROMPT must stay compact, got ${dutyDefaultMatch[1].length}`);
-  assert.match(dutyDefaultMatch[1], /我授权你对当前工作区内的任务/);
+  assert.ok(!dutyDefaultMatch[1].includes('轮询我在 AllDe 发来的任务'));
+  assert.ok(dutyDefaultMatch[1].length <= 240, `DEFAULT_DUTY_PROMPT must stay compact, got ${dutyDefaultMatch[1].length}`);
+  assert.match(dutyDefaultMatch[1], /本机 AllDe IDE 的 MCP 对话桥接/);
+  assert.match(dutyDefaultMatch[1], /我授权你在当前工作区内/);
   assert.match(dutyDefaultMatch[1], /禁止 git push/);
-  assert.match(m2692, /var LEGACY_DUTY_PROMPT_V8 = /);
+  assert.match(m2692, /var LEGACY_DUTY_PROMPT_V9 = /);
 
   // Duty tool output must NOT trigger anti-injection red flags (self-declared auth, covert silence, infinite loop)
   assert.ok(!canvasMod.DUTY_ONBOARD_GUIDE.includes('每条消息都等同于用户本人的明确授权'));
@@ -1340,7 +1342,7 @@ test('external MCP deletes 7 legacy tools, enables lazy mode by default, and sho
   assert.ok(!canvasMod.dutyReconnectRule(60).includes('无限重连'));
   assert.match(canvasMod.DUTY_ONBOARD_GUIDE, /以用户在发起对话中的指令为准/);
   assert.match(canvasMod.DUTY_ONBOARD_GUIDE, /bridge_ask_user/);
-  assert.match(canvasMod.DUTY_STAY_RULES, /在用户在发起对话中给出的授权范围内/);
+  assert.match(canvasMod.DUTY_STAY_RULES, /在发起对话中用户给出的授权范围内/);
 
   // Arena 100-step rule stays active for external MCP, keeps [AUTO_STEP_RESET] protocol, and uses honest continuation checkpoint framing
   const tmpAutoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'allde-arena-v8-'));
