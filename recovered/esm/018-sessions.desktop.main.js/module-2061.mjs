@@ -401,9 +401,10 @@ var AskQuestionsTool = class extends Disposable {
       detailedMessage: question.message,
       options: question.options?.map((opt) => {
         const alreadyRec = /(?:[（(]\s*(?:推荐|recommended)\s*[)）])\s*$/i.test(String(opt.label ?? ""));
+        const baseLabel = opt.label + (recommendedOptions.includes(opt) && !alreadyRec ? RECOMMENDED_TAG : "");
         return {
           id: opt.label,
-          label: (opt.description ? `${opt.label} - ${opt.description}` : opt.label) + (recommendedOptions.includes(opt) && !alreadyRec ? RECOMMENDED_TAG : ""),
+          label: opt.description ? `${baseLabel} - ${opt.description}` : baseLabel,
           value: opt.label
         };
       }),

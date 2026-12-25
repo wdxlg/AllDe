@@ -26,6 +26,37 @@ var MIN_CAROUSEL_MAX_HEIGHT = 80;
 
 var EXPANDABLE_CONTENT_SELECTOR = ".interactive-result-editor, .chat-markdown-part.rendered-markdown";
 
+var OC_PRETTY_CONFIRM_DOCS = /* @__PURE__ */ new WeakSet();
+function installOcPrettyConfirmStyle(doc) {
+  if (!doc || OC_PRETTY_CONFIRM_DOCS.has(doc)) return;
+  OC_PRETTY_CONFIRM_DOCS.add(doc);
+  const st = doc.createElement("style");
+  st.id = "oc-pretty-confirm-card-style";
+  st.textContent = [
+    ".chat-tool-confirmation-carousel { border-radius: 6px !important; border: 1px solid var(--vscode-widget-border, rgba(128,128,128,0.22)) !important; background: var(--vscode-editorWidget-background, var(--vscode-sideBar-background)) !important; box-shadow: none !important; margin: 4px 0 6px !important; overflow: hidden !important; }",
+    ".chat-tool-confirmation-carousel .chat-tool-carousel-overlay { padding: 6px 8px 0 !important; }",
+    ".chat-tool-confirmation-carousel .chat-tool-carousel-overlay .chat-card-icon-button { width: 22px !important; height: 22px !important; border-radius: 4px !important; background: transparent !important; border: none !important; color: var(--vscode-descriptionForeground) !important; }",
+    ".chat-tool-confirmation-carousel .chat-tool-carousel-overlay .chat-card-icon-button:hover { background: var(--vscode-toolbar-hoverBackground, rgba(128,128,128,0.16)) !important; color: var(--vscode-foreground) !important; }",
+    ".chat-tool-confirmation-carousel .chat-confirmation-widget-container { margin: 0 !important; padding: 0 !important; border: none !important; background: transparent !important; }",
+    ".chat-tool-confirmation-carousel .chat-confirmation-widget2 { margin: 0 !important; padding: 10px 12px !important; border: none !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; display: flex !important; flex-direction: column !important; gap: 6px !important; }",
+    ".chat-tool-confirmation-carousel .chat-confirmation-widget-title { margin: 0 !important; padding: 0 26px 0 0 !important; border: none !important; background: transparent !important; min-height: 20px !important; }",
+    ".chat-tool-confirmation-carousel .chat-confirmation-widget-title .chat-title, .chat-tool-confirmation-carousel .chat-confirmation-widget-title .rendered-markdown { font-size: 12.5px !important; font-weight: 600 !important; line-height: 1.4 !important; color: var(--vscode-foreground) !important; }",
+    ".chat-tool-confirmation-carousel .chat-confirmation-widget-title p { margin: 0 !important; }",
+    ".chat-tool-confirmation-carousel .chat-confirmation-widget-message-scrollable { margin: 0 !important; }",
+    ".chat-tool-confirmation-carousel .chat-confirmation-widget-message { padding: 0 !important; margin: 0 !important; font-size: 12px !important; line-height: 1.48 !important; color: var(--vscode-descriptionForeground) !important; }",
+    ".chat-tool-confirmation-carousel .chat-confirmation-widget-message:empty { display: none !important; }",
+    ".chat-tool-confirmation-carousel .chat-confirmation-widget-message .rendered-markdown > p { margin: 0 0 4px !important; }",
+    ".chat-tool-confirmation-carousel .chat-confirmation-widget-message .rendered-markdown > p:last-child { margin-bottom: 0 !important; }",
+    ".chat-tool-confirmation-carousel .chat-confirmation-widget-message .interactive-result-code-block { margin: 4px 0 0 !important; border-radius: 4px !important; border: 1px solid color-mix(in srgb, var(--vscode-widget-border, rgba(128,128,128,0.22)) 80%, transparent) !important; }",
+    ".chat-tool-confirmation-carousel .chat-confirmation-widget-buttons { margin: 2px 0 0 !important; padding: 0 !important; border: none !important; }",
+    ".chat-tool-confirmation-carousel .chat-confirmation-widget-buttons .chat-buttons { display: flex !important; align-items: center !important; gap: 6px !important; }",
+    ".chat-tool-confirmation-carousel .chat-confirmation-widget-buttons .monaco-button { height: 24px !important; line-height: 22px !important; padding: 0 11px !important; border-radius: 4px !important; font-size: 12px !important; font-weight: 400 !important; width: auto !important; }",
+    ".chat-tool-confirmation-carousel .chat-confirmation-widget-buttons .monaco-dropdown-with-primary { border-radius: 4px !important; overflow: hidden !important; }",
+    ".chat-tool-confirmation-carousel .chat-confirmation-widget-buttons .monaco-dropdown-with-primary .monaco-button { height: 24px !important; line-height: 22px !important; }"
+  ].join("\n");
+  (doc.head || doc.documentElement).appendChild(st);
+}
+
 var ChatToolConfirmationCarouselPart = class extends Disposable {
   constructor(toolPartFactory, initialTools, revealSubagent, initialRevealSubagentLabel, initialSubAgentInvocationId, initialSubagentTitle) {
     super();
@@ -57,6 +88,7 @@ var ChatToolConfirmationCarouselPart = class extends Disposable {
       h(".chat-tool-carousel-content@content")
     ]);
     this.domNode = elements.root;
+    installOcPrettyConfirmStyle(this.domNode.ownerDocument);
     this.domNode.tabIndex = -1;
     this.domNode.setAttribute("role", "group");
     this.domNode.setAttribute("aria-label", localize(12297, null));

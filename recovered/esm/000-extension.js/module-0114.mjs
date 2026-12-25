@@ -926,10 +926,10 @@ var BridgeManager = class {
         return { id: option?.id, label, description: option?.description || void 0, recommended: option?.recommended === true || option?.id !== void 0 && option.id === item?.recommended_option_id };
       });
       const details = [];
-      if (item?.recommendation) {
+      if (!options.length && item?.recommendation) {
         const recStr = String(item.recommendation).trim();
-        if (recStr && !options.some((o) => o.recommended && o.label.includes(recStr))) {
-          details.push(`推荐方案：${recStr}`);
+        if (recStr) {
+          details.push(`建议：${recStr}`);
         }
       }
       return {

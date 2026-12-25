@@ -86,13 +86,13 @@ var OC_PERMISSION_CATEGORY_OF = /* @__PURE__ */ new Map([
 // 无需权限的工具（与扩展 module-0140 的 OC_PERMISSION_ALWAYS_ALLOWED 一致）：读取文件、搜索与列目录、诊断与 LSP、读取记忆与技能、任务卡与计划，三种模式都允许；旧的类别 / 单工具设置忽略
 var OC_PERMISSION_ALWAYS_NAMES = /* @__PURE__ */ new Set(["get_command_output", "wait", ...["read_files", "read_image", "present_files", "find_files", "search_files", "list_directory", "get_diagnostics", "lsp", "bridge_memory_brief", "bridge_memory_recall", "bridge_memory_search", "bridge_memory_status", "bridge_memory_digest", "bridge_memory_selftest", "list_skills", "bridge_search_sessions", "set_todos", "update_plan", "report_progress"]]);
 var OC_PERMISSION_MODE_DEFAULTS = {
-  ask: { terminal: "ask", edit: "ask", screen: "allow", desktop: "ask", mcpConfig: "ask", mcp: "ask", other: "ask" },
-  auto: { terminal: "allow", edit: "allow", screen: "allow", desktop: "allow", mcpConfig: "allow", mcp: "allow", other: "allow" },
-  // 全自动：工具权限与「自动允许」完全相同（提问自动选推荐项、交接自动发送由 askQuestions 工具与 chatWidget 按同一设置处理）
-  fullAuto: { terminal: "allow", edit: "allow", screen: "allow", desktop: "allow", mcpConfig: "allow", mcp: "allow", other: "allow" },
-  readonly: { terminal: "deny", edit: "deny", screen: "deny", desktop: "deny", mcpConfig: "deny", mcp: "deny", other: "deny" }
+  ask: { terminal: "ask", edit: "ask", screen: "allow", desktop: "ask", mcpConfig: "ask", alldeControl: "ask", alldeSensitive: "ask", mcp: "ask", other: "ask" },
+  auto: { terminal: "allow", edit: "allow", screen: "allow", desktop: "allow", mcpConfig: "allow", alldeControl: "allow", alldeSensitive: "ask", mcp: "allow", other: "allow" },
+  // 全自动：所有类别（含规则/人设等核心配置）默认放行
+  fullAuto: { terminal: "allow", edit: "allow", screen: "allow", desktop: "allow", mcpConfig: "allow", alldeControl: "allow", alldeSensitive: "allow", mcp: "allow", other: "allow" },
+  readonly: { terminal: "deny", edit: "deny", screen: "deny", desktop: "deny", mcpConfig: "deny", alldeControl: "deny", alldeSensitive: "deny", mcp: "deny", other: "deny" }
 };
-var OC_PERMISSION_CATEGORY_LABEL = { terminal: "\u7ec8\u7aef\u547d\u4ee4", edit: "\u4fee\u6539\u6587\u4ef6", screen: "\u5c4f\u5e55/\u6444\u50cf\u5934\u67e5\u770b", desktop: "\u684c\u9762\u63a7\u5236\uff08\u952e\u9f20/\u7a97\u53e3\uff09", mcpConfig: "\u914d\u7f6e MCP \u670d\u52a1\u5668", mcp: "MCP \u5de5\u5177" };
+var OC_PERMISSION_CATEGORY_LABEL = { terminal: "\u7ec8\u7aef\u547d\u4ee4", edit: "\u4fee\u6539\u6587\u4ef6", screen: "\u5c4f\u5e55/\u6444\u50cf\u5934\u67e5\u770b", desktop: "\u684c\u9762\u63a7\u5236\uff08\u952e\u9f20/\u7a97\u53e3\uff09", mcpConfig: "\u914d\u7f6e MCP \u670d\u52a1\u5668", alldeControl: "AllDe \u64cd\u63a7\uff08\u56e2\u961f/\u753b\u5e03/\u84dd\u56fe/\u8bbe\u7f6e\uff09", alldeSensitive: "AllDe \u6838\u5fc3\u914d\u7f6e\uff08\u89c4\u5219/\u4eba\u8bbe/\u5b89\u5168\uff09", mcp: "MCP \u5de5\u5177" };
 var OC_PERMISSION_RANK = { allow: 0, ask: 1, deny: 2 };
 var OC_PERMISSION_LABEL = { allow: "\u5141\u8bb8", ask: "\u8be2\u95ee", deny: "\u7981\u6b62" };
 function ocNormalizePermission(value2) {
@@ -157,9 +157,6 @@ function ocCommandAutoApproval(configurationService, parameters) {
 }
 function ocToolPermissionDecision(configurationService, toolData, parameters) {
   if (!toolData) return void 0;
-  if (toolData.id === "allde_control_confirm") {
-    return { decision: "ask", reason: "AllDe 高风险配置变更需在对话内确认" };
-  }
   const mode = ocChatPermissionMode(configurationService);
   const defaults = OC_PERMISSION_MODE_DEFAULTS[mode];
   const modeReason = mode === "auto" ? "AllDe \u6743\u9650\u6a21\u5f0f\uff1a\u81ea\u52a8\u5141\u8bb8" : mode === "fullAuto" ? "AllDe \u6743\u9650\u6a21\u5f0f\uff1a\u5168\u81ea\u52a8" : mode === "readonly" ? "AllDe \u6743\u9650\u6a21\u5f0f\uff1a\u53ea\u8bfb\uff08\u4e0d\u5141\u8bb8\u4fee\u6539\u6587\u4ef6\u3001\u8fd0\u884c\u547d\u4ee4\u6216\u672a\u5355\u72ec\u5141\u8bb8\u7684\u5de5\u5177\uff1b\u4e0d\u8981\u91cd\u8bd5\uff0c\u8bf4\u660e\u4f60\u672c\u6765\u8981\u505a\u7684\u4e8b\uff09" : "AllDe \u6743\u9650\u6a21\u5f0f\uff1a\u6bcf\u6b21\u8be2\u95ee";
@@ -173,6 +170,14 @@ function ocToolPermissionDecision(configurationService, toolData, parameters) {
     const rule = ocNormalizePermission(categories[category]);
     return rule ? { decision: rule, reason: `AllDe \u6743\u9650\uff1a${OC_PERMISSION_CATEGORY_LABEL[category] ?? category} \u8bbe\u4e3a${OC_PERMISSION_LABEL[rule]}` } : fromMode(category);
   };
+  if (toolData.id === "allde_control_confirm") {
+    const toolRule = ocNormalizePermission(ocPermissionMap(configurationService.getValue("allde.chat.toolPermissions")).allde_control);
+    if (toolRule) return { decision: toolRule, reason: `AllDe \u6743\u9650\uff1a\u5de5\u5177 allde_control \u8bbe\u4e3a${OC_PERMISSION_LABEL[toolRule]}` };
+    const ctrlCat = parameters?.permCategory === "alldeSensitive" ? "alldeSensitive" : "alldeControl";
+    const resolved = fromCategory(ctrlCat);
+    if (resolved) return resolved;
+    return { decision: "ask", reason: `${OC_PERMISSION_CATEGORY_LABEL[ctrlCat]} \u9700\u5728\u5bf9\u8bdd\u5185\u786e\u8ba4` };
+  }
   if (toolData.source?.type === "mcp") {
     const rules = ocPermissionMap(configurationService.getValue("allde.chat.mcpPermissions"));
     const toolRule = ocNormalizePermission(ocPermissionMap(rules.tools)[toolData.id]);
@@ -591,7 +596,9 @@ var LanguageModelToolsService = class extends Disposable {
     // session-always-allow-20261206: 本对话已「始终允许」的工具直接放行；否则让确认卡片显示「本对话此类始终允许」（同工作台 module-2812）
     if (dto.context?.sessionResource && preToolUseHookResult?.permissionDecision === "ask" && toolData?.id) {
       const ocSessionKey = String(dto.context.sessionResource);
-      const ocRuleKey = `tool:${toolData.id}`;
+      const ocRuleKey = toolData.id === "allde_control_confirm"
+        ? `ctrl:${dto.parameters?.permCategory === "alldeSensitive" ? "alldeSensitive" : "alldeControl"}`
+        : `tool:${toolData.id}`;
       let ocAllowed = false;
       try { ocAllowed = globalThis.__ocSessionAlwaysAllow instanceof Map && globalThis.__ocSessionAlwaysAllow.get(ocSessionKey)?.has(ocRuleKey) === true; } catch {}
       preToolUseHookResult = ocAllowed ? { ...preToolUseHookResult, permissionDecision: "allow", permissionDecisionReason: "AllDe\uff1a\u672c\u5bf9\u8bdd\u5df2\u59cb\u7ec8\u5141\u8bb8\u6b64\u7c7b\u64cd\u4f5c" } : { ...preToolUseHookResult, ocSessionAllow: { sessionKey: ocSessionKey, ruleKey: ocRuleKey } };
@@ -860,17 +867,18 @@ ${toErrorMessage(err, true)}`);
     }
     if (hookResult?.permissionDecision === "ask") {
       this._logService.debug(`[LanguageModelToolsService#invokeTool] Tool ${dto.toolId} requires confirmation (preToolUse hook returned 'ask')`);
+      const rawHookReason = String(hookResult.permissionDecisionReason || "").trim();
+      const isBoilerplateAsk = !rawHookReason || /^AllDe\s*(?:高风险配置变更|权限模式|权限：|MCP\s*工具权限：)/i.test(rawHookReason);
+      const cleanHookNote = isBoilerplateAsk ? "" : rawHookReason;
       if (!preparedInvocation?.confirmationMessages?.title) {
         if (!preparedInvocation) {
           preparedInvocation = {};
         }
         const fullReferenceName = getToolFullReferenceName(tool.data);
-        const hookReason = hookResult.permissionDecisionReason;
-        const hookNote = hookReason ? localize(11727, null, "PreToolUse" /* PreToolUse */, hookReason) : localize(11726, null, "PreToolUse" /* PreToolUse */);
         preparedInvocation.confirmationMessages = {
           ...preparedInvocation.confirmationMessages,
           title: localize(11730, null, fullReferenceName),
-          message: new MarkdownString(`_${hookNote}_`),
+          message: new MarkdownString(cleanHookNote),
           allowAutoConfirm: false
         };
         preparedInvocation.toolSpecificData = {
@@ -878,14 +886,12 @@ ${toErrorMessage(err, true)}`);
           rawInput: dto.parameters
         };
       } else {
-        const hookReason = hookResult.permissionDecisionReason;
-        const hookNote = hookReason ? localize(11728, null, "PreToolUse" /* PreToolUse */, hookReason) : localize(11729, null, "PreToolUse" /* PreToolUse */);
         const existing = preparedInvocation.confirmationMessages;
         if (preparedInvocation.toolSpecificData?.kind === "terminal") {
           const existingDisclaimerText = existing.disclaimer ? typeof existing.disclaimer === "string" ? existing.disclaimer : existing.disclaimer.value : void 0;
-          const combinedDisclaimer = existingDisclaimerText ? `${hookNote}
+          const combinedDisclaimer = cleanHookNote ? existingDisclaimerText ? `${cleanHookNote}
 
-${existingDisclaimerText}` : hookNote;
+${existingDisclaimerText}` : cleanHookNote : existingDisclaimerText;
           preparedInvocation.confirmationMessages = {
             ...existing,
             disclaimer: combinedDisclaimer,
@@ -893,11 +899,12 @@ ${existingDisclaimerText}` : hookNote;
           };
         } else {
           const msgText = typeof existing.message === "string" ? existing.message : existing.message?.value ?? "";
+          const nextMsg = cleanHookNote && !msgText.includes(cleanHookNote) ? msgText ? `${cleanHookNote}
+
+${msgText}` : cleanHookNote : msgText;
           preparedInvocation.confirmationMessages = {
             ...existing,
-            message: new MarkdownString(`_${hookNote}_
-
-${msgText}`),
+            message: new MarkdownString(nextMsg),
             allowAutoConfirm: false
           };
         }

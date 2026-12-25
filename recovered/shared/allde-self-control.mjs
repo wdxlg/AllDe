@@ -318,30 +318,36 @@ function safeFence(content, lang = "") {
  */
 export function formatControlApprovalMarkdown(publicView) {
   const lines = [];
-  const metaBits = [];
-  if (publicView.domainLabel) metaBits.push(`**模块**：${publicView.domainLabel}`);
-  if (publicView.reason) metaBits.push(`**说明**：${publicView.reason}`);
-  if (metaBits.length) lines.push(metaBits.join("　·　"));
-
   const changes = Array.isArray(publicView.changes) ? publicView.changes : [];
+  const titleText = String(publicView.title || "");
+  const multi = changes.length > 1;
+  if (!changes.length && publicView.reason) {
+    lines.push(clip(publicView.reason, 140));
+    return lines.join("\n").trim();
+  }
   for (const ch of changes) {
     const kind = ch.kind || inferChangeKind(ch);
     const label = String(ch.label || "变更内容");
     if (kind === "create") {
-      lines.push(`\n**✚ 新建：${label}**`);
-      const body = clip(ch.after ?? "", 2200);
-      lines.push(safeFence(body, ch.lang || ""));
+      const body = clip(ch.after ?? "", 2200).trim();
+      if (!multi && body && !body.includes("\n") && body.length <= 80) {
+        const bareVal = body.replace(/^(?:名称|标题|团队|路径|文件)\s*[:：]\s*/, "").trim();
+        if (bareVal && titleText.includes(bareVal)) continue;
+      }
+      if (multi) lines.push(`\n**${label}**`);
+      if (body) lines.push(safeFence(body, ch.lang || ""));
     } else if (kind === "delete") {
-      lines.push(`\n**✕ 删除：${label}**`);
       const body = clip(ch.before ?? "", 1800);
       const minusLines = body.replace(/\r\n/g, "\n").split("\n").map((l) => `- ${l}`).join("\n");
+      if (multi) lines.push(`\n**${label}**`);
       lines.push(safeFence(minusLines, "diff"));
     } else if (kind === "toggle" || kind === "action") {
       const b = clip(ch.before ?? "（无）", 180).replace(/\s+/g, " ");
       const a = clip(ch.after ?? "（无）", 300).replace(/\s+/g, " ");
-      lines.push(`\n**⇄ ${label}**：\`${b}\` → \`${a}\``);
+      const prefix = multi || !titleText.includes(label) ? `${label}：` : "";
+      lines.push(`${prefix}\`${b}\` → \`${a}\``);
     } else {
-      lines.push(`\n**✎ 修改差异：${label}**`);
+      if (multi) lines.push(`\n**${label}**`);
       const diffText = ch.diff || buildUnifiedLineDiff(ch.before ?? "", ch.after ?? "");
       lines.push(safeFence(clip(diffText, 2600), "diff"));
     }
