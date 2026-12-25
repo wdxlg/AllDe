@@ -525,7 +525,7 @@
     }
 
     // 右侧两个绿色菱形输出口（产物 / 结论）
-    if (outPorts && outPorts.show !== false) {
+    if (outPorts && outPorts.show === true) {
       for (const o of OUT_PORTS) {
         const linked = o.out === 'artifact' ? !!outPorts.artifactLinked : !!outPorts.conclusionLinked;
         const active = outPorts.activeOut === o.out;
@@ -3353,7 +3353,7 @@
             const artifactLinked = feedsOf().some(f => (f.from === n.id || (!pos[f.from] && resolveFeedNodeKey(f.from, pos) === n.id)) && f.out === 'artifact');
             const conclusionLinked = feedsOf().some(f => (f.from === n.id || (!pos[f.from] && resolveFeedNodeKey(f.from, pos) === n.id)) && f.out === 'conclusion');
             return {
-              show: artifactLinked || conclusionLinked || (fwire && fwire.from === n.id),
+              show: Boolean(artifactLinked || conclusionLinked || (fwire && fwire.from === n.id)),
               artifactLinked,
               conclusionLinked,
               activeOut: fwire && fwire.from === n.id ? fwire.out : null,
@@ -4089,6 +4089,133 @@
     return i >= 0 ? s.slice(i + 1) : s;
   }
 
+  function mountHtmlAssetDock(dockEl, filePath, host, getIframe, opts = {}) {
+    if (!dockEl || !host?.inspectHtml) return;
+    const reqSeq = (Number(dockEl.dataset.reqSeq || 0) + 1);
+    dockEl.dataset.reqSeq = String(reqSeq);
+    host.inspectHtml(filePath).then((info) => {
+      if (Number(dockEl.dataset.reqSeq) !== reqSeq) return;
+      if (!info || !info.ok) { dockEl.hidden = true; return; }
+      const audio = Array.isArray(info.audio) ? info.audio : [];
+      const palette = Array.isArray(info.palette) ? info.palette : [];
+      const visuals = Array.isArray(info.visuals) ? info.visuals : [];
+      const configs = Array.isArray(info.configs) ? info.configs : [];
+      const total = audio.length + palette.length + visuals.length + configs.length;
+      if (!total) { dockEl.hidden = true; return; }
+
+      dockEl.hidden = false;
+      dockEl.replaceChildren();
+      const collapsed = Boolean(opts.defaultCollapsed);
+      dockEl.classList.toggle('is-collapsed', collapsed);
+
+      const head = el('div', null, 'vc-asset-head');
+      const summaryParts = [];
+      if (audio.length) summaryParts.push(`音效 ${audio.length}`);
+      if (palette.length) summaryParts.push(`配色 ${palette.length}`);
+      if (visuals.length) summaryParts.push(`画布/素材 ${visuals.length}`);
+      if (configs.length) summaryParts.push(`配置 ${configs.length}`);
+      const label = el('span', '内嵌素材 · ' + summaryParts.join(' · '), 'vc-asset-title');
+      const toggleBtn = el('button', collapsed ? '展开' : '收起', 'vc-asset-toggle');
+      toggleBtn.type = 'button';
+      toggleBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const next = !dockEl.classList.contains('is-collapsed');
+        dockEl.classList.toggle('is-collapsed', next);
+        toggleBtn.textContent = next ? '展开' : '收起';
+      });
+      head.append(label, toggleBtn);
+      dockEl.append(head);
+
+      const body = el('div', null, 'vc-asset-body');
+
+      if (audio.length) {
+        const row = el('div', null, 'vc-asset-row');
+        row.append(el('span', '音效', 'vc-asset-cat'));
+        const list = el('div', null, 'vc-asset-pills');
+        for (const a of audio) {
+          const pill = el('div', null, 'vc-sfx-pill');
+          const playBtn = el('button', `▶ ${a.name}`, 'vc-sfx-play');
+          playBtn.type = 'button';
+          playBtn.title = `${a.label ? a.label + ' — ' : ''}点击直接试听（行 ${a.line || '?'}）`;
+          playBtn.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            const ifr = typeof getIframe === 'function' ? getIframe() : null;
+            if (ifr && ifr.contentWindow && a.kind === 'webaudio') {
+              pill.classList.add('is-playing');
+              setTimeout(() => pill.classList.remove('is-playing'), 460);
+              try {
+                ifr.contentWindow.postMessage({ type: 'allde:triggerSfx', obj: a.obj || '', name: a.name, id: Date.now() }, '*');
+              } catch {}
+            } else if (a.line) {
+              host.open?.(filePath, a.line);
+            }
+          });
+          pill.append(playBtn);
+          if (a.line) {
+            const editBtn = el('button', '✎', 'vc-pill-edit');
+            editBtn.type = 'button';
+            editBtn.title = `跳转到第 ${a.line} 行编辑此音效`;
+            editBtn.addEventListener('click', (ev) => { ev.stopPropagation(); host.open?.(filePath, a.line); });
+            pill.append(editBtn);
+          }
+          list.append(pill);
+        }
+        row.append(list);
+        body.append(row);
+      }
+
+      if (palette.length) {
+        const row = el('div', null, 'vc-asset-row');
+        row.append(el('span', '配色', 'vc-asset-cat'));
+        const list = el('div', null, 'vc-asset-pills');
+        for (const c of palette) {
+          const btn = el('button', null, 'vc-swatch-pill');
+          btn.type = 'button';
+          btn.title = `${c.name}: ${c.value}（点击跳转第 ${c.line} 行修改）`;
+          const dot = el('span', '', 'vc-swatch-dot');
+          dot.style.background = c.value;
+          btn.append(dot, el('span', c.name.replace(/^--/, ''), 'vc-swatch-name'));
+          btn.addEventListener('click', (ev) => { ev.stopPropagation(); host.open?.(filePath, c.line); });
+          list.append(btn);
+        }
+        row.append(list);
+        body.append(row);
+      }
+
+      if (visuals.length || configs.length) {
+        const row = el('div', null, 'vc-asset-row');
+        row.append(el('span', '元素', 'vc-asset-cat'));
+        const list = el('div', null, 'vc-asset-pills');
+        for (const v of visuals) {
+          const btn = el('button', null, 'vc-chip-pill');
+          btn.type = 'button';
+          btn.title = `${v.name}${v.detail ? ' (' + v.detail + ')' : ''} — 点击跳转第 ${v.line} 行编辑`;
+          if (v.kind === 'svg' && v.snippet) {
+            const thumb = el('span', '', 'vc-svg-thumb');
+            thumb.innerHTML = v.snippet;
+            btn.append(thumb);
+          }
+          btn.append(el('span', v.detail ? `${v.name} ${v.detail}` : v.name));
+          btn.addEventListener('click', (ev) => { ev.stopPropagation(); host.open?.(filePath, v.line); });
+          list.append(btn);
+        }
+        for (const cfg of configs) {
+          const btn = el('button', `⚙ ${cfg.name}`, 'vc-chip-pill');
+          btn.type = 'button';
+          btn.title = `跳转到第 ${cfg.line} 行编辑 ${cfg.name} 数据`;
+          btn.addEventListener('click', (ev) => { ev.stopPropagation(); host.open?.(filePath, cfg.line); });
+          list.append(btn);
+        }
+        row.append(list);
+        body.append(row);
+      }
+
+      dockEl.append(body);
+    }).catch(() => {
+      if (Number(dockEl.dataset.reqSeq) === reqSeq) dockEl.hidden = true;
+    });
+  }
+
   let activeVisualModal = null;
   function openVisualModal(item, host) {
     if (!item || !item.path) return;
@@ -4120,7 +4247,10 @@
     head.append(badge, title, sub, acts);
 
     const body = el('div', null, 'vc-modal-body');
+    const modalDock = meta.kind === 'html' ? el('div', null, 'vc-asset-dock is-modal') : null;
+    if (modalDock) modalDock.hidden = true;
     box.append(head, body);
+    if (modalDock) box.append(modalDock);
     modal.append(box);
 
     let editing = false;
@@ -4136,6 +4266,9 @@
       const ref = { path: item.path, updatedAt: bust || item.updatedAt || Date.now() };
       const node = R.render(ref, host, { height: '100%', headless: true, fresh: Boolean(bust) });
       body.append(node);
+      if (modalDock) {
+        mountHtmlAssetDock(modalDock, item.path, host, () => body.querySelector('iframe'), { defaultCollapsed: false });
+      }
     };
     renderBody(item.updatedAt);
 
@@ -4222,6 +4355,9 @@
       if (kind === 'html' || kind === 'pdf') {
         const node = R.render(ref, host, { height: '100%', headless: true, fresh: Boolean(bust) });
         entry.body.append(node);
+        if (kind === 'html' && entry.assetDock) {
+          mountHtmlAssetDock(entry.assetDock, entry.item.path, host, () => entry.body.querySelector('iframe'), { defaultCollapsed: false });
+        }
       } else {
         const node = R.render(ref, host, { headless: true, fresh: Boolean(bust) });
         entry.body.append(node);
@@ -4316,11 +4452,15 @@
       head.append(badge, title, ownerTag, acts);
 
       const body = el('div', null, 'vc-card-body');
+      const assetDock = meta.kind === 'html' ? el('div', null, 'vc-asset-dock') : null;
+      if (assetDock) assetDock.hidden = true;
       const resize = el('div', null, 'vc-card-resize');
       resize.title = '拖动缩放预览卡片';
-      card.append(head, body, resize);
+      card.append(head, body);
+      if (assetDock) card.append(assetDock);
+      card.append(resize);
 
-      const entry = { key, item, meta, el: card, title, ownerTag, btnFold, body, rev: item.updatedAt || 0 };
+      const entry = { key, item, meta, el: card, title, ownerTag, btnFold, body, assetDock, rev: item.updatedAt || 0 };
 
       btnRefresh.addEventListener('click', ev => { ev.stopPropagation(); renderCardBody(entry, Date.now()); });
       btnExpand.addEventListener('click', ev => { ev.stopPropagation(); openVisualModal(entry.item, getHost()); });

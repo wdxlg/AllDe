@@ -2079,6 +2079,159 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   min-height: 460px;
 }
 
+/* ===== HTML 内嵌素材与音效试听栏 ===== */
+.vc-card.is-collapsed .vc-asset-dock {
+  display: none;
+}
+.vc-asset-dock {
+  flex: none;
+  border-top: 1px solid var(--uc-line);
+  background: color-mix(in srgb, var(--uc-card) 92%, var(--uc-bg));
+  font-size: 11px;
+  color: var(--uc-fg);
+}
+.vc-asset-dock[hidden] {
+  display: none;
+}
+.vc-asset-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px;
+  min-height: 24px;
+}
+.vc-asset-title {
+  font-size: 10.5px;
+  color: var(--uc-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vc-asset-toggle {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--uc-muted);
+  font-size: 10.5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.vc-asset-toggle:hover {
+  color: var(--uc-fg);
+  background: color-mix(in srgb, var(--uc-fg) 8%, transparent);
+}
+.vc-asset-dock.is-collapsed .vc-asset-body {
+  display: none;
+}
+.vc-asset-body {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 2px 8px 7px;
+  max-height: 116px;
+  overflow: auto;
+}
+.vc-asset-dock.is-modal .vc-asset-body {
+  max-height: 150px;
+  padding: 4px 12px 10px;
+}
+.vc-asset-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.vc-asset-cat {
+  flex: none;
+  font-size: 10px;
+  color: var(--uc-muted);
+  padding-top: 3px;
+  min-width: 24px;
+}
+.vc-asset-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+.vc-sfx-pill {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--uc-accent) 28%, var(--uc-line));
+  background: color-mix(in srgb, var(--uc-accent) 10%, transparent);
+  overflow: hidden;
+  transition: border-color .15s, background .15s;
+}
+.vc-sfx-pill.is-playing {
+  border-color: var(--uc-ok);
+  background: color-mix(in srgb, var(--uc-ok) 22%, transparent);
+}
+.vc-sfx-play,
+.vc-pill-edit {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--uc-fg);
+  font-size: 10.5px;
+  line-height: 1.2;
+  cursor: pointer;
+}
+.vc-sfx-play {
+  padding: 3px 6px 3px 7px;
+}
+.vc-sfx-play:hover {
+  background: color-mix(in srgb, var(--uc-accent) 18%, transparent);
+}
+.vc-pill-edit {
+  padding: 3px 5px 3px 4px;
+  color: var(--uc-muted);
+  border-left: 1px solid color-mix(in srgb, var(--uc-line) 70%, transparent);
+}
+.vc-pill-edit:hover {
+  color: var(--uc-fg);
+  background: color-mix(in srgb, var(--uc-fg) 10%, transparent);
+}
+.vc-swatch-pill,
+.vc-chip-pill {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--uc-line);
+  background: color-mix(in srgb, var(--uc-fg) 4%, transparent);
+  color: var(--uc-fg);
+  font-size: 10.5px;
+  line-height: 1.3;
+  cursor: pointer;
+}
+.vc-swatch-pill:hover,
+.vc-chip-pill:hover {
+  border-color: var(--uc-accent);
+  background: color-mix(in srgb, var(--uc-accent) 12%, transparent);
+}
+.vc-swatch-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  flex: none;
+}
+.vc-svg-thumb {
+  display: inline-flex;
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+.vc-svg-thumb svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
 /* ===== allde-canvas-drag-perf-20261221 ===== */
 :is(html body.tc-body #page-canvas, #bp-canvas):is(.tc-panning, .tc-node-dragging) :is(.tc-world, .tc-wlayer) {
   will-change: transform;

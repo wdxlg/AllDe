@@ -96,10 +96,16 @@ function ensurePreviewServer() {
         if (req.method !== 'HEAD' && /^text\/html\b/i.test(mime) && st.size <= 4 * 1024 * 1024) {
           let htmlText = fs.readFileSync(absFile, 'utf8');
           const scrollStyle = '<style data-allde-scrollbar>:root{color-scheme:dark;scrollbar-width:thin;scrollbar-color:rgba(148,163,184,0.34) transparent}*{scrollbar-width:thin;scrollbar-color:rgba(148,163,184,0.34) transparent}::-webkit-scrollbar{width:6px;height:6px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:rgba(148,163,184,0.3);border-radius:999px}::-webkit-scrollbar-thumb:hover{background:rgba(148,163,184,0.52)}::-webkit-scrollbar-corner{background:transparent}</style>';
+          const inspectorScript = '<script data-allde-inspector>(function(){if(window.__alldeInspectorHooked)return;window.__alldeInspectorHooked=1;const ID=/^[A-Za-z_$][\\w$]*$/;window.addEventListener("message",function(e){var d=e&&e.data;if(!d||d.type!=="allde:triggerSfx")return;var ok=false;try{var fn=null,ctx=window,name=String(d.name||""),obj=String(d.obj||"");if(obj&&ID.test(obj)&&ID.test(name)){var host=eval("typeof "+obj+"!==\\"undefined\\"?("+obj+"):window["+JSON.stringify(obj)+"]");if(host&&typeof host[name]==="function"){ctx=host;fn=host[name];}}else if(!obj&&ID.test(name)){var f=eval("typeof "+name+"!==\\"undefined\\"?("+name+"):window["+JSON.stringify(name)+"]");if(typeof f==="function")fn=f;}if(fn){var args=[];if(/win|star|level/i.test(name))args=[3];else if(/graze|combo/i.test(name))args=[0.8,2];else if(/shoot|fire|launch|charge|hit/i.test(name))args=[0.7];fn.apply(ctx,args);ok=true;if(/^start/i.test(name)){var stopName="stop"+name.slice(5);if(ID.test(stopName)){setTimeout(function(){try{var sf=eval("typeof "+stopName+"!==\\"undefined\\"?("+stopName+"):window["+JSON.stringify(stopName)+"]");if(typeof sf==="function")sf();}catch(_){}},850);}}}}catch(_){}try{if(e.source&&e.source.postMessage)e.source.postMessage({type:"allde:sfxResult",id:d.id,ok:ok},"*");}catch(_){}});})();</script>';
           if (!htmlText.includes('data-allde-scrollbar')) {
             htmlText = /<\/head>/i.test(htmlText)
               ? htmlText.replace(/<\/head>/i, m => scrollStyle + m)
               : scrollStyle + htmlText;
+          }
+          if (!htmlText.includes('data-allde-inspector')) {
+            htmlText = /<\/body>/i.test(htmlText)
+              ? htmlText.replace(/<\/body>/i, m => inspectorScript + m)
+              : htmlText + inspectorScript;
           }
           const outBuf = Buffer.from(htmlText, 'utf8');
           res.writeHead(200, { ...commonHeaders, 'Content-Length': String(outBuf.length) });
@@ -223,6 +229,161 @@ export function richFrameVerdict(headers) {
   return { frameable: true };
 }
 
+/** 静态解析本地 HTML 文件内的音效、配色变量、内嵌画布/SVG/图片与核心配置，供画布预览卡快捷试听与定位编辑。 */
+function inspectHtmlFile(absPath) {
+  const st = fs.statSync(absPath);
+  const maxBytes = 1536 * 1024;
+  const fd = fs.openSync(absPath, 'r');
+  let text = '';
+  try {
+    const n = Math.min(st.size, maxBytes);
+    const buf = Buffer.alloc(n);
+    fs.readSync(fd, buf, 0, n, 0);
+    text = buf.toString('utf8');
+  } finally {
+    fs.closeSync(fd);
+  }
+  const lines = text.split(/\r?\n/);
+  const lineAt = (idx) => {
+    let ln = 1;
+    for (let i = 0; i < idx && i < text.length; i++) if (text.charCodeAt(i) === 10) ln++;
+    return ln;
+  };
+  const commentHint = (lineNo) => {
+    const cur = lines[lineNo - 1] || '';
+    const next = lines[lineNo] || '';
+    const prev = lines[lineNo - 2] || '';
+    for (const s of [cur, next, prev]) {
+      const m = s.match(/\/\/\s*([^\r\n]{2,28})/);
+      if (m) {
+        const cleaned = m[1].replace(/[=*-]{3,}/g, '').trim();
+        if (cleaned) return cleaned;
+      }
+    }
+    return '';
+  };
+
+  const audio = [];
+  const audioSeen = new Set();
+  const pushAudio = (item) => {
+    const key = `${item.obj || ''}.${item.name || item.src || ''}`;
+    if (audioSeen.has(key) || audio.length >= 24) return;
+    audioSeen.add(key);
+    audio.push(item);
+  };
+
+  // 1) 扫描音效对象字面量（如 const sfx = { shoot(p){...}, boom(){...} }）
+  const sfxObjRe = /\b(?:const|let|var)\s+(sfx|sound|sounds|audio|audioEngine|sfxEngine|soundFx)\s*=\s*\{/gi;
+  let om;
+  while ((om = sfxObjRe.exec(text))) {
+    const objName = om[1];
+    let depth = 1;
+    let i = om.index + om[0].length;
+    const bodyStart = i;
+    while (i < text.length && depth > 0 && i - bodyStart < 30000) {
+      const ch = text[i];
+      if (ch === '{') depth++;
+      else if (ch === '}') depth--;
+      i++;
+    }
+    const body = text.slice(bodyStart, i - 1);
+    let d = 0;
+    let pos = 0;
+    while (pos < body.length) {
+      const ch = body[pos];
+      if (ch === '{') { d++; pos++; continue; }
+      if (ch === '}') { d = Math.max(0, d - 1); pos++; continue; }
+      if (d === 0) {
+        const sub = body.slice(pos, pos + 120);
+        const mm = sub.match(/^([A-Za-z_$][\w$]*)\s*(?:\([^)]*\)\s*\{|:\s*(?:function\s*\([^)]*\)\s*\{|\([^)]*\)\s*=>))/);
+        if (mm && !/^(?:if|for|while|switch|catch|return|function|const|let|var|get|set)$/.test(mm[1])) {
+          const ln = lineAt(bodyStart + pos);
+          pushAudio({ kind: 'webaudio', obj: objName, name: mm[1], label: commentHint(ln), line: ln });
+          pos += mm[0].length;
+          if (mm[0].endsWith('{')) d++;
+          continue;
+        }
+      }
+      pos++;
+    }
+  }
+
+  // 2) 扫描独立 WebAudio 音效函数（如 function startChargeSound() / function playJump()）
+  const fnRe = /\bfunction\s+((?:play|sfx|trigger)[A-Z][\w$]*|start[A-Z][\w$]*Sound|[a-z][\w$]*(?:Sfx|Sound))\s*\(/g;
+  let fm;
+  while ((fm = fnRe.exec(text))) {
+    const fnName = fm[1];
+    if (/^(?:stop|update|ensure|apply|mute|toggle|init|setup|create)/i.test(fnName)) continue;
+    const ln = lineAt(fm.index);
+    pushAudio({ kind: 'webaudio', obj: '', name: fnName, label: commentHint(ln), line: ln });
+  }
+
+  // 3) 扫描 <audio src="...">
+  const audioTagRe = /<audio\b[^>]*\bsrc\s*=\s*["']([^"']+)["'][^>]*>/gi;
+  let am;
+  while ((am = audioTagRe.exec(text))) {
+    const src = am[1];
+    const ln = lineAt(am.index);
+    pushAudio({ kind: 'tag', obj: '', name: path.basename(src.split('?')[0]) || 'audio', src, label: '音频标签', line: ln });
+  }
+
+  // 4) 扫描 :root 配色变量
+  const palette = [];
+  const rootRe = /:root\s*\{([^}]{1,4000})\}/gi;
+  let rm;
+  while ((rm = rootRe.exec(text)) && palette.length < 12) {
+    const blockStart = rm.index + rm[0].indexOf('{') + 1;
+    const varRe = /(--[A-Za-z0-9_-]+)\s*:\s*(#[0-9a-fA-F]{3,8}|rgba?\([^)]+\)|hsla?\([^)]+\))/g;
+    let vm;
+    while ((vm = varRe.exec(rm[1])) && palette.length < 12) {
+      palette.push({ name: vm[1], value: vm[2].trim(), line: lineAt(blockStart + vm.index) });
+    }
+  }
+
+  // 5) 扫描画布 / 内嵌 SVG / 图片
+  const visuals = [];
+  const cvRe = /<canvas\b([^>]*)>/gi;
+  let cm;
+  while ((cm = cvRe.exec(text)) && visuals.length < 8) {
+    const attrs = cm[1] || '';
+    const id = (attrs.match(/\bid\s*=\s*["']([^"']+)["']/i) || [])[1] || 'canvas';
+    const w = (attrs.match(/\bwidth\s*=\s*["']?(\d+)/i) || [])[1];
+    const h = (attrs.match(/\bheight\s*=\s*["']?(\d+)/i) || [])[1];
+    visuals.push({ kind: 'canvas', name: '#' + id, detail: w && h ? `${w}×${h}` : 'Canvas', line: lineAt(cm.index) });
+  }
+  const svgRe = /<svg\b[^>]*>[\s\S]{1,3500}?<\/svg>/gi;
+  let sm;
+  let svgIdx = 0;
+  while ((sm = svgRe.exec(text)) && visuals.length < 14) {
+    svgIdx++;
+    visuals.push({ kind: 'svg', name: `SVG #${svgIdx}`, snippet: sm[0], line: lineAt(sm.index) });
+  }
+  const imgRe = /<img\b[^>]*\bsrc\s*=\s*["']([^"']+)["'][^>]*>/gi;
+  let im;
+  while ((im = imgRe.exec(text)) && visuals.length < 16) {
+    const src = im[1];
+    visuals.push({ kind: 'img', name: src.startsWith('data:') ? '内嵌图片' : path.basename(src.split('?')[0]), line: lineAt(im.index) });
+  }
+
+  // 6) 扫描关卡 / 配置数组
+  const configs = [];
+  const cfgRe = /\b(?:const|let|var)\s+(LEVELS|STAGES|MAPS|ENEMIES|WEAPONS|THEMES|PRESETS|ITEMS|CARDS|SHADERS)\s*=\s*\[/g;
+  let gm;
+  while ((gm = cfgRe.exec(text)) && configs.length < 6) {
+    configs.push({ name: gm[1], line: lineAt(gm.index) });
+  }
+
+  return {
+    ok: true,
+    path: absPath,
+    hasWebAudio: /\b(?:AudioContext|webkitAudioContext)\b/.test(text),
+    audio,
+    palette,
+    visuals,
+    configs
+  };
+}
+
 /**
  * 页面里 AllDeRich 发来的请求。webview：发请求的那个 webview（用于 asWebviewUri）。
  * 返回值会原样回给页面；错误用 throw（页面显示为小提示）。
@@ -252,7 +413,19 @@ export async function richAction(context, webview, input = {}) {
       const st = fs.statSync(p);
       return { ok: true, path: p, size: st.size, mtime: st.mtimeMs };
     }
-    case 'open': { const p = richLocalPath(input.path); await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(p), { preview: true, viewColumn: vscode.ViewColumn.Active }); return { ok: true }; }
+    case 'inspectHtml': {
+      const p = richLocalPath(input.path);
+      return inspectHtmlFile(p);
+    }
+    case 'open': {
+      const p = richLocalPath(input.path);
+      const line = Number(input.line);
+      const uri = vscode.Uri.file(p);
+      const opts = { preview: true, viewColumn: vscode.ViewColumn.Active };
+      if (Number.isFinite(line) && line >= 1) opts.selection = new vscode.Range(line - 1, 0, line - 1, 0);
+      await vscode.commands.executeCommand('vscode.open', uri, opts);
+      return { ok: true };
+    }
     case 'preview': {
       const p = richLocalPath(input.path); const list = [];
       if (Array.isArray(input.list)) for (const s of input.list.slice(0, 64)) { try { const q = richLocalPath(s); if (path.dirname(q).toLowerCase() === path.dirname(p).toLowerCase()) list.push(vscode.Uri.file(q)); } catch {} }
