@@ -28,10 +28,13 @@ const GOAL_CHIP_CSS = `
 .allde-chat-goal .ag-fill.ok,.allde-goal-details .ag-fill.ok{stroke:var(--vscode-charts-green,#3fb950)}
 .allde-chat-goal .ag-fill.warn,.allde-goal-details .ag-fill.warn{stroke:var(--vscode-editorWarning-foreground,#cca700)}
 .monaco-hover.workbench-hover.allde-goal-menu{background:var(--vscode-menu-background,var(--vscode-editorWidget-background))!important;color:var(--vscode-menu-foreground,var(--vscode-foreground));border:1px solid var(--vscode-menu-border,var(--vscode-editorWidget-border,color-mix(in srgb,var(--vscode-foreground) 12%,transparent)))!important;outline:none!important;border-radius:var(--ad-radius-m,8px)!important;box-shadow:var(--vscode-shadow-lg,0 6px 18px var(--vscode-widget-shadow))!important;overflow:hidden}
-.monaco-hover.allde-goal-menu .hover-row .hover-contents{padding:0!important}
+.monaco-hover.allde-goal-menu .monaco-scrollable-element{display:flex;flex-direction:column;max-height:100%}
+.monaco-hover.allde-goal-menu .monaco-scrollable-element>.scrollbar{display:none!important}
+.monaco-hover.allde-goal-menu .monaco-hover-content{display:flex!important;flex-direction:column!important;overflow:hidden!important;padding-right:0!important}
+.monaco-hover.allde-goal-menu .hover-row,.monaco-hover.allde-goal-menu .hover-row .hover-contents{display:flex!important;flex-direction:column!important;flex:1 1 auto;min-height:0;max-height:100%;overflow:hidden;padding:0!important}
 .monaco-workbench .monaco-hover.allde-goal-menu:focus,.monaco-workbench .monaco-hover.allde-goal-menu:focus-within,.monaco-workbench .monaco-hover.allde-goal-menu:focus-visible{outline:none!important}
-.allde-goal-details{display:flex;flex-direction:column;box-sizing:border-box;width:min(384px,calc(100vw - 32px));max-width:100%;padding:6px;font:12.5px/1.45 var(--vscode-font-family,inherit);color:var(--vscode-menu-foreground,var(--vscode-foreground));white-space:normal}
-.allde-goal-details .agd-top{display:flex;align-items:center;gap:6px;padding:3px 4px 6px 8px}
+.allde-goal-details{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;max-height:100%;overflow:hidden;box-sizing:border-box;width:min(384px,calc(100vw - 32px));max-width:100%;padding:6px;font:12.5px/1.45 var(--vscode-font-family,inherit);color:var(--vscode-menu-foreground,var(--vscode-foreground));white-space:normal}
+.allde-goal-details .agd-top{display:flex;flex:none;align-items:center;gap:6px;padding:3px 4px 6px 8px}
 .allde-goal-details .agd-top-icon{font-size:14px;flex:none;color:var(--vscode-charts-blue,#58a6ff)}
 .allde-goal-details .agd-top-icon.ok{color:var(--vscode-charts-green,#3fb950)}
 .allde-goal-details .agd-top-icon.warn{color:var(--vscode-editorWarning-foreground,#cca700)}
@@ -45,7 +48,7 @@ const GOAL_CHIP_CSS = `
 .allde-goal-details .agd-pill-btn:focus-visible,.allde-goal-details .agd-act:focus-visible{outline:1px solid var(--ad-line-hover,rgba(255,255,255,0.18));outline-offset:-1px}
 .allde-goal-details .agd-act{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:var(--ad-radius-s,6px);cursor:pointer;color:var(--vscode-descriptionForeground);font-size:13px}
 .allde-goal-details .agd-act:hover{color:var(--vscode-foreground);background:var(--vscode-toolbar-hoverBackground)}
-.allde-goal-details .agd-goal{display:flex;flex-direction:column;gap:5px;padding:2px 8px 8px}
+.allde-goal-details .agd-goal{display:flex;flex:none;flex-direction:column;gap:5px;padding:2px 8px 8px}
 .allde-goal-details .agd-subhead{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px;color:var(--vscode-descriptionForeground)}
 .allde-goal-details .agd-sublabel{font-weight:600;letter-spacing:.02em;color:var(--vscode-descriptionForeground)}
 .allde-goal-details .agd-objective{max-height:112px;overflow:auto;overscroll-behavior:contain;color:var(--vscode-foreground);line-height:1.5;overflow-wrap:anywhere;white-space:pre-wrap}
@@ -53,15 +56,15 @@ const GOAL_CHIP_CSS = `
 .allde-goal-details .agd-reason{padding:5px 8px;border-radius:var(--ad-radius-s,6px);background:color-mix(in srgb,var(--vscode-foreground) 6%,transparent);border-left:2px solid var(--vscode-descriptionForeground);font-size:11.5px;line-height:1.45;color:var(--vscode-descriptionForeground);overflow-wrap:anywhere;white-space:pre-wrap}
 .allde-goal-details .agd-reason.warn{border-left-color:var(--vscode-editorWarning-foreground,#cca700)}
 .allde-goal-details .agd-reason.ok{border-left-color:var(--vscode-charts-green,#3fb950)}
-.allde-goal-details .agd-task{display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--vscode-menu-separatorBackground,color-mix(in srgb,var(--vscode-foreground) 12%,transparent));padding:8px 4px 2px}
-.allde-goal-details .agd-task-head{display:flex;align-items:center;gap:6px;padding:0 4px}
+.allde-goal-details .agd-task{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;overflow:hidden;gap:6px;border-top:1px solid var(--vscode-menu-separatorBackground,color-mix(in srgb,var(--vscode-foreground) 12%,transparent));padding:8px 4px 2px}
+.allde-goal-details .agd-task-head{display:flex;flex:none;align-items:center;gap:6px;padding:0 4px}
 .allde-goal-details .agd-task-icon{font-size:13px;color:var(--vscode-descriptionForeground);flex:none}
 .allde-goal-details .agd-task-title{flex:1;min-width:0;font-size:12px;font-weight:600;color:var(--vscode-foreground);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .allde-goal-details .agd-task-count{flex:none;font-size:11.5px;font-variant-numeric:tabular-nums;color:var(--vscode-descriptionForeground)}
 .allde-goal-details .agd-task-count.ok{color:var(--vscode-charts-green,#3fb950);font-weight:600}
-.allde-goal-details .agd-meter-wrap{padding:0 4px}
+.allde-goal-details .agd-meter-wrap{flex:none;padding:0 4px}
 .allde-goal-details .agd-meter{display:block;width:100%;height:4px;overflow:visible}
-.allde-goal-details .agd-steps{display:flex;flex-direction:column;gap:1px;max-height:min(240px,38vh);overflow:auto;overscroll-behavior:contain}
+.allde-goal-details .agd-steps{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;gap:1px;max-height:min(240px,38vh);overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain}
 .allde-goal-details .agd-step{display:grid;grid-template-columns:15px minmax(0,1fr);column-gap:7px;align-items:start;padding:5px 6px;border-radius:var(--ad-radius-s,6px)}
 .allde-goal-details .agd-step:hover{background:var(--vscode-list-hoverBackground,var(--vscode-toolbar-hoverBackground))}
 .allde-goal-details .agd-step.is-active{background:color-mix(in srgb,var(--vscode-charts-blue,#58a6ff) 9%,transparent)}

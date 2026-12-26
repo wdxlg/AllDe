@@ -575,8 +575,8 @@ var ModelPickerWidget = class extends Disposable {
 .oc-mp-search input,.oc-mp-search input:focus{min-width:0;flex:1;outline:none!important;box-shadow:none;border:0;margin:0;padding:0;background:none;color:inherit;font:inherit}
 .oc-mp-search input::placeholder{color:var(--vscode-input-placeholderForeground,var(--oc-muted))}
 .oc-mp-search button{width:20px;height:20px;border-radius:5px}
-.oc-mp-filters{display:grid;gap:4px;flex:none;padding:0 8px 8px;max-height:114px;overflow:auto;border-bottom:1px solid var(--oc-line)}
-.oc-mp-filters>div{display:flex;position:relative;min-width:0;flex-wrap:wrap;gap:4px;padding-left:38px;max-height:50px;overflow:auto}
+.oc-mp-filters{display:grid;gap:4px;flex:none;padding:0 8px 8px;max-height:114px;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;border-bottom:1px solid var(--oc-line)}
+.oc-mp-filters>div{display:flex;position:relative;min-width:0;flex-wrap:wrap;gap:4px;padding-left:38px}
 .oc-mp-filters>div>span{position:absolute;left:3px;top:0;line-height:23px;color:var(--oc-muted);font-size:12px}
 .oc-mp-filters button{max-width:100%;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-radius:6px;line-height:23px;padding:0 8px;font-size:12px}
 .oc-mp-filters button[aria-pressed=true]{background:var(--vscode-inputOption-activeBackground,color-mix(in srgb,var(--oc-accent) 16%,transparent));color:var(--vscode-inputOption-activeForeground,var(--oc-fg));outline:1px solid color-mix(in srgb,var(--oc-accent) 36%,transparent);outline-offset:-1px}
