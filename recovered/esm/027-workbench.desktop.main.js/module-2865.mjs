@@ -876,8 +876,8 @@ configurationRegistry13.registerConfiguration({
     },
     "allde.chat.fileChangesExpanded": {
       type: "boolean",
-      description: "\u56de\u590d\u5e95\u90e8\u7684\u6539\u52a8\u6587\u4ef6\u5217\u8868\u9ed8\u8ba4\u5c55\u5f00\uff08\u9ed8\u8ba4\u6298\u53e0\uff09\u3002",
-      default: false
+      description: "\u56de\u590d\u5e95\u90e8\u7684\u6539\u52a8\u6587\u4ef6\u5217\u8868\u9ed8\u8ba4\u5c55\u5f00\u3002",
+      default: true
     },
     ["chat.turnStatusPills" /* TurnStatusPills */]: {
       anyOf: [

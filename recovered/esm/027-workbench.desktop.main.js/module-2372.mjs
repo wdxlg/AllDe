@@ -3961,11 +3961,13 @@ var ChatListItemRenderer = class extends Disposable {
     }
     const edits = ocCollectTurnEdits(element);
     const artifacts = ocCollectTurnArtifacts(element);
+    const webSources = ocCollectTurnWebSources(element);
+    const related = ocCollectTurnRelatedFiles(element);
     const editReceipt = recordedTurnStats(element.model ?? element);
-    if (!editReceipt && !edits.length && !artifacts.length) {
+    if (!editReceipt && !edits.length && !artifacts.length && !webSources.length && !related.uris.length && !related.candidates.length) {
       return void 0;
     }
-    return { kind: "ocArtifacts", requestId: element.requestId, sessionResource: element.sessionResource, text: "", edits, editReceipt, artifacts, webSources: [], relatedUris: [], candidates: [], turnStartMs: 0 };
+    return { kind: "ocArtifacts", requestId: element.requestId, sessionResource: element.sessionResource, text: "", edits, editReceipt, artifacts, webSources, relatedUris: related.uris, candidates: related.candidates, turnStartMs: related.turnStartMs };
   }
   getChatTurnPillsPart(element) {
     if (this.isBlueprintSession(element?.sessionResource)) {

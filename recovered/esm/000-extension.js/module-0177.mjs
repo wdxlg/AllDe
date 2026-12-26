@@ -6252,7 +6252,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       if (!token.isCancellationRequested && !codeWorktree && !backgroundRun && !ocIsFloatBallTemp && result?.status === "completed") {
         try {
           const ocExtraChanges = ocTurnChanges.collectUnreported();
-          if (ocExtraChanges.length && ocTurnChanges.hasShellMutation()) {
+          if (ocExtraChanges.length) {
             ocTurnChanges.recordExtraChanges(ocExtraChanges);
           }
           if (bpTurn) {

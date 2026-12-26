@@ -564,6 +564,25 @@ function ocCollectTurnEdits(element) {
   // 补丁的 +/- 来自真实 diff，原生替换范围包含未改的上下文，只作缺省估算。
   for (const [key, edit] of estimates) if (!map.has(key)) map.set(key, edit);
   for (const [key, uri] of external) if (!map.has(key)) map.set(key, { uri, added: 0, removed: 0, snapshotOnly: true });
+  const statFiles = element?.model?.result?.metadata?.alldeEditStats?.files ?? element?.result?.metadata?.alldeEditStats?.files;
+  if (Array.isArray(statFiles)) {
+    for (const sf of statFiles) {
+      if (!sf || typeof sf !== "object") continue;
+      const rawP = String(sf.absolutePath || sf.path || "").trim();
+      if (!rawP || !(/^[a-z]:[\\/]/i.test(rawP) || rawP.startsWith("\\\\") || rawP.startsWith("/"))) continue;
+      const u = URI.file(rawP);
+      const k = ocUriKey(u);
+      const addNum = typeof sf.added === "number" && Number.isFinite(sf.added) ? sf.added : 0;
+      const remNum = typeof sf.removed === "number" && Number.isFinite(sf.removed) ? sf.removed : 0;
+      const prev = map.get(k);
+      if (!prev) {
+        map.set(k, { uri: u, added: addNum, removed: remNum, isNew: false, deleted: false });
+      } else if (!prev.added && !prev.removed && (addNum || remNum)) {
+        prev.added = addNum;
+        prev.removed = remNum;
+      }
+    }
+  }
   return [...map.values()];
 }
 
@@ -611,6 +630,17 @@ function ocCollectTurnArtifacts(element) {
       const customTitle = String(item?.description || item?.title || "").trim();
       out.push({ uri: uri5, presented, ...(customTitle ? { title: customTitle } : {}) });
     }
+  }
+  // Auto-promote deliverable/previewable files created or updated in this turn (e.g. .html games, images, PDFs)
+  for (const e of ocCollectTurnEdits(element)) {
+    if (e.deleted || e.snapshotOnly) continue;
+    const p = String(e.uri?.path ?? "");
+    if (/(?:^|\/)(?:tasks|node_modules|\.git|allde\.next|\.next|collab-team\/avatars-md)\//i.test(p)) continue;
+    if (!OC_DELIVERABLE_EXT_RE.test(p)) continue;
+    const key3 = ocUriKey(e.uri);
+    if (seen.has(key3)) continue;
+    seen.add(key3);
+    out.push({ uri: e.uri });
   }
   return out;
 }
@@ -979,13 +1009,14 @@ var ChatOcArtifactsContentPart = class extends Disposable {
     this._htmlCollapsedKeys = /* @__PURE__ */ new Set();
     this._artifactsExpanded = false;
     this._changesExpanded = false;
-    this._webSourcesCollapsed = true;
+    this._webSourcesCollapsed = false;
     this._webSourcesShowAll = false;
-    this._relatedCollapsed = true;
+    this._relatedCollapsed = false;
     this._relatedExpanded = false;
     this._artifacts = [];
     this._relatedFiles = [];
     this._edits = Array.isArray(content2.edits) ? content2.edits : [];
+    this._changesExpanded = this._edits.length > 0 && this._edits.length <= 10;
     this._presented = Array.isArray(content2.artifacts) ? content2.artifacts : [];
     this._webSources = Array.isArray(content2.webSources) ? content2.webSources : [];
     this._relatedUris = Array.isArray(content2.relatedUris) ? content2.relatedUris : [];
@@ -1040,7 +1071,7 @@ var ChatOcArtifactsContentPart = class extends Disposable {
     this._register(autorun(reader => {
       const diffs = requestDiffs?.read(reader) ?? [];
       const edits = ocMergeRequestEdits(baseEdits, diffs);
-      const receipt = !edits.some(e => e.added || e.removed) && !diffs.some(d => d.identical) ? content2.editReceipt : void 0;
+      const receipt = !edits.length && !diffs.some(d => d.identical) ? content2.editReceipt : void 0;
       const key = JSON.stringify([receipt, edits.map(e => [ocUriKey(e.uri), e.added, e.removed])]);
       if (key === previous) return;
       const refreshRelated = previous !== void 0;
@@ -1230,9 +1261,56 @@ var ChatOcArtifactsContentPart = class extends Disposable {
       seenArt.add(ocUriKey(st.resource));
       found.push({ uri: st.resource, size: st.size, mtime: Number(st.mtime ?? 0) || 0, name: ocArtifactBaseName(st.resource.fsPath), title: a.title || "", presented: a.presented === true });
     });
+    if (this._turnStartMs > 0 && this._candidates.length) {
+      const cands = this._candidates.filter((c) => OC_DELIVERABLE_EXT_RE.test(c.path)).map((c) => this._candidateToUris(c));
+      await Promise.all(cands.flat().map((u) => stat(u)));
+      if (this._store.isDisposed) return null;
+      for (const uris of cands) {
+        for (const u of uris) {
+          if (seenArt.has(ocUriKey(u))) break;
+          const st = await stat(u);
+          if (!st) continue;
+          const mtime = Number(st.mtime ?? st.ctime ?? 0);
+          if (!st.isDirectory && mtime >= this._turnStartMs - OC_ARTIFACT_TIME_SLACK) {
+            seenArt.add(ocUriKey(st.resource));
+            found.push({ uri: st.resource, size: st.size, mtime: Number(st.mtime ?? 0) || 0, name: ocArtifactBaseName(st.resource.fsPath), title: "" });
+            break;
+          }
+        }
+      }
+    }
     const ocIsAvatarMd = (u) => /[\\/]collab-team[\\/]avatars-md[\\/]/i.test(String(u?.fsPath || u?.path || ""));
     const artifacts = (found.length ? found : this._ocBaseArtifacts).filter((a) => !ocIsAvatarMd(a.uri));
-    return { artifacts, related: [] };
+    const excluded = /* @__PURE__ */ new Set([
+      ...this._edits.map((e) => ocUriKey(e.uri)),
+      ...artifacts.map((a) => ocUriKey(a.uri))
+    ]);
+    const relatedLists = [
+      ...this._relatedUris.map((u) => [u]),
+      ...this._candidates.map((c) => this._candidateToUris(c))
+    ].map((uris) => uris.filter((u) => u && u.scheme === "file" && !ocIsAvatarMd(u)));
+    const relatedCount = this._relatedUris.length;
+    await Promise.all(relatedLists.flat().filter((u) => !excluded.has(ocUriKey(u))).map((u) => stat(u)));
+    if (this._store.isDisposed) return null;
+    const related = [];
+    for (let i = 0; i < relatedLists.length && related.length < 20; i++) {
+      for (const u of relatedLists[i]) {
+        if (related.length >= 20) break;
+        const k = ocUriKey(u);
+        if (excluded.has(k)) { if (i < relatedCount) break; continue; }
+        const st = await stat(u);
+        if (!st || st.isDirectory) continue;
+        const rk = ocUriKey(st.resource);
+        if (excluded.has(rk)) continue;
+        excluded.add(rk);
+        const fsP = String(st.resource.fsPath || "");
+        const segs = fsP.replace(/\\/g, "/").split("/").filter(Boolean);
+        const parentDir = segs.length >= 2 ? segs[segs.length - 2] : "";
+        related.push({ uri: st.resource, name: ocArtifactBaseName(fsP), parentDir });
+        break;
+      }
+    }
+    return { artifacts, related };
   }
   async _resolveAllFiles(background) {
     const res = await this._ocComputeFiles();
