@@ -863,7 +863,6 @@ export function hydrateAllDeAiExchangeDom(rootNode, commandService) {
     }
     const jumpHint = el(doc, "span", "oc-ax-jump-hint");
     jumpHint.append(
-      el(doc, "span", "", "查看对话"),
       el(doc, "span", "oc-aiq-arr", "↗")
     );
     quoteTop.appendChild(jumpHint);

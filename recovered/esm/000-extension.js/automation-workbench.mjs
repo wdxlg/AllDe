@@ -3393,7 +3393,16 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
     },
     async openConversation({ teamId, channel = 'group' } = {}) {
       const id = teamId || selected.collaboration || teamsReg().current || 'global';
-      const ch = String(channel || 'group');
+      let ch = String(channel || 'group');
+      if (ch.startsWith('dm:')) {
+        try {
+          const rawKey = ch.slice(3).replace(/^@/, '').trim();
+          const v = teamLoad(id);
+          const allMembers = teamAgents(id, v);
+          const hit = allMembers.find(m => m.id === rawKey || m.memberId === rawKey) || teamAgentByName(allMembers, rawKey);
+          if (hit) ch = `dm:${hit.id}`;
+        } catch {}
+      }
       if (selected.collaboration !== id) teamSelect(id);
       await open('collaboration');
       const sendSel = () => {
