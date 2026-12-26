@@ -11,7 +11,7 @@ import { inspectFileMerge, executeFileMerge } from './collaboration-merge.mjs';
 import { removeTaskWorktree, pruneWorktrees } from './collaboration-workspaces.mjs';
 import { MCP_TUNNELS, MCP_TUNNEL_NAMES } from './automation-store.mjs';
 import { canvasConsole, argPaths as cvArgPaths, toolKind as cvToolKind, describeCall as cvDescribeCall } from './canvas-console.mjs';
-import { richAction, richLocalRoots, richCsp, richInjectAssets, richCodiconDir, richCodiconFace, pdfjsDir } from './rich-media.mjs';
+import { richAction, richLocalRoots, richCsp, richInjectAssets, richCodiconDir, richCodiconFace, pdfjsDir, resolveBrowserUrl } from './rich-media.mjs';
 import { readJsonGuardedSync, withFileLockSync, mergeThreeWay, applyTeamTombstones, addTeamTombstone, capTeamChat, acquireFileLeaseSync, readFileLeaseSync } from './concurrency-runtime.mjs';
 import { memberPromptLayer, memberRequestOptions, withFallbackModel, memberEffectiveParallel, memberParallelInfo, configureMemberLimitStore, MEMBER_TOOL_CATEGORIES, MEMBER_CONFIRM_KINDS, MEMBER_REASONING_EFFORTS, mcpServerOf, toolCategory } from './member-custom.mjs';
 import { loadPortsState, normalizeProviderConfig, checkFeed, effectiveMember, portsSnapshot, boardWrites, boardAppend, pushEvent, linked as portsLinked, reviewVerdicts, PROVIDER_TYPES, isProviderId, cleanVia as portsCleanVia } from './collab-ports.mjs';
@@ -868,7 +868,7 @@ export function registerAutomationWorkbench(context,bridge,output){
     }).join('\n');
     const delegatable=[...rel.peers,...rel.down].map(x=>allMembers.find(m=>m.id===x)).filter(m=>m&&m.enabled&&m.kind==='api').map(m=>'@'+m.name+'（'+m.roleName+'）').join('、')||'无';
     const rules=dm
-      ? `私聊规则：仅以「${eff.name}」身份简洁作答，直接调用可用工具完成工作。`
+      ? `私聊规则：仅以「${eff.name}」身份简洁作答，直接调用可用工具完成工作；需要查看群聊或话题记录时可按需调用 \`team_inspect(channel="group")\`。`
       : `群聊规则：\n- 仅以「${eff.name}」身份简洁作答，不替他人发言；直接使用可用工具完成工作。\n- 用 @名字 或 \`team_assign\` 指派 API 成员会在本轮并行执行并自动回传结果。${isLeader?`\n- 你负责统筹收尾：独立可完成的直接做完；确需配合时只指派必要岗位（可指派：${delegatable}），勿硬派给所有成员。`:''}`;
     // 静态身份与团队结构留在 instructions（<runtime_context>），保证多轮前缀缓存稳定；
     // 会每轮变化的近期群聊/本轮指派/回调说明放进 extraPromptContext（附在本轮 user 消息末尾）。
@@ -1349,7 +1349,7 @@ export function registerAutomationWorkbench(context,bridge,output){
       available:()=>!!api(),
       reason:()=>canvasBrowserReason||'browser API 未开放',
       list:()=>(api()||[]).map(t=>({id:idOf(t),title:String(t.title||''),url:String(t.url||''),tab:t})),
-      open:async url=>{const t=await vscode.window.openBrowserTab(url);return {id:idOf(t),title:String(t.title||''),url:String(t.url||url)};},
+      open:async url=>{const resolved=await resolveBrowserUrl(url);const t=await vscode.window.openBrowserTab(resolved.url);return {id:idOf(t),title:String(t.title||''),url:String(t.url||resolved.url),localPath:resolved.localPath||null};},
       close:async id=>{const t=(api()||[]).find(x=>idOf(x)===id);if(t)await t.close();},
       /* allde-browser-20261210：切到同一个浏览器标签（AI 正在用的页面），用户可以直接接手操作；不另开副本。 */
       show:async (id,opts)=>{const t=(api()||[]).find(x=>idOf(x)===id);if(!t)throw Error('这个浏览器标签已经关闭。');if(typeof t.show!=='function')throw Error('当前版本的浏览器 API 不支持切换标签。');await t.show({viewColumn:opts?.beside?vscode.ViewColumn.Beside:undefined,preserveFocus:!!opts?.preserveFocus});return {ok:true,via:'browserTab'};},
@@ -1800,7 +1800,7 @@ export function registerAutomationWorkbench(context,bridge,output){
       // allde-media-20261210：消息与浏览器预览里的图片 / 音视频 / PDF / 文档 / 网页实时预览（共享渲染器 rich-content.js）
       case 'rich':{const pnl=targetPanel||panels.get('collaboration');if(!pnl)throw Error('协作页已关闭。');
         /* allde-browser-20261210：画布上的浏览器标签「在内置浏览器中操作」= 切到同一个标签；标签不在了再按网址新开 */
-        if(input?.op==='browserTab'){const br=canvasConsole.backend?.browser;try{if(br?.available()&&br.find(String(input.id||'')))return await br.show(String(input.id||''),{beside:!!input.beside});}catch(error){if(!/^https?:\/\//i.test(String(input.url||'')))throw error;}return await richAction(context,pnl.webview,{op:'browser',url:String(input.url||'')});}
+        if(input?.op==='browserTab'){const br=canvasConsole.backend?.browser;try{if(br?.available()&&br.find(String(input.id||'')))return await br.show(String(input.id||''),{beside:!!input.beside});}catch(error){const u=String(input.url||'').trim();if(!/^(?:https?|file):\/\//i.test(u)&&!/^[A-Za-z]:[\\/]/.test(u)&&!u.startsWith('/'))throw error;}return await richAction(context,pnl.webview,{op:'browser',url:String(input.url||'')});}
         return await richAction(context,pnl.webview,input);}
       case 'openRunGraph':{const k=String(input.ai||'');if(!k)throw Error('缺少 AI。');await vscode.commands.executeCommand('allde.runGraph.open',{kind:'ai',key:k});return {ok:true};}
       default:throw Error('不支持此操作。');
@@ -2155,6 +2155,26 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
     const json=v=>({content:[{type:'text',text:JSON.stringify(v,null,1)}],structuredContent:v});
     if(name==='team_inspect'){const limit=Math.min(60,Math.max(1,Number(args.limit)||20));
       if(args.task_id){const v=teamToolTaskView(id,String(args.task_id),true);if(!v)throw Error('找不到任务：'+args.task_id);return json(v);}
+      if(args.channel){
+        const rawCh=String(args.channel).trim();
+        const threads=Array.isArray(team.threads)?team.threads:[];
+        const fmt=ms=>ms.slice(-limit).map(m=>({time:m.time,channel:m.channel||'group',from:speaker(m,nm,team),...(m.to?.length?{to:m.to.map(x=>x==='user'?'用户':nm(x))}:{}),text:clip(String(m.text||''),2000)}));
+        let resolvedCh='',title='',matched=[];
+        if(/^(?:group|群聊|默认群聊|主群聊)$/i.test(rawCh)){
+          resolvedCh='group';title=team.groupTitle||'群聊';
+          matched=(team.chat||[]).filter(m=>(m.channel||'group')==='group'&&m.kind!=='system');
+        }else if(/^(?:all|全部)$/i.test(rawCh)){
+          resolvedCh='all';title='全部群聊与话题';
+          matched=(team.chat||[]).filter(m=>{const c=String(m.channel||'group');return !c.startsWith('dm:')&&!c.startsWith('sub:')&&m.kind!=='system';});
+        }else{
+          const tidRaw=rawCh.startsWith('t:')?rawCh.slice(2):rawCh;
+          const hit=threads.find(t=>t&&(t.id===tidRaw||String(t.title||'').trim()===rawCh))||threads.find(t=>t&&String(t.title||'').includes(rawCh));
+          if(!hit)throw Error('找不到群聊或话题：'+rawCh+'（可用 "group"、"all" 或话题标题/ID）');
+          resolvedCh='t:'+hit.id;title=hit.title||hit.id;
+          matched=(team.chat||[]).filter(m=>m.channel===resolvedCh&&m.kind!=='system');
+        }
+        return json({project:id,channel:resolvedCh,title,total:matched.length,messages:fmt(matched),...(threads.length?{threads:threads.map(t=>({id:'t:'+t.id,title:t.title||t.id}))}:{})});
+      }
       if(args.member){const a=teamAgentByName(agents,String(args.member).replace(/^@/,''));if(!a)throw Error('找不到成员：'+args.member);const self=me&&(me.id===a.id||me.memberId===a.memberId);
         const mine=m=>m.from===a.id||m.from===a.memberId||(m.to||[]).includes(a.id)||(m.to||[]).includes(a.memberId)||String(m.text||'').includes('@'+a.name);
         const pick=ms=>ms.slice(-limit).map(m=>({time:m.time,channel:m.channel||'group',from:speaker(m,nm,team),text:clip(String(m.text||''),2000)}));
@@ -2166,7 +2186,8 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
         return json(out);}
       const busy=teamBusyAny(id);
       const boards=Object.entries(team.providers||{}).filter(([,p])=>p?.type==='board').map(([bid,p])=>({id:bid,name:p.name,topic:p.config?.topic||'',entries:(team.board?.[bid]||[]).slice(-20).map(e=>({at:e.at,by:nm(e.by),text:clip(String(e.text||''),600)}))}));
-      return json({project:id,mode:team.mode,replying:busy?.name||null,members:agents.map(a=>({name:a.name,kind:a.kind,role:a.roleName,enabled:a.enabled,on_canvas:!!a.onBoard,replying:busy?.memberId===a.id})),...(boards.length?{boards}:{}),tasks:team.chat.filter(m=>m.kind==='task'&&m.taskId).slice(-20).map(m=>teamToolTaskView(id,m.taskId,false)).filter(Boolean),you:caller.kind==='member'?(me?.name||null):caller.kind==='chat'?'Chat':'外部 AI'});}
+      const threadList=(Array.isArray(team.threads)?team.threads:[]).map(t=>({id:'t:'+t.id,title:t.title||t.id}));
+      return json({project:id,mode:team.mode,replying:busy?.name||null,members:agents.map(a=>({name:a.name,kind:a.kind,role:a.roleName,enabled:a.enabled,on_canvas:!!a.onBoard,replying:busy?.memberId===a.id})),...(threadList.length?{threads:threadList}:{}),...(boards.length?{boards}:{}),tasks:team.chat.filter(m=>m.kind==='task'&&m.taskId).slice(-20).map(m=>teamToolTaskView(id,m.taskId,false)).filter(Boolean),you:caller.kind==='member'?(me?.name||null):caller.kind==='chat'?'Chat':'外部 AI'});}
     const by=caller.kind==='member'?(me?.id||caller.memberId):'ai:'+(caller.kind==='chat'?'Chat':'外部 AI'),channel=caller.kind==='member'?(caller.channel&&!String(caller.channel).startsWith('sub:')?caller.channel:'group'):'group';
     if(name==='team_assign'){const target=teamAgentByName(agents.filter(a=>a.onBoard||a.kind==='mcp'),String(args.member||'').replace(/^@/,''));if(!target)throw Error('找不到画布上的成员：'+args.member);
       if(me&&target.id!==me.id&&!teamToolLeader(team,me)){const rel=teamAgentRelations(team,me);if(!rel.down.includes(target.id))throw Error(`${me.name} 不是 ${target.name} 的上级，不能派任务。`);}

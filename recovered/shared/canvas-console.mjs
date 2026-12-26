@@ -651,8 +651,8 @@ export const CANVAS_CHAT_TOOL_DEFINITIONS = [
   }
   ,{
     name: "browser_open",
-    description: "在 AllDe 内置浏览器里打开一个网页标签（用户能在编辑器和「团队协作 · 画布」上看到实时预览）。只打开 http/https 页面；不会替你登录或提交表单。",
-    inputSchema: { type: "object", additionalProperties: false, required: ["url"], properties: { name: { ...nameProp, description: "你在画布上的名字（可选；带上后标签会挂在你的卡片旁边）。" }, url: { type: "string", minLength: 1, maxLength: 4000 } } }
+    description: "在 AllDe 内置浏览器里打开一个网页标签（用户能在编辑器和「团队协作 · 画布」上看到实时预览）。支持 http/https 网址，也支持 file:// 或本地绝对路径（如本地 HTML/游戏文件，会自动通过内置本地回环静态服务打开，无需手动起服务）；不会替你登录或提交表单。",
+    inputSchema: { type: "object", additionalProperties: false, required: ["url"], properties: { name: { ...nameProp, description: "你在画布上的名字（可选；带上后标签会挂在你的卡片旁边）。" }, url: { type: "string", minLength: 1, maxLength: 4000, description: "http/https 网址、file:// URI 或本地文件绝对路径。" } } }
   },
   {
     name: "browser_list",
@@ -3104,12 +3104,27 @@ export class CanvasConsole {
     const who = name && NAME_RE.test(name) ? "ai:" + name.toLowerCase() : this.resolveIdentity(ctx.owner, ctx.actor, tool, a, ctx.ref);
     this.tabOwners ??= new Map();
     if (tool === "browser_open") {
-      let url;
-      try { url = new URL(String(a.url)); } catch { return fail("URL_INVALID"); }
-      if (!/^https?:$/.test(url.protocol)) return fail("URL_PROTOCOL: 只允许 http/https。");
-      const tab = await br.open(url.toString());
+      const rawTarget = String(a.url || "").trim();
+      if (!rawTarget || rawTarget.includes("\0")) return fail("URL_INVALID");
+      let target = rawTarget;
+      if (/^(?:\\\\|\/\/)/.test(rawTarget)) return fail("URL_PROTOCOL: 不支持网络共享路径。");
+      const isLocalAbs = /^[A-Za-z]:[\\/]/.test(rawTarget) || rawTarget.startsWith("/");
+      if (!isLocalAbs) {
+        let url;
+        try { url = new URL(rawTarget); } catch { return fail("URL_INVALID"); }
+        if (/^https?:$/.test(url.protocol)) {
+          target = url.toString();
+        } else if (url.protocol === "file:") {
+          if (url.hostname && url.hostname.toLowerCase() !== "localhost") return fail("URL_PROTOCOL: file:// 不支持网络共享主机。");
+          target = url.toString();
+        } else {
+          return fail("URL_PROTOCOL: 只允许 http/https、file:// 或本地绝对路径。");
+        }
+      }
+      let tab;
+      try { tab = await br.open(target); } catch (e) { return fail("BROWSER_OPEN_FAILED: " + String(e?.message || e)); }
       if (tab?.id) { this.tabOwners.set(tab.id, who); this.touch(); }
-      return { content: [{ type: "text", text: `已打开标签 ${tab?.id || ""}：${tab?.title || url}` }], structuredContent: { tab_id: tab?.id || null, url: tab?.url || url.toString(), title: tab?.title || "" } };
+      return { content: [{ type: "text", text: `已打开标签 ${tab?.id || ""}：${tab?.title || tab?.url || target}` }], structuredContent: { tab_id: tab?.id || null, url: tab?.url || target, local_path: tab?.localPath || null, title: tab?.title || "" } };
     }
     if (tool === "browser_list") {
       const tabs = (br.list() || []).map((t) => ({ tab_id: t.id, title: t.title, url: t.url, opened_by: this.ids.get(this.tabOwners.get(t.id))?.name || null }));

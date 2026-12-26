@@ -4,8 +4,8 @@ export const TEAM_TOOL_DEFINITIONS = [
   {
     name: "team_inspect",
     title: "查看团队与其他 AI",
-    description: "只读查看团队状态：无参列成员/看板/近期任务；传 member 看该成员发言、子代理与任务（私聊仅权限方可见）；传 task_id 看任务状态、结果与实时轨迹。",
-    inputSchema: { type: "object", additionalProperties: false, properties: { project: projectProp, member: { type: "string", maxLength: 80, description: "成员名字（免 @）。" }, task_id: { type: "string", maxLength: 120 }, limit: { type: "integer", minimum: 1, maximum: 60, default: 20, description: "最大消息条数。" } } }
+    description: "只读查看团队状态与群聊记录：无参列成员/看板/话题/近期任务；传 channel（如 \"group\"、\"all\" 或话题 ID/标题）按需读取群聊或话题消息；传 member 看该成员发言、子代理与任务（私聊仅权限方可见）；传 task_id 看任务状态、结果与实时轨迹。",
+    inputSchema: { type: "object", additionalProperties: false, properties: { project: projectProp, channel: { type: "string", maxLength: 120, description: "按需读取群聊或话题记录：\"group\" 读主群聊，\"all\" 读全部群聊与话题，或传话题 ID/标题（如 \"t:xxx\"）。" }, member: { type: "string", maxLength: 80, description: "成员名字（免 @）。" }, task_id: { type: "string", maxLength: 120 }, limit: { type: "integer", minimum: 1, maximum: 60, default: 20, description: "最大消息条数。" } } }
   },
   {
     name: "team_assign",

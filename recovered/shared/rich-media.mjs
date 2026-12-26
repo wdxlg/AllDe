@@ -145,14 +145,55 @@ function ensurePreviewServer() {
   return previewServerPromise;
 }
 
-async function previewUrlForLocalFile(absPath, mtimeMs) {
+async function previewUrlForLocalFile(absPath, mtimeMs, { search = '', hash = '' } = {}) {
   const { port } = await ensurePreviewServer();
   if (!port) return '';
   const dir = path.dirname(absPath);
   const mountId = registerPreviewDir(dir);
   const name = encodeURIComponent(path.basename(absPath));
-  const v = mtimeMs ? `?v=${Math.floor(mtimeMs)}` : '';
-  return `http://127.0.0.1:${port}/p/${previewToken}/${mountId}/${name}${v}`;
+  const q = search ? search : (mtimeMs ? `?v=${Math.floor(mtimeMs)}` : '');
+  return `http://127.0.0.1:${port}/p/${previewToken}/${mountId}/${name}${q}${hash || ''}`;
+}
+
+/** 将 http(s) 网址、file:// URI 或本地绝对路径统一解析为内置浏览器可直接打开的 http(s) 地址（本地文件自动走内置回环静态服务，支持相对资源与 ES 模块）。 */
+export async function resolveBrowserUrl(raw) {
+  const input = str(raw).trim();
+  if (!input || input.length > 4096 || input.includes('\0')) richFail('RICH_BAD_URL', '网址或本地路径无效。');
+  if (isWeb(input)) {
+    let parsed;
+    try { parsed = new URL(input); } catch { richFail('RICH_BAD_URL', '网址格式无效。'); }
+    if (!/^https?:$/i.test(parsed.protocol)) richFail('RICH_BAD_URL', '不支持的协议。');
+    return { url: parsed.toString(), localPath: null };
+  }
+  let search = '', hash = '', localInput = input;
+  if (/^file:\/\//i.test(input)) {
+    try {
+      const u = new URL(input);
+      search = u.search || '';
+      hash = u.hash || '';
+      localInput = `${u.protocol}//${u.host}${u.pathname}`;
+    } catch {
+      richFail('RICH_BAD_URL', 'file:// 地址格式无效。');
+    }
+  } else if (/^[a-z][a-z0-9+.-]*:\/\//i.test(input)) {
+    richFail('RICH_BAD_URL', '只支持 http(s) 网址、file:// 或本地绝对路径。');
+  }
+  let absPath = richLocalPath(localInput, { mustExist: false });
+  let st;
+  try { st = fs.statSync(absPath); } catch { richFail('RICH_NO_FILE', '文件不存在：' + absPath); }
+  if (st.isDirectory()) {
+    const idx = ['index.html', 'index.htm'].map((f) => path.join(absPath, f)).find((cand) => {
+      try { return fs.statSync(cand).isFile(); } catch { return false; }
+    });
+    if (!idx) richFail('RICH_NOT_FILE', '目录中未找到 index.html：' + absPath);
+    absPath = idx;
+    st = fs.statSync(absPath);
+  } else if (!st.isFile()) {
+    richFail('RICH_NOT_FILE', '不是文件：' + absPath);
+  }
+  const url = await previewUrlForLocalFile(absPath, st.mtimeMs, { search, hash });
+  if (!url) richFail('RICH_PREVIEW_UNAVAILABLE', '本地预览服务启动失败。');
+  return { url, localPath: absPath };
 }
 const TEXT_MAX = 4 * 1024 * 1024;
 const str = (v) => String(v ?? '');
@@ -196,14 +237,15 @@ export function richMediaDir(context) { return vscode.Uri.joinPath(context.exten
 
 /** allde-browser-20261210：打开 AllDe 内置浏览器标签。opts.beside 在旁边的编辑组打开，opts.preserveFocus 不抢焦点。 */
 export async function openBrowser(url, opts = {}) {
-  if (!isWeb(url)) richFail('RICH_BAD_URL', '只能打开 http(s) 网址。');
+  const resolved = await resolveBrowserUrl(url);
+  const targetUrl = resolved.url;
   // 1) AllDe 内置浏览器（Integrated Browser，可完整操作）；2) Simple Browser；3) 外部浏览器
   const viewColumn = opts.beside ? vscode.ViewColumn.Beside : vscode.ViewColumn.Active;
-  try { if (typeof vscode.window.openBrowserTab === 'function') { await vscode.window.openBrowserTab(url, { viewColumn, preserveFocus: !!opts.preserveFocus }); return { ok: true, via: 'browser' }; } } catch {}
-  try { await vscode.commands.executeCommand('workbench.action.browser.open', { url }); return { ok: true, via: 'browser' }; } catch {}
-  try { await vscode.commands.executeCommand('simpleBrowser.api.open', vscode.Uri.parse(url), { viewColumn: vscode.ViewColumn.Active, preserveFocus: false }); return { ok: true, via: 'simpleBrowser' }; } catch {}
-  try { await vscode.commands.executeCommand('simpleBrowser.show', url); return { ok: true, via: 'simpleBrowser' }; } catch {}
-  await vscode.env.openExternal(vscode.Uri.parse(url)); return { ok: true, via: 'external' };
+  try { if (typeof vscode.window.openBrowserTab === 'function') { await vscode.window.openBrowserTab(targetUrl, { viewColumn, preserveFocus: !!opts.preserveFocus }); return { ok: true, via: 'browser', url: targetUrl, localPath: resolved.localPath }; } } catch {}
+  try { await vscode.commands.executeCommand('workbench.action.browser.open', { url: targetUrl }); return { ok: true, via: 'browser', url: targetUrl, localPath: resolved.localPath }; } catch {}
+  try { await vscode.commands.executeCommand('simpleBrowser.api.open', vscode.Uri.parse(targetUrl), { viewColumn: vscode.ViewColumn.Active, preserveFocus: false }); return { ok: true, via: 'simpleBrowser', url: targetUrl, localPath: resolved.localPath }; } catch {}
+  try { await vscode.commands.executeCommand('simpleBrowser.show', targetUrl); return { ok: true, via: 'simpleBrowser', url: targetUrl, localPath: resolved.localPath }; } catch {}
+  await vscode.env.openExternal(vscode.Uri.parse(targetUrl)); return { ok: true, via: 'external', url: targetUrl, localPath: resolved.localPath };
 }
 
 /** 网站是否允许被 iframe 嵌入（X-Frame-Options / CSP frame-ancestors）。网络错误时 frameable 为 null，由页面照常尝试。 */
@@ -894,6 +936,10 @@ export async function richAction(context, webview, input = {}) {
     case 'browser': return openBrowser(str(input.url), { beside: !!input.beside });
     case 'browserFile': {
       const p = richLocalPath(input.path);
+      try {
+        const resolved = await resolveBrowserUrl(p);
+        if (typeof vscode.window.openBrowserTab === 'function') { await vscode.window.openBrowserTab(resolved.url); return { ok: true, via: 'browser', url: resolved.url, localPath: p }; }
+      } catch {}
       try { if (typeof vscode.window.openBrowserTab === 'function') { await vscode.window.openBrowserTab(vscode.Uri.file(p).toString()); return { ok: true, via: 'browser' }; } } catch {}
       let ok; try { ok = await vscode.commands.executeCommand('allde.previewFile', vscode.Uri.file(p)); } catch { ok = false; }
       if (ok === false) await vscode.env.openExternal(vscode.Uri.file(p));
