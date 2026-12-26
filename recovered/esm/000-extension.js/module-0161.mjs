@@ -1916,8 +1916,7 @@ async function ocArenaQuickConnect(context, target = {}) {
   await fetchProviderQuota(savedList[0], firstKey, { force: true }).catch(() => null);
   return { saved: savedList, providers: savedList.length, count: totalModels, removedLegacyAll };
 }
-// arena-autodetect-20261206-sync: 接入过 Arena 模型助手后，自动跟随助手的分类与模型——新分类自动加入、模型列表随助手更新、端口变化自动改；
-// 只在助手实时应答时同步（不拿保存的旧列表覆盖），不删除任何提供商；用户手动移除的分类不再加回
+// arena-autodetect-20261206-sync: 接入过 Arena 模型助手后，仅同步用户已接入分类的端口/地址与模型能力元数据（不再自动新增模型助手里新出现的 API 分类）
 var OC_ARENA_SKIP_KEY = "allde.arena.autosync.skip.v1";
 var ocArenaSyncing = false;
 function ocArenaKeySig(key) {
@@ -1943,30 +1942,21 @@ async function ocArenaAutoSync(context) {
     await ocArenaResolveLive(found);
     const live = found.filter((f) => f && f.app === "arena" && f.arenaKind && f.arenaKind !== "all" && f.apiKey && String(f.note || "").startsWith("助手实时模型") && Array.isArray(f.models) && f.models.length);
     if (!live.length) return 0;
-    const skip = new Set(context.globalState.get(OC_ARENA_SKIP_KEY) || []);
     for (const f of live) {
       const models = [...new Set(f.models)];
       const fresh = ocLoadProviders(context);
       const hit = fresh.find((p) => keyOf.has(p.id) && keyOf.get(p.id) === f.apiKey && ocArenaIsArenaProvider(p, f.apiKey));
-      if (hit) {
-        // model-config-fix-20261224: 已接入的分类保留用户选的模型，不再自动补成全部实时模型
-        const hitModels = Array.isArray(hit.models) ? hit.models : [];
-        const liveSet = new Set(models);
-        const kept = hitModels.filter((m) => liveSet.has(m));
-        const targetModels = hitModels.length ? (kept.length ? kept : hitModels) : models;
-        const sameModels = JSON.stringify(targetModels) === JSON.stringify(hitModels);
-        const merged = f.arenaCaps ? ocMergeCapsIntoMeta(hit.modelMeta || {}, targetModels, f.arenaCaps, hit.protocol || "openai-chat-completions") : { meta: hit.modelMeta, changed: 0 };
-        if (sameModels && hit.baseUrl === ocNormalizeBaseUrl(f.baseUrl) && !merged.changed) continue;
-        await ocUpsertProvider(context, { id: hit.id, name: hit.name, baseUrl: f.baseUrl, models: targetModels, protocol: hit.protocol, modelMeta: merged.meta, source: hit.source || f.source || "Arena 模型助手" });
-        n++;
-      } else {
-        if (skip.has(ocArenaKeySig(f.apiKey))) continue;
-        if (fresh.some((p) => ocArenaIsArenaProvider(p, keyOf.get(p.id)) && p.name === f.name)) continue;
-        const merged = f.arenaCaps ? ocMergeCapsIntoMeta({}, models, f.arenaCaps, "openai-chat-completions") : { meta: {} };
-        const saved = await ocUpsertProvider(context, { name: f.name, baseUrl: f.baseUrl, models, protocol: "openai-chat-completions", modelMeta: merged.meta, source: f.source || "Arena 模型助手" }, f.apiKey);
-        keyOf.set(saved.id, f.apiKey);
-        n++;
-      }
+      if (!hit) continue;
+      // model-config-fix-20261224: 已接入的分类保留用户选的模型，不再自动补成全部实时模型；未接入的新分类不再自动加入 AllDe
+      const hitModels = Array.isArray(hit.models) ? hit.models : [];
+      const liveSet = new Set(models);
+      const kept = hitModels.filter((m) => liveSet.has(m));
+      const targetModels = hitModels.length ? (kept.length ? kept : hitModels) : models;
+      const sameModels = JSON.stringify(targetModels) === JSON.stringify(hitModels);
+      const merged = f.arenaCaps ? ocMergeCapsIntoMeta(hit.modelMeta || {}, targetModels, f.arenaCaps, hit.protocol || "openai-chat-completions") : { meta: hit.modelMeta, changed: 0 };
+      if (sameModels && hit.baseUrl === ocNormalizeBaseUrl(f.baseUrl) && !merged.changed) continue;
+      await ocUpsertProvider(context, { id: hit.id, name: hit.name, baseUrl: f.baseUrl, models: targetModels, protocol: hit.protocol, modelMeta: merged.meta, source: hit.source || f.source || "Arena 模型助手" });
+      n++;
     }
   } catch {} finally { ocArenaSyncing = false; }
   return n;
