@@ -219,7 +219,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     if(cvNodeQuery){const q=cvNodeQuery.toLowerCase();return [m.name,roleName(m.roleId),shortModel(m),m.goal].some(s=>String(s||'').toLowerCase().includes(q));}
     return true;
   }
-  function canvasSig(){const list=canvasNodes(),busy=data.team?.busy;return JSON.stringify([list.map(m=>[m.id,avatarUrl(m.id).length,avatarUrl(m.id).slice(-32),m.name,m.enabled,m.kind,m.temporary,m.roleId,m.model,m.model?modelName(m.model):'',customized(m)]),members().length?1:0,team().nodes,team().copies||null,localPos,team().edges,team().settings,subs().map(s=>[s.id,s.parentId,s.name,s.status,s.task]),busy?[busy.memberId,busy.subId]:null,(data.tasks||[]).filter(t=>t.status==='running').map(t=>[t.id,chatTaskOwner(t.id)]),(data.roles||[]).map(r=>[r.id,r.name]),linkFrom,selectedEdge,[...selection],[...pendingLinks],wire?[wire.id,wire.side,wire.lift]:null,portsSig(),cvNodeQuery,cvNodeFilter,window.__ocLiveMeta?.sig||'']);}
+  function canvasSig(){const list=canvasNodes(),busy=data.team?.busy;return JSON.stringify([list.map(m=>[m.id,avatarUrl(m.id).length,avatarUrl(m.id).slice(-32),m.name,m.enabled,m.kind,m.temporary,m.roleId,m.model,m.model?modelName(m.model):'',customized(m)]),members().length?1:0,team().nodes,team().copies||null,localPos,team().edges,team().settings,subs().map(s=>[s.id,s.parentId,s.name,s.status,s.task]),busy?[busy.memberId,busy.subId,busy.memberIds||null]:null,(data.tasks||[]).filter(t=>t.status==='running').map(t=>[t.id,chatTaskOwner(t.id)]),(data.roles||[]).map(r=>[r.id,r.name]),linkFrom,selectedEdge,[...selection],[...pendingLinks],wire?[wire.id,wire.side,wire.lift]:null,portsSig(),cvNodeQuery,cvNodeFilter,window.__ocLiveMeta?.sig||'']);}
   // collab-style: 画布动效——新节点缩放淡入、删除的节点淡出（只在同一项目内），连线流动层在节点下面
   const NODE_R=4,enterNodes=makeEnter();let fxWs=null,fxEdges=null;
   function fxLayer(id){let g=$(id);if(!g){g=svg('g',{id,class:id,'aria-hidden':'true'});$('tc-world').insertBefore(g,$('tc-nodes'));}return g;}
@@ -254,7 +254,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
       const stTxt=!m.enabled?'已停用':(speaking?'发言中':working?'执行任务':queued?'排队中':ro?'只读':'');
       const tone=!m.enabled?'idle':speaking?'done':working?'running':queued?'queued':'idle';
       const rows=portRows(m.id);
-      const liveMeta=window.__ocLiveMeta?.get?.(m.memberId,m.name)||null;
+      const liveMeta=window.__ocLiveMeta?.get?.(m.id,m.name)||window.__ocLiveMeta?.get?.(m.memberId,m.name)||null;
       const runTask=(data.tasks||[]).find(t=>t.status==='running'&&taskOwnedBy(t.id,m));
       const liveText=liveMeta?.text||(speaking?'正在群聊中发言…':runTask?.title?`执行：${runTask.title}`:working?'正在执行任务…':queued?'任务排队中':!m.enabled?'已停用':'待命中');
       const liveActivity={
@@ -263,7 +263,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
         error:Boolean(liveMeta?.error),
         artifactCount:liveMeta?.artifacts?.length||0,
         tip:`${m.name}：${liveText}`,
-        onOpenVisual:()=>window.__ocLiveMeta?.openVisual?.(m.memberId,m.name)
+        onOpenVisual:()=>window.__ocLiveMeta?.openVisual?.(m.id,m.name)
       };
       const g=UC.renderNode({
         id:m.id,
@@ -538,6 +538,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     ready:()=>!!data,
     redraw:()=>drawCanvas(),
     ws:()=>data?.workspaceId||'',
+    channel:()=>channel,
     setAiRects(fn){canvasHooks.aiRects=fn;},
     aiChanged(){renderMini();canvasHooks.memberChanged();},
     // 成员节点在画布坐标里的位置（在线 AI 的连线、侧栏定位用）
@@ -1778,7 +1779,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
   const enterMembers=makeEnter();
   function drawMembers(){
     if(!data||page!=='members')return;
-    {const busy=data.team?.busy,sig=JSON.stringify([members().map(m=>[m.id,m.name,m.enabled,m.kind,m.temporary,m.roleId,m.model,m.model?modelName(m.model):'',onCanvas(m.id),nodeKeysOf(m.id).length,avatarUrl(m.id).length,avatarUrl(m.id).slice(-32)]),memberFilter,memberScopeFilter,editing?.id||null,$('tc-form')?.hidden,busy?[busy.memberId,busy.subId]:null,(data.tasks||[]).filter(t=>t.status==='running'||t.status==='blocked').map(t=>[t.id,t.status,chatTaskOwner(t.id)]),team().edges,team().settings,subs().map(s=>[s.id,s.parentId,s.status]),(data.roles||[]).map(r=>[r.id,r.name]),catalogModels().map(x=>x.id)]);if(sig===lastMembersSig&&$('tc-mlist').childNodes.length)return;lastMembersSig=sig;}
+    {const busy=data.team?.busy,sig=JSON.stringify([members().map(m=>[m.id,m.name,m.enabled,m.kind,m.temporary,m.roleId,m.model,m.model?modelName(m.model):'',onCanvas(m.id),nodeKeysOf(m.id).length,avatarUrl(m.id).length,avatarUrl(m.id).slice(-32)]),memberFilter,memberScopeFilter,editing?.id||null,$('tc-form')?.hidden,busy?[busy.memberId,busy.subId,busy.memberIds||null]:null,(data.tasks||[]).filter(t=>t.status==='running'||t.status==='blocked').map(t=>[t.id,t.status,chatTaskOwner(t.id)]),team().edges,team().settings,subs().map(s=>[s.id,s.parentId,s.status]),(data.roles||[]).map(r=>[r.id,r.name]),catalogModels().map(x=>x.id)]);if(sig===lastMembersSig&&$('tc-mlist').childNodes.length)return;lastMembersSig=sig;}
     const all=members(),q=memberFilter.trim().toLowerCase(),box=$('tc-mlist');
     const enabledCount=all.filter(m=>m.enabled).length,canvasCount=all.filter(m=>onCanvas(m.id)).length,disabledCount=all.length-enabledCount;
     if(memberScopeFilter==='disabled'&&!disabledCount)memberScopeFilter='all';
@@ -2327,9 +2328,9 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
   // ---------- messaging ----------
   /* hark-file-preview: 协作消息里的文件链接（绝对路径 / file://）左键预览、中键在编辑器打开；网页链接不变 */
   const ocFileHref = (a) => { const h = String(a?.getAttribute?.('href') || '').trim(); if (!h) return ''; if (/^file:\/\//i.test(h) || /^[a-zA-Z]:[\\/]/.test(h) || /^\\\\/.test(h)) return h; if (/^\/[^/]/.test(h) && !/^\/\//.test(h)) return h; return ''; };
-  document.addEventListener('click', (ev) => { if (ev.button !== 0 || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey) return; if (ev.target.closest?.('.tc-attach-x')) return; const a = ev.target.closest?.('a.tc-md-link'); const h = ocFileHref(a); if (!h) return; ev.preventDefault(); ev.stopPropagation(); const decode=window.__ocDecodePath||((x)=>x);const section=a.closest('[data-preview-group],.tc-bubble,#tc-attach-list,.tc-md');const list=section?Array.from(section.querySelectorAll('a.tc-md-link'),node=>ocFileHref(node)).filter(Boolean).map(decode):[decode(h)];call('previewFile', { path: decode(h), list }).catch(() => {}); }, true);
+  document.addEventListener('click', (ev) => { if (ev.button !== 0 || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey) return; if (ev.target.closest?.('.tc-attach-x')) return; const a = ev.target.closest?.('a.tc-md-link'); const h = ocFileHref(a); if (!h) return; ev.preventDefault(); ev.stopPropagation(); const decode=window.__ocDecodePath||((x)=>x);const section=a.closest('[data-preview-group],.tc-bubble,#tc-attach-list,.tc-md');const list=section?Array.from(section.querySelectorAll('a.tc-md-link'),node=>ocFileHref(node)).filter(Boolean).map(decode):[decode(h)];call('previewFile', { path: decode(h), list, channel: CV.channel?.() || undefined }).catch(() => {}); }, true);
   document.addEventListener('mousedown', (ev) => { if (ev.button === 1 && ocFileHref(ev.target.closest?.('a.tc-md-link'))) ev.preventDefault(); }, true);
-  document.addEventListener('auxclick', (ev) => { if (ev.button !== 1) return; if (ev.target.closest?.('.tc-attach-x')) return; const h = ocFileHref(ev.target.closest?.('a.tc-md-link')); if (!h) return; ev.preventDefault(); ev.stopPropagation(); call('openFile', { path: (window.__ocDecodePath || ((x) => x))(h) }).catch(() => {}); }, true);
+  document.addEventListener('auxclick', (ev) => { if (ev.button !== 1) return; if (ev.target.closest?.('.tc-attach-x')) return; const h = ocFileHref(ev.target.closest?.('a.tc-md-link')); if (!h) return; ev.preventDefault(); ev.stopPropagation(); call('openFile', { path: (window.__ocDecodePath || ((x) => x))(h), channel: CV.channel?.() || undefined }).catch(() => {}); }, true);
   function call(action, input = {}) { return new Promise((resolve, reject) => { const id = 'cv_' + (++seq); pending.set(id, { resolve, reject }); vs.postMessage({ type: 'canvas', id, action, input }); setTimeout(() => { if (pending.has(id)) { pending.delete(id); reject(new Error('timeout')); } }, 60000); }); }
   window.addEventListener('message', (event) => {
     const m = event.data; if (!m || typeof m !== 'object') return;
@@ -2463,6 +2464,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     collabVisualMgr = UC.createVisualCardsManager(layer, {
       getHost: () => rxvHost,
       getView: () => CV.view?.() || { x: 0, y: 0, k: 1 },
+      stageEl: $('tc-scroll') || undefined,
       getConnectLayer: () => {
         const svgRoot = document.querySelector('#cv-world svg');
         if (!svgRoot) return null;
@@ -2514,6 +2516,22 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
             if (!p || b.seenPaths.has(p) || !UC.detectVisualKind(p)) continue;
             b.seenPaths.add(p);
             b.artifacts.push({ path: p, updatedAt: ev.at || 0, title: String(p).replace(/\\/g, '/').split('/').pop() || p });
+          }
+        }
+      }
+    }
+    if (UC?.detectVisualKind) {
+      for (const chg of snap?.changes || []) {
+        const p = String(chg?.path || '').trim();
+        if (!p || !UC.detectVisualKind(p)) continue;
+        for (const rawAi of chg.ais || []) {
+          const sAi = String(rawAi || '');
+          const keys = [sAi, sAi.replace(/^member:/, ''), norm(aiNameOf(sAi))].filter(Boolean);
+          for (const k of keys) {
+            const b = ensureBucket(k);
+            if (b.seenPaths.has(p)) continue;
+            b.seenPaths.add(p);
+            b.artifacts.push({ path: p, updatedAt: chg.at || 0, title: p.replace(/\\/g, '/').split('/').pop() || p });
           }
         }
       }
@@ -2759,12 +2777,12 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
       const t = ev.target.closest('[data-act]'); if (!t || !list.contains(t)) return;
       const k = t.dataset.k, act = t.dataset.act;
       if (act === 'toggle' || act === 'err') { ev.stopPropagation(); if (actOpen.has(k)) actOpen.delete(k); else actOpen.add(k); renderRight(); }
-      else if (act === 'open') { ev.stopPropagation(); /* hark-file-preview: 左键预览，中键见下面 auxclick */ call('previewFile', { path: t.dataset.path, project: t.dataset.project || undefined }).catch(() => {}); }
+      else if (act === 'open') { ev.stopPropagation(); /* hark-file-preview: 左键预览，中键见下面 auxclick */ call('previewFile', { path: t.dataset.path, project: t.dataset.project || undefined, channel: CV.channel?.() || undefined }).catch(() => {}); }
       else if (act === 'collab') { const c = (CV.collab?.events() || []).find((x) => 'k:' + x.id === k); if (c && !$('tab-canvas')?.hidden) { $('tab-canvas')?.click(); setTimeout(() => CV.collab.play(c), 60); } }
     });
     list.addEventListener('keydown', (ev) => { if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches?.('[data-act]')) { ev.preventDefault(); ev.target.click(); } });
     list.addEventListener('mousedown', (ev) => { if (ev.button === 1 && ev.target.closest('[data-act="open"]')) ev.preventDefault(); });
-    list.addEventListener('auxclick', (ev) => { if (ev.button !== 1) return; const t = ev.target.closest('[data-act="open"]'); if (!t || !list.contains(t)) return; ev.preventDefault(); ev.stopPropagation(); call('openFile', { path: t.dataset.path, project: t.dataset.project || undefined }).catch(() => {}); });
+    list.addEventListener('auxclick', (ev) => { if (ev.button !== 1) return; const t = ev.target.closest('[data-act="open"]'); if (!t || !list.contains(t)) return; ev.preventDefault(); ev.stopPropagation(); call('openFile', { path: t.dataset.path, project: t.dataset.project || undefined, channel: CV.channel?.() || undefined }).catch(() => {}); });
     if (!collabSub && CV.collab) collabSub = CV.collab.subscribe(() => { if (!$('page-activity').hidden) renderRight(); else actDirty = true; });
   }
 

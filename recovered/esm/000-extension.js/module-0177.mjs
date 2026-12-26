@@ -5547,7 +5547,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
             const wsUri = ocEffectiveWorkspaceUri();
             if (phase === "start") {
               const startItem = { type: "tool_call", data: { id: cid, call_id: cid, name: hName, arguments: baseArgs, raw_input: baseArgs } };
-              try { bpTurn?.onTrace?.(startItem); } catch {}
+              try { surfaceTurn?.onTrace?.(startItem); } catch {}
               if (!bpTurn) {
                 pushNativeToolCard(stream, startItem, toolInputs, useAllDeStyle, wsUri);
                 ocEmitToolReferences(startItem);
@@ -5559,7 +5559,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
                 const callItem = { type: "tool_call", data: { id: cid, call_id: cid, name: hName, arguments: baseArgs, raw_input: baseArgs } };
                 toolHistory.accept(callItem);
                 if (!ocIsFloatBallTemp) ocTurnChanges.noteToolCall(callItem, wsUri);
-                try { bpTurn?.onTrace?.(callItem); } catch {}
+                try { surfaceTurn?.onTrace?.(callItem); } catch {}
                 if (!bpTurn) pushNativeToolCard(stream, callItem, toolInputs, useAllDeStyle, wsUri);
               }
               const outTxt = typeof ht.output === "string" ? ht.output : "";
@@ -5568,7 +5568,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
                 : outTxt;
               const doneItem = { type: "tool_result", data: { id: cid, call_id: cid, name: hName, arguments: JSON.stringify(baseArgs), raw_input: baseArgs, text: fmtOut, output: fmtOut, isError: Boolean(ht.is_error), is_error: Boolean(ht.is_error), duration_ms: typeof ht.duration_ms === "number" ? ht.duration_ms : void 0 } };
               toolHistory.accept(doneItem);
-              try { bpTurn?.onTrace?.(doneItem); } catch {}
+              try { surfaceTurn?.onTrace?.(doneItem); } catch {}
               if (!bpTurn) pushNativeToolCard(stream, doneItem, toolInputs, useAllDeStyle, wsUri);
               if (!ocIsFloatBallTemp) ocTurnChanges.noteReportedTool(doneItem, wsUri);
               if (!bpTurn) ocEmitToolReferences(doneItem);
@@ -5588,7 +5588,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           const item = { type: "tool_call", data: { id: callId, call_id: callId, name: toolName, arguments: safeArgs, raw_input: safeArgs } };
           toolHistory.accept(item);
           if (!ocIsFloatBallTemp) ocTurnChanges.noteToolCall(item, ocEffectiveWorkspaceUri());
-          try { bpTurn?.onTrace?.(item); } catch {}
+          try { surfaceTurn?.onTrace?.(item); } catch {}
           if (!bpTurn) {
             pushNativeToolCard(stream, item, toolInputs, useAllDeStyle, ocEffectiveWorkspaceUri());
             ocEmitToolReferences(item);
@@ -5611,7 +5611,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           const wsUri = ocEffectiveWorkspaceUri();
           const item = { type: "tool_result", data: { id: callId, call_id: callId, name: toolName, arguments: argsJson, raw_input: safeArgs, text: textStr, output: textStr, isError: Boolean(isErr), is_error: Boolean(isErr), duration_ms: durationMs } };
           toolHistory.accept(item);
-          try { bpTurn?.onTrace?.(item); } catch {}
+          try { surfaceTurn?.onTrace?.(item); } catch {}
           if (!bpTurn) pushNativeToolCard(stream, item, toolInputs, useAllDeStyle, wsUri);
           const rec = ocDutyDirectTools.get(callId);
           if (rec) rec.output = String(outStr ?? "").slice(0, 8e3);
@@ -5835,7 +5835,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           boundaryStep = item.step;
         }
         ocLiveTurnTrack(ocLive, item);
-        try { bpTurn?.onTrace?.(item); } catch {}
+        try { surfaceTurn?.onTrace?.(item); } catch {}
         if (item.type === "model_delta" || item.type === "tool_call_delta" || item.type === "tool_call" || item.type === "model_thinking_delta") ocGroupOutputStarted = true;
         if (item.type === "model_delta") {
           if (token.isCancellationRequested) return;
@@ -6840,6 +6840,50 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     }
     const queue = Array.isArray(plan.speakers) ? [...plan.speakers] : [];
     const usages = [];
+    const editStatsList = [];
+    let anyEditStatsUnavailable = false;
+    const noteCollabEditMeta = (meta) => {
+      if (!meta || typeof meta !== "object") return;
+      if (meta.alldeEditStats && typeof meta.alldeEditStats === "object") editStatsList.push(meta.alldeEditStats);
+      else if (meta.alldeEditStatsUnavailable) anyEditStatsUnavailable = true;
+    };
+    const mergeCollabEditMeta = () => {
+      if (!editStatsList.length) return anyEditStatsUnavailable ? { alldeEditStatsUnavailable: true } : {};
+      const byPath = /* @__PURE__ */ new Map();
+      let anonFiles = 0, added = 0, removed = 0;
+      for (const st of editStatsList) {
+        const files = Array.isArray(st.files) ? st.files : [];
+        if (files.length) {
+          for (const f of files) {
+            const p = String(f?.absolutePath || f?.path || "").trim();
+            if (!p) continue;
+            const key = p.replace(/\\/g, "/").toLowerCase();
+            const a = Number.isSafeInteger(f.added) && f.added >= 0 ? f.added : 0;
+            const r = Number.isSafeInteger(f.removed) && f.removed >= 0 ? f.removed : 0;
+            added += a;
+            removed += r;
+            const prev = byPath.get(key);
+            if (prev) {
+              prev.added += a;
+              prev.removed += r;
+              if (!prev.absolutePath && f.absolutePath) prev.absolutePath = f.absolutePath;
+            } else {
+              byPath.set(key, { path: String(f.path || p), ...(f.absolutePath ? { absolutePath: String(f.absolutePath) } : {}), added: a, removed: r });
+            }
+          }
+          const extraAnon = Math.max(0, (Number(st.fileCount) || 0) - files.length);
+          anonFiles += extraAnon;
+        } else if ((Number(st.fileCount) || 0) > 0) {
+          anonFiles += Number(st.fileCount) || 0;
+          added += Number(st.added) || 0;
+          removed += Number(st.removed) || 0;
+        }
+      }
+      const fileCount = byPath.size + anonFiles;
+      if (fileCount <= 0 || added + removed <= 0) return anyEditStatsUnavailable ? { alldeEditStatsUnavailable: true } : {};
+      const files = [...byPath.values()].slice(0, 50);
+      return { alldeEditStats: { fileCount, added, removed, ...(files.length ? { files } : {}) } };
+    };
     let lastResult = { metadata: { allde: true, collab: true } };
     let lastError = "";
     let ran = 0;
@@ -7119,6 +7163,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
             const b = batch[i], o = outs[i] || {};
             if (o.err) lastError = o.err;
             if (o.res?.metadata?.[ALLDE_TURN_USAGE_METADATA_KEY]) usages.push(o.res.metadata[ALLDE_TURN_USAGE_METADATA_KEY]);
+            noteCollabEditMeta(o.res?.metadata);
             if (o.res) lastResult = o.res;
             ran += 1;
             const trimmedAnswer = memberRuns[i].answer.trim();
@@ -7179,6 +7224,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           }
           if (spRes?.errorDetails?.message) spErr = String(spRes.errorDetails.message);
           if (spRes?.metadata?.[ALLDE_TURN_USAGE_METADATA_KEY]) usages.push(spRes.metadata[ALLDE_TURN_USAGE_METADATA_KEY]);
+          noteCollabEditMeta(spRes?.metadata);
           lastResult = spRes || lastResult;
         } catch (err) {
           spErr = err instanceof Error ? err.message : String(err);
@@ -7214,10 +7260,15 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       }
       try { await ocImg.drain(); } catch {}
       const mergedUsage = mergeCollabTurnUsages(usages);
+      const mergedEdits = mergeCollabEditMeta();
+      const baseMeta = lastResult?.metadata && typeof lastResult.metadata === "object" ? { ...lastResult.metadata } : {};
+      delete baseMeta.alldeEditStats;
+      delete baseMeta.alldeEditStatsUnavailable;
       return {
         ...(lastResult && typeof lastResult === "object" ? lastResult : {}),
         metadata: {
-          ...(lastResult?.metadata && typeof lastResult.metadata === "object" ? lastResult.metadata : {}),
+          ...baseMeta,
+          ...mergedEdits,
           allde: true,
           collab: true,
           ...(mergedUsage ? { [ALLDE_TURN_USAGE_METADATA_KEY]: mergedUsage } : {})
