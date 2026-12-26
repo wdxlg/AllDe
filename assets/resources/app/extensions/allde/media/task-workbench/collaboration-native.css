@@ -1494,11 +1494,15 @@ html body.tc-body.oc-rd #page-members .tc-form-body {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  padding: 14px 18px 18px;
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
 }
 html body.tc-body.oc-rd #page-members .tc-form-max {
+  flex: 1 1 auto;
+  min-height: 0;
   width: 100%;
-  max-width: 660px;
+  max-width: none;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -1524,6 +1528,8 @@ html body.tc-body.oc-rd #page-members .tc-bypass-text {
 
 /* 极简成员一屏式表单卡片 */
 html body.tc-body.oc-rd #page-members .tc-mcard.tc-member-sheet {
+  flex: 1 1 auto;
+  min-height: 0;
   padding: 14px 16px;
   border-radius: var(--ad-radius-m, 10px);
   background: var(--ad-bg-1, color-mix(in srgb, var(--vscode-foreground) 2.8%, var(--vscode-editor-background)));
@@ -1532,6 +1538,18 @@ html body.tc-body.oc-rd #page-members .tc-mcard.tc-member-sheet {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+html body.tc-body.oc-rd #page-members #tc-prompt-row {
+  flex: 1 1 auto;
+  min-height: 160px;
+  display: flex;
+  flex-direction: column;
+}
+html body.tc-body.oc-rd #page-members #tc-prompt {
+  flex: 1 1 auto;
+  min-height: 136px;
+  height: 100%;
+  resize: none;
 }
 
 /* 顶部身份行：左侧可点击裁剪圆头像 + 右侧名字与岗位并排 */
