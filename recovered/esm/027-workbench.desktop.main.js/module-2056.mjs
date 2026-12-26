@@ -18,6 +18,7 @@ import { isImplicitVariableEntry, isPromptFileVariableEntry, isPromptTextVariabl
 import { isChatTreeItem, isRequestVM, isResponseVM } from "./module-0978.mjs";
 import { IConfigurationService } from "./module-0132.mjs";
 import { IChatService } from "./module-0972.mjs";
+import { LocalChatSessionUri } from "./module-0961.mjs";
 import { EditorContextKeys } from "./module-0154.mjs";
 import { alert } from "./module-0076.mjs";
 import { isCodeEditor } from "./module-0223.mjs";
@@ -467,6 +468,18 @@ registerAction2(class RemoveAction extends Action2 {
       confirmed = await restoreSnapshotWithConfirmation(accessor, item);
     }
     if (confirmed) {
+      const remainingModel = sessionResource ? chatService.getSession(sessionResource) : void 0;
+      if (remainingModel && remainingModel.getRequests().length === 0 && LocalChatSessionUri.isLocalSession(sessionResource) && !remainingModel._ocTemporaryState) {
+        remainingModel.markDeleted();
+        try {
+          await chatService.removeHistoryEntry(sessionResource);
+        } catch {}
+        if (widget && (!widget.viewModel || widget.viewModel.sessionResource?.toString() === sessionResource.toString())) {
+          try {
+            await widget.clear();
+          } catch {}
+        }
+      }
       widget?.focusInput();
       if (typeof fullText === "string" && fullText.length > 0) {
         widget?.input.setValue(fullText, false);

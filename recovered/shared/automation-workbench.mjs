@@ -1272,6 +1272,8 @@ export function registerAutomationWorkbench(context,bridge,output){
       const tid=m[1],ch=m[2];
       if(typeof info.serializedData==='string'&&info.serializedData.trim()){
         writeCollabNativeSession(tid,ch,info.serializedData);
+      }else if(info.cleared===true&&info.requestCount===0){
+        deleteCollabNativeSession(tid,ch);
       }
       const rec=ensureCollabConvAct(tid,ch);
       if(info.inProgress){

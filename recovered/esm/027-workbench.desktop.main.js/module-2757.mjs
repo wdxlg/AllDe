@@ -138,7 +138,7 @@ var ChatViewTitleControl = class extends Disposable {
     this.model = model;
     this.bindTitlePreview();
     this.modelDisposables.value = model?.onDidChange((e) => {
-      if (e.kind === "setCustomTitle" || e.kind === "addRequest") {
+      if (e.kind === "setCustomTitle" || e.kind === "addRequest" || e.kind === "removeRequest") {
         this.doUpdate();
       }
     });

@@ -1806,6 +1806,8 @@ var ChatService = class extends Disposable {
         } else if (!request2) {
           shouldProcessPending = !token.isCancellationRequested;
           return;
+        } else if (model._isDeleted || !model.getRequests().includes(request2)) {
+          return;
         } else {
           if (!rawResult) {
             this.trace("sendRequest", `Provider returned no response for session ${model.sessionResource}`);
@@ -1839,7 +1841,7 @@ var ChatService = class extends Disposable {
         }
       } catch (err) {
         this.logService.error(`Error while handling chat request: ${toErrorMessage(err, true)}`);
-        if (request2) {
+        if (request2 && !model._isDeleted && model.getRequests().includes(request2)) {
           requestTelemetry.complete({
             timeToFirstProgress: void 0,
             totalTime: void 0,
@@ -1856,7 +1858,13 @@ var ChatService = class extends Disposable {
       } finally {
         if (sharedGeneration) {
           try {
-            await this._allDeSharedChat?.finish(model, sharedGeneration);
+            if (model._isDeleted || !model.getRequests().length) {
+              model._ocLocalGenerating = false;
+              const localId = LocalChatSessionUri.parseLocalSessionId(model.sessionResource);
+              if (localId) this._chatSessionStore._ocMarkLocalGenerating?.(localId, false);
+            } else {
+              await this._allDeSharedChat?.finish(model, sharedGeneration);
+            }
           } catch (error) {
             this.logService.warn("[AllDe shared chat] final save failed", error);
           }
@@ -2062,6 +2070,15 @@ var ChatService = class extends Disposable {
       this.telemetryService.publicLog2(ChatPendingRequestChangeEventName, { action: "remove", source: "removeRequest", requestId, chatSessionId: chatSessionResourceToId(model.sessionResource) });
     }
     model.removeRequest(requestId);
+    if (!model.requestInProgress.get() && model._ocLocalGenerating) {
+      model._ocLocalGenerating = false;
+      const localId = LocalChatSessionUri.parseLocalSessionId(model.sessionResource);
+      if (localId) this._chatSessionStore._ocMarkLocalGenerating?.(localId, false);
+    }
+    if (LocalChatSessionUri.isLocalSession(sessionResource) && !model._ocTemporaryState && !model._isDeleted && model.getRequests().length > 0 && this.shouldWriteLocalModel(model)) {
+      this._chatSessionStore.updateAndFlushIndexSync([model], []);
+      void this._chatSessionStore.storeSessions([model]);
+    }
   }
   async adoptRequest(sessionResource, request2) {
     if (!(request2 instanceof ChatRequestModel)) {

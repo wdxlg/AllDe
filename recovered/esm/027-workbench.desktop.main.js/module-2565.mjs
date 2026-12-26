@@ -75,7 +75,32 @@ function createEditorChat(owner, parent, options) {
 const blueprintEditors = new Map();
 const blueprintNodeSessions = new Map();
 const goalSubmissions = new Map();
+const pendingSlotUiRestore = new Map();
+globalThis.__ocBlueprintNodeSessions = blueprintNodeSessions;
 const BLUEPRINT_CHAT_STYLE_ID = "allde-blueprint-chat-slot-styles";
+
+function applyPendingSlotUi(widget, key) {
+  const saved = key ? pendingSlotUiRestore.get(key) : void 0;
+  if (!saved || !widget) return;
+  pendingSlotUiRestore.delete(key);
+  try {
+    const input = widget.inputPart ?? widget.input;
+    if (saved.draft && input && !String(input.inputEditor?.getValue?.() || widget.getInput?.() || "").trim()) {
+      try { input.setValue?.(saved.draft, false); } catch { try { widget.setInput?.(saved.draft); } catch {} }
+    }
+    setTimeout(() => {
+      try {
+        const list = widget.tree ?? widget.list;
+        if (!list) return;
+        if (saved.atBottom) {
+          list.scrollTop = Math.max(0, (list.scrollHeight || 0) - (list.renderHeight || 0));
+        } else if (typeof saved.scrollTop === "number" && Number.isFinite(saved.scrollTop)) {
+          list.scrollTop = Math.max(0, saved.scrollTop);
+        }
+      } catch {}
+    }, 280);
+  } catch {}
+}
 
 function ensureBlueprintChatStyles(doc) {
   if (!doc || doc.getElementById(BLUEPRINT_CHAT_STYLE_ID)) return;
@@ -250,10 +275,13 @@ async function ensureBlueprintNodeSession(services, spec) {
       if (sig === entry.lastStateSig && !forceExport && !justCompleted) return;
       entry.lastStateSig = sig;
       let exportedData;
+      let cleared = false;
       if (!inProgress && requestCount > 0 && (justCompleted || forceExport)) {
         try {
           exportedData = stringifyEntryWithFallback(m.toJSON());
         } catch {}
+      } else if (!inProgress && requestCount === 0 && forceExport) {
+        cleared = true;
       }
       void commands.executeCommand(stateCmd, {
         key,
@@ -262,6 +290,7 @@ async function ensureBlueprintNodeSession(services, spec) {
         needsInput,
         requestCount,
         model: currentModel,
+        ...(cleared ? { cleared: true } : {}),
         ...(exportedData ? { serializedData: exportedData } : {})
       }).catch(() => {});
     };
@@ -682,6 +711,7 @@ function mountBlueprintEditor(accessor, webview, mountOpts) {
         widget.inputEditor?.updateOptions?.({ placeholder: nextPlaceholder });
         controls.ocMountInputChips();
         controls.ocRefreshWorkspaceUi(true);
+        applyPendingSlotUi(widget, key);
       } else if (draft.placeholder !== nextPlaceholder) {
         draft.placeholder = nextPlaceholder;
         widget.setInputPlaceholder(nextPlaceholder);
@@ -869,6 +899,83 @@ CommandsRegistry.registerCommand("allde.chat.blueprintNodeSession", async (acces
     } catch {
       return null;
     }
+  }
+  if (spec.op === "flushAll") {
+    for (const host of blueprintEditors.values()) {
+      try { host.widget?.inputPart?.flushInputStateToModel?.(); } catch {}
+    }
+    let flushed = 0;
+    for (const [k, entry] of blueprintNodeSessions.entries()) {
+      const m = entry?.ref?.object;
+      if (!m || m.isDisposed) continue;
+      let exportedData;
+      try {
+        exportedData = stringifyEntryWithFallback(m.toJSON());
+      } catch {}
+      if (!exportedData) continue;
+      const stateCmd = entry.surface === "collab" ? "allde.collab.sessionState" : "allde.blueprint.nodeSessionState";
+      try {
+        await commands.executeCommand(stateCmd, {
+          key: k,
+          resource: entry.resource,
+          inProgress: !!m.requestInProgress.get(),
+          needsInput: !!m.requestNeedsInput.get(),
+          requestCount: m.getRequests().length,
+          model: describeBlueprintNodeModel(entry, modelsService),
+          serializedData: exportedData,
+          forcePersist: true
+        });
+        flushed += 1;
+      } catch {}
+    }
+    return { ok: true, flushed };
+  }
+  if (spec.op === "captureSlots") {
+    const slots = [];
+    const seen = new Set();
+    for (const host of blueprintEditors.values()) {
+      try {
+        const act = host.getActive?.();
+        const w = host.widget;
+        if (!act?.key || !w || seen.has(act.key)) continue;
+        seen.add(act.key);
+        const input = w.inputPart ?? w.input;
+        const draft = String(input?.inputEditor?.getValue?.() || w.getInput?.() || "");
+        const list = w.tree ?? w.list;
+        const scrollTop = typeof list?.scrollTop === "number" && Number.isFinite(list.scrollTop) ? Math.round(list.scrollTop) : void 0;
+        const scrollHeight = typeof list?.scrollHeight === "number" && Number.isFinite(list.scrollHeight) ? Math.round(list.scrollHeight) : void 0;
+        const renderHeight = typeof list?.renderHeight === "number" && Number.isFinite(list.renderHeight) ? Math.round(list.renderHeight) : void 0;
+        const atBottom = scrollTop !== void 0 && scrollHeight !== void 0 && renderHeight !== void 0
+          ? (scrollHeight - (scrollTop + renderHeight)) <= 48
+          : true;
+        slots.push({
+          key: act.key,
+          surface: act.nodeEntry?.surface || (String(act.key).startsWith("collab:") ? "collab" : "blueprint"),
+          resource: act.resource || "",
+          draft: draft.slice(0, 16000),
+          scrollTop,
+          atBottom
+        });
+      } catch {}
+    }
+    return slots;
+  }
+  if (spec.op === "restoreSlotUi") {
+    const items = Array.isArray(spec.slots) ? spec.slots : [];
+    for (const s of items) {
+      if (!s || typeof s.key !== "string" || !s.key) continue;
+      pendingSlotUiRestore.set(s.key, {
+        draft: typeof s.draft === "string" ? s.draft : "",
+        scrollTop: typeof s.scrollTop === "number" ? s.scrollTop : void 0,
+        atBottom: s.atBottom !== false
+      });
+      for (const host of blueprintEditors.values()) {
+        if (host.getActive?.()?.key === s.key && host.widget) {
+          applyPendingSlotUi(host.widget, s.key);
+        }
+      }
+    }
+    return { ok: true, count: items.length };
   }
   return null;
 });

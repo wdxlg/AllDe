@@ -85,12 +85,13 @@ var ChatViewModel = class extends Disposable {
         if (requestIdx >= 0) {
           this._items.splice(requestIdx, 1);
         }
-        const responseIdx = e.responseId && this._items.findIndex((item) => isResponseVM(item) && item.id === e.responseId);
-        if (typeof responseIdx === "number" && responseIdx >= 0) {
-          const items = this._items.splice(responseIdx, 1);
-          const item = items[0];
-          if (item instanceof ChatResponseViewModel) {
-            item.dispose();
+        for (let i = this._items.length - 1; i >= 0; i--) {
+          const item = this._items[i];
+          if (isResponseVM(item) && ((e.responseId && item.id === e.responseId) || item.requestId === e.requestId)) {
+            this._items.splice(i, 1);
+            if (item instanceof ChatResponseViewModel) {
+              item.dispose();
+            }
           }
         }
       }

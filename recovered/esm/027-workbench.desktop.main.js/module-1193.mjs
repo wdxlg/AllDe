@@ -2063,6 +2063,9 @@ var ChatModel = class extends Disposable {
     if (!normalized || !Array.isArray(normalized.requests)) {
       return false;
     }
+    if (this._ocRemovedRequestIds?.size > 0 && normalized.requests.some((r) => r?.requestId && this._ocRemovedRequestIds.has(r.requestId))) {
+      return false;
+    }
     const lastRawReq = normalized.requests[normalized.requests.length - 1];
     // A delayed read can finish after a new local turn, even if the file was
     // rewritten more recently. Do not replace that turn with an older snapshot.
@@ -2448,8 +2451,16 @@ var ChatModel = class extends Disposable {
     const index2 = this._requests.findIndex((request3) => request3.id === id2);
     const request2 = this._requests[index2];
     if (index2 !== -1) {
-      this._onDidChange.fire({ kind: "removeRequest", requestId: request2.id, responseId: request2.response?.id, reason });
+      if (reason === 0 /* Removal */) {
+        (this._ocRemovedRequestIds ??= /* @__PURE__ */ new Set()).add(id2);
+      }
+      this._ocLocallyTouched = true;
+      const responseId = request2.response?.id;
       this._requests.splice(index2, 1);
+      if (this._requests.length === 0) {
+        this._customTitle = void 0;
+      }
+      this._onDidChange.fire({ kind: "removeRequest", requestId: request2.id, responseId, reason });
       request2.response?.dispose();
     }
   }
@@ -2459,6 +2470,9 @@ var ChatModel = class extends Disposable {
     }
   }
   setResponse(request2, result) {
+    if (this._isDeleted || !this._requests.includes(request2)) {
+      return;
+    }
     if (!request2.response) {
       request2.response = new ChatResponseModel({
         responseContent: [],

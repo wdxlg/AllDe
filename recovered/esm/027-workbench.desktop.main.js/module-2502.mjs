@@ -339,6 +339,10 @@ var AllDeSharedChat = class extends Disposable {
       this.flushFailed = false;
       for (const item of this.tracked.values()) {
         if (globalThis.__ocSourceUpdateActive === true) break;
+        if (item.model._isDeleted) {
+          item.dirty = false;
+          continue;
+        }
         if (!item.dirty || !item.model.getRequests().length) continue;
         item.dirty = false;
         try {
@@ -399,6 +403,9 @@ var AllDeSharedChat = class extends Disposable {
   async finish(model, generation) {
     const localId = LocalChatSessionUri.parseLocalSessionId(model.sessionResource);
     try {
+      if (model._isDeleted || !model.getRequests().length) {
+        return;
+      }
       const item = this.item(model);
       const frame = this.frame(item, generation);
       await this.ensureLocalHubOwnership(item, frame.sessionId, false);
