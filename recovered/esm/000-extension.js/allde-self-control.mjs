@@ -262,7 +262,7 @@ export const ALLDE_CONTROL_TOOL_DEFINITION = {
     "常用示例：",
     "规则 {domain:'rules', action:'upsert_rule', preset:'chat'|'global', name, text, reason}；",
     "人设 {domain:'personas', action:'save', name, text, activate_for:'chat'|'collab'|'session'}；",
-    "团队成员与画布 {domain:'team', action:'save_member'|'connect_nodes'|'save_note'|'save_provider'|'feed_port'|'save_group'|'create_team', ...}；",
+    "团队成员与画布 {domain:'team', action:'save_member'|'connect_nodes'|'save_note'|'save_provider'|'feed_port'|'save_group'|'create_team', ...}（save_member 设 model 前先 inspect 获取 availableModels 里的真实 {vendor,id}，或留空默认跟随 Chat 当前模型）；",
     "蓝图 {domain:'blueprint', action:'create_project'|'add_node'|'update_node'|'connect_nodes'|'run', ...}；",
     "设置/主题 {domain:'settings'|'theme', action:'set', key, value}。"
   ].join(""),
@@ -705,6 +705,148 @@ export function createAllDeSelfControlHost(deps = {}) {
   }
   function getAllDeHomeDir() {
     return path.join(os.homedir(), ".allde");
+  }
+
+  const FOLLOW_CHAT_MODEL_REF = { vendor: "allde-follow-chat", id: "follow-chat", name: "跟随 Chat 当前模型" };
+
+  async function listAvailableRuntimeModels() {
+    const out = [];
+    const seen = new Set();
+    const pushItem = (m) => {
+      if (!m || typeof m.id !== "string" || !m.id.trim()) return;
+      const vendor = String(m.vendor || "allde").trim();
+      const id = m.id.trim();
+      if (!vendor) return;
+      const key = `${vendor}\0${id}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push({
+        vendor,
+        id,
+        name: String(m.name || id).trim(),
+        group: String(m.group || m.detail || globalThis.__ocModelGroups?.get?.(id) || "").trim(),
+        ...(m.identifier ? { identifier: String(m.identifier) } : {}),
+        ...(m.family ? { family: String(m.family) } : {}),
+        ...(m.duty ? { duty: true } : {})
+      });
+    };
+    try {
+      const list = await vscode?.commands?.executeCommand?.("allde.chat.listModels");
+      if (Array.isArray(list)) {
+        for (const m of list) pushItem(m);
+      }
+    } catch {}
+    if (!out.length) {
+      try {
+        const list = await vscode?.lm?.selectChatModels?.({ vendor: "allde" });
+        if (Array.isArray(list)) {
+          for (const m of list) pushItem(m);
+        }
+      } catch {}
+    }
+    return out;
+  }
+
+  function resolveAvailableModelRef(rawModel, runtimeModels, opts = {}) {
+    const { allowEmpty = false, defaultFollowChat = false } = opts;
+    const followRef = { vendor: FOLLOW_CHAT_MODEL_REF.vendor, id: FOLLOW_CHAT_MODEL_REF.id };
+    const isFollowToken = (s) => /^(default|auto|follow|follow-chat|allde-follow-chat|跟随|跟随\s*chat.*)?$/i.test(String(s || "").trim());
+
+    if (rawModel == null || rawModel === "") {
+      if (allowEmpty) return null;
+      if (defaultFollowChat) return followRef;
+      return null;
+    }
+    if (typeof rawModel === "string") {
+      const trimmed = rawModel.trim();
+      if (!trimmed) return allowEmpty ? null : (defaultFollowChat ? followRef : null);
+      if (isFollowToken(trimmed)) return followRef;
+    } else if (typeof rawModel === "object" && !Array.isArray(rawModel)) {
+      if (String(rawModel.vendor || "").trim() === FOLLOW_CHAT_MODEL_REF.vendor || String(rawModel.id || "").trim() === FOLLOW_CHAT_MODEL_REF.id) {
+        return followRef;
+      }
+    } else {
+      throw new Error("模型参数格式无效，请传入 availableModels 中的 { vendor, id } 对象或模型 ID 字符串。");
+    }
+
+    let vendorHint = "";
+    let idHint = "";
+    let nameHint = "";
+    if (typeof rawModel === "string") {
+      idHint = rawModel.trim();
+      nameHint = idHint;
+      const sepIdx = idHint.search(/[/:]/);
+      if (sepIdx > 0) {
+        vendorHint = idHint.slice(0, sepIdx).trim();
+      }
+    } else {
+      vendorHint = String(rawModel.vendor || rawModel.provider || rawModel.group || "").trim();
+      idHint = String(rawModel.id || rawModel.model || rawModel.modelId || rawModel.name || "").trim();
+      nameHint = String(rawModel.name || "").trim();
+    }
+    if (!idHint && !nameHint) {
+      return allowEmpty ? null : (defaultFollowChat ? followRef : null);
+    }
+
+    const list = Array.isArray(runtimeModels) ? runtimeModels : [];
+    if (!list.length) {
+      if (typeof rawModel === "object" && rawModel.vendor && rawModel.id) {
+        return { vendor: String(rawModel.vendor).trim(), id: String(rawModel.id).trim() };
+      }
+      return { vendor: vendorHint || "allde", id: idHint || nameHint };
+    }
+
+    const norm = (s) => String(s || "").trim().toLowerCase();
+    const vLow = norm(vendorHint);
+    const idLow = norm(idHint);
+    const nameLow = norm(nameHint || idHint);
+    const tailFromSlash = (s) => {
+      const i = s.indexOf("/");
+      return i > 0 ? s.slice(i + 1).trim() : "";
+    };
+    const idTailLow = norm(tailFromSlash(idHint));
+    const combinedSlash = vLow && idLow && !idLow.startsWith(vLow + "/") ? `${vLow}/${idLow}` : "";
+    const combinedColon = vLow && idLow && !idLow.startsWith(vLow + ":") ? `${vLow}:${idLow}` : "";
+
+    const pick = (pred) => list.find(pred) || null;
+    const pickUnique = (pred) => {
+      const hits = list.filter(pred);
+      return hits.length === 1 ? hits[0] : null;
+    };
+
+    let hit =
+      // 1. 精确匹配 { vendor, id }
+      (vendorHint && idHint ? pick((m) => m.vendor === vendorHint && m.id === idHint) : null) ||
+      (vLow && idLow ? pick((m) => norm(m.vendor) === vLow && norm(m.id) === idLow) : null) ||
+      // 2. 精确匹配 id / identifier / vendor+id 组合
+      pick((m) => m.id === idHint || (m.identifier && m.identifier === idHint)) ||
+      pick((m) => norm(m.id) === idLow || (m.identifier && norm(m.identifier) === idLow)) ||
+      (combinedSlash ? pick((m) => norm(m.id) === combinedSlash || norm(m.name) === combinedSlash) : null) ||
+      (combinedColon ? pick((m) => norm(m.id) === combinedColon) : null) ||
+      // 3. vendorHint 实际是分组名/供应商显示名（如 gx），匹配同组内 id/name/后缀
+      (vLow ? pick((m) => norm(m.group) === vLow && (
+        norm(m.id) === idLow ||
+        norm(m.name) === idLow ||
+        norm(m.name) === nameLow ||
+        (idTailLow && (norm(m.id) === idTailLow || norm(m.name) === idTailLow)) ||
+        norm(m.id).endsWith("/" + idLow) ||
+        norm(m.id).endsWith(":" + idLow) ||
+        (idTailLow && (norm(m.id).endsWith("/" + idTailLow) || norm(m.id).endsWith(":" + idTailLow)))
+      )) : null) ||
+      // 4. 精确匹配显示名 name（优先同组）
+      (vLow ? pick((m) => norm(m.group) === vLow && norm(m.name) === nameLow) : null) ||
+      pick((m) => norm(m.name) === nameLow) ||
+      // 5. 唯一后缀匹配（如传入 "gemini-4-neon" 匹配唯一的 "gx/gemini-4-neon"）
+      pickUnique((m) => norm(m.id).endsWith("/" + idLow) || norm(m.id).endsWith(":" + idLow)) ||
+      (idTailLow ? pickUnique((m) => norm(m.id) === idTailLow || norm(m.name) === idTailLow || norm(m.id).endsWith("/" + idTailLow) || norm(m.id).endsWith(":" + idTailLow)) : null);
+
+    if (hit) {
+      return { vendor: hit.vendor, id: hit.id };
+    }
+
+    const rawLabel = typeof rawModel === "string" ? rawModel : JSON.stringify(rawModel);
+    const sample = list.slice(0, 30).map((m) => `${m.vendor}/${m.id}${m.group ? ` [${m.group}]` : ""}${m.name && m.name !== m.id ? ` (${m.name})` : ""}`).join("；");
+    throw new Error(`模型 ${rawLabel} 不在当前可用模型列表中（成员保存后会显示不可用）。请从 availableModels 中选择真实 { vendor, id }，或留空 / 传 "follow-chat" 以跟随 Chat 当前模型。当前可用模型（共 ${list.length} 个）：${sample}`);
   }
 
   function resolvePresetGroup(state, presetSpec) {
@@ -1709,6 +1851,16 @@ export function createAllDeSelfControlHost(deps = {}) {
         if (!/^[a-z][a-z0-9-_]{0,47}$/.test(pName)) throw new Error("子代理标识 name 必须以小写字母开头，仅含小写字母、数字、- 或 _。");
         const existingIdx = profiles.findIndex((p) => p.name === pName || (profileInput.id && p.id === profileInput.id));
         const prev = existingIdx >= 0 ? profiles[existingIdx] : null;
+        let resolvedSubModel = prev?.model || null;
+        if (profileInput.model !== undefined) {
+          if (profileInput.model === null || profileInput.model === "") {
+            resolvedSubModel = null;
+          } else {
+            const runtimeModels = await listAvailableRuntimeModels();
+            const mRef = resolveAvailableModelRef(profileInput.model, runtimeModels, { allowEmpty: true });
+            resolvedSubModel = mRef && mRef.vendor !== FOLLOW_CHAT_MODEL_REF.vendor ? mRef : null;
+          }
+        }
         const merged = {
           id: prev?.id || `sa_${crypto.randomUUID().slice(0, 8)}`,
           kind: profileInput.kind === "tool" ? "tool" : (prev?.kind || "agent"),
@@ -1719,7 +1871,7 @@ export function createAllDeSelfControlHost(deps = {}) {
           enabled: typeof profileInput.enabled === "boolean" ? profileInput.enabled : (prev?.enabled ?? true),
           toolsMode: ["inherit", "custom", "none"].includes(profileInput.toolsMode) ? profileInput.toolsMode : (prev?.toolsMode || "inherit"),
           tools: Array.isArray(profileInput.tools) ? profileInput.tools.map(String) : (prev?.tools || []),
-          model: profileInput.model !== undefined ? profileInput.model : (prev?.model || null)
+          model: resolvedSubModel
         };
         await requireApproval(callCtx, {
           domain,
@@ -1746,12 +1898,20 @@ export function createAllDeSelfControlHost(deps = {}) {
           const teams = collabApi?.listTeams?.() || [];
           const activeTeamId = teamId || teams[0]?.id || "";
           const teamDetail = activeTeamId && collabApi?.inspectTeam ? collabApi.inspectTeam(activeTeamId) : null;
+          const availableModels = (await listAvailableRuntimeModels()).map((m) => ({
+            vendor: m.vendor,
+            id: m.id,
+            name: m.name,
+            ...(m.group ? { group: m.group } : {})
+          }));
           return okResult({
             teams,
             activeTeamId,
             roles: state.roles || [],
             employees: service.staff?.snapshot?.(activeTeamId)?.employees || [],
-            teamDetail
+            teamDetail,
+            availableModels,
+            followChatModel: { vendor: FOLLOW_CHAT_MODEL_REF.vendor, id: FOLLOW_CHAT_MODEL_REF.id, name: FOLLOW_CHAT_MODEL_REF.name }
           });
         }
 
@@ -1868,6 +2028,23 @@ export function createAllDeSelfControlHost(deps = {}) {
           const readOnlyFlag = typeof args.readOnly === "boolean" ? args.readOnly : (typeof args.read_only === "boolean" ? args.read_only : (typeof p.readOnly === "boolean" ? p.readOnly : existing?.readOnly));
           const allowSubagentsFlag = typeof args.allowSubagents === "boolean" ? args.allowSubagents : (typeof args.allow_subagents === "boolean" ? args.allow_subagents : (typeof p.allowSubagents === "boolean" ? p.allowSubagents : existing?.allowSubagents));
           const personaIdVal = args.personaId ?? args.persona_id ?? p.personaId ?? p.persona_id;
+          const kindVal = String(args.kind || p.kind || existing?.kind || "api");
+          const rawModelArg = args.model ?? args.model_id ?? p.model ?? p.model_id;
+          let resolvedMemberModel = existing?.model || null;
+          if (kindVal === "api") {
+            const runtimeModels = await listAvailableRuntimeModels();
+            if (rawModelArg !== undefined) {
+              resolvedMemberModel = resolveAvailableModelRef(rawModelArg, runtimeModels, { defaultFollowChat: true });
+            } else if (existing?.model) {
+              try {
+                resolvedMemberModel = resolveAvailableModelRef(existing.model, runtimeModels, { defaultFollowChat: true });
+              } catch {
+                resolvedMemberModel = existing.model;
+              }
+            } else {
+              resolvedMemberModel = { vendor: FOLLOW_CHAT_MODEL_REF.vendor, id: FOLLOW_CHAT_MODEL_REF.id };
+            }
+          }
           const empInput = {
             ...(existing || {}),
             ...p,
@@ -1876,7 +2053,7 @@ export function createAllDeSelfControlHost(deps = {}) {
             workspace_id: teamId,
             name: String(args.name || p.name || existing?.name || "").trim(),
             roleId: String(args.roleId || args.role_id || p.roleId || p.role_id || existing?.roleId || "developer"),
-            kind: String(args.kind || p.kind || existing?.kind || "api"),
+            kind: kindVal,
             enabled: typeof args.enabled === "boolean" ? args.enabled : (typeof p.enabled === "boolean" ? p.enabled : (existing?.enabled ?? true)),
             canManage: typeof args.canManage === "boolean" ? args.canManage : (typeof args.can_manage === "boolean" ? args.can_manage : (existing?.canManage ?? false)),
             allowShell: typeof args.allowShell === "boolean" ? args.allowShell : (typeof args.allow_shell === "boolean" ? args.allow_shell : (readOnlyFlag ? false : (existing?.allowShell ?? true))),
@@ -1888,14 +2065,14 @@ export function createAllDeSelfControlHost(deps = {}) {
             ...(typeof readOnlyFlag === "boolean" ? { readOnly: readOnlyFlag } : {}),
             ...(typeof allowSubagentsFlag === "boolean" ? { allowSubagents: allowSubagentsFlag } : {}),
             ...(args.modelConfig || p.modelConfig ? { modelConfig: args.modelConfig || p.modelConfig } : {}),
-            ...(args.model || p.model || existing?.model ? { model: args.model || p.model || existing?.model } : {})
+            ...(kindVal === "api" && resolvedMemberModel ? { model: resolvedMemberModel } : {})
           };
           if (!empInput.name) throw new Error("成员名称 name 不能为空。");
           const fmtEmp = (e) => [
             `名称：${e.name}`,
             `岗位：${e.roleId || "developer"}`,
             `类型：${e.kind || "api"} · 启用：${e.enabled !== false ? "是" : "否"} · 只读：${e.readOnly ? "是" : "否"}`,
-            `模型：${typeof e.model === "string" ? e.model : (e.model?.id || e.model?.name || "默认")}`,
+            `模型：${typeof e.model === "string" ? e.model : (e.model?.vendor === FOLLOW_CHAT_MODEL_REF.vendor ? FOLLOW_CHAT_MODEL_REF.name : (e.model?.vendor && e.model?.id ? `${e.model.vendor}/${e.model.id}` : (e.model?.id || e.model?.name || "默认")))}`,
             ...(e.personaId ? [`人设 ID：${e.personaId}`] : []),
             ...(e.goal ? [`职责与提示词：\n${e.goal}`] : []),
             ...(e.backstory ? [`补充背景：\n${e.backstory}`] : [])
@@ -2381,9 +2558,14 @@ export function createAllDeSelfControlHost(deps = {}) {
         const list = Array.isArray(context.globalState.get(key)) ? context.globalState.get(key) : [];
 
         if (isAllDeControlReadAction(action)) {
-          let runtimeModels = [];
-          try { runtimeModels = await vscode.commands.executeCommand("allde.chat.listModels") || []; } catch {}
-          return okResult({ [domain]: redactSecrets(list), availableModelsCount: runtimeModels.length });
+          const runtimeModels = await listAvailableRuntimeModels();
+          const availableModels = runtimeModels.map((m) => ({
+            vendor: m.vendor,
+            id: m.id,
+            name: m.name,
+            ...(m.group ? { group: m.group } : {})
+          }));
+          return okResult({ [domain]: redactSecrets(list), availableModelsCount: availableModels.length, availableModels });
         }
 
         const nextList = JSON.parse(JSON.stringify(list));
