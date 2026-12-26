@@ -343,7 +343,12 @@ function buildBlueprintSlotClipPath(box) {
     const x2 = Math.max(0, Math.min(100, Number(c.r) * 100));
     const cy2 = Math.max(y0, Math.min(y1, Number(c.b) * 100));
     if (Number.isFinite(x1) && Number.isFinite(cy1) && Number.isFinite(x2) && Number.isFinite(cy2) && x2 > x1 && cy2 > cy1) {
-      holes.push([x1.toFixed(3), cy1.toFixed(3), x2.toFixed(3), cy2.toFixed(3)]);
+      const rxRaw = Number(c.rx) * 100;
+      const ryRaw = Number(c.ry) * 100;
+      const rx = Number.isFinite(rxRaw) && rxRaw > 0 ? Math.min(rxRaw, (x2 - x1) / 2) : 0;
+      const ry = Number.isFinite(ryRaw) && ryRaw > 0 ? Math.min(ryRaw, (cy2 - cy1) / 2) : 0;
+      const rc = c.rc == null ? 15 : (Number(c.rc) | 0);
+      holes.push([x1, cy1, x2, cy2, rx, ry, rc]);
     }
   }
   if (!holes.length) {
@@ -351,8 +356,29 @@ function buildBlueprintSlotClipPath(box) {
   }
   const y0s = y0.toFixed(3), y1s = y1.toFixed(3);
   const pts = [`0% ${y0s}%`, `100% ${y0s}%`, `100% ${y1s}%`, `0% ${y1s}%`, `0% ${y0s}%`];
-  for (const [x1, cy1, x2, cy2] of holes) {
-    pts.push(`${x1}% ${cy1}%`, `${x2}% ${cy1}%`, `${x2}% ${cy2}%`, `${x1}% ${cy2}%`, `${x1}% ${cy1}%`, `0% ${y0s}%`);
+  const fmt = (x, y) => `${x.toFixed(3)}% ${y.toFixed(3)}%`;
+  const pushArc = (cx, cy, rx, ry, a0, a1) => {
+    for (let i = 0; i <= 4; i++) {
+      const a = a0 + (a1 - a0) * (i / 4);
+      pts.push(fmt(cx + Math.cos(a) * rx, cy + Math.sin(a) * ry));
+    }
+  };
+  for (const [x1, cy1, x2, cy2, rx, ry, rc] of holes) {
+    if (rx > 0 && ry > 0 && rc) {
+      const startIdx = pts.length;
+      if (rc & 1) pushArc(x1 + rx, cy1 + ry, rx, ry, Math.PI, Math.PI * 1.5);
+      else pts.push(fmt(x1, cy1));
+      if (rc & 2) pushArc(x2 - rx, cy1 + ry, rx, ry, -Math.PI * 0.5, 0);
+      else pts.push(fmt(x2, cy1));
+      if (rc & 4) pushArc(x2 - rx, cy2 - ry, rx, ry, 0, Math.PI * 0.5);
+      else pts.push(fmt(x2, cy2));
+      if (rc & 8) pushArc(x1 + rx, cy2 - ry, rx, ry, Math.PI * 0.5, Math.PI);
+      else pts.push(fmt(x1, cy2));
+      pts.push(pts[startIdx], `0% ${y0s}%`);
+    } else {
+      const x1s = x1.toFixed(3), y1h = cy1.toFixed(3), x2s = x2.toFixed(3), y2h = cy2.toFixed(3);
+      pts.push(`${x1s}% ${y1h}%`, `${x2s}% ${y1h}%`, `${x2s}% ${y2h}%`, `${x1s}% ${y2h}%`, `${x1s}% ${y1h}%`, `0% ${y0s}%`);
+    }
   }
   return `polygon(evenodd, ${pts.join(", ")})`;
 }

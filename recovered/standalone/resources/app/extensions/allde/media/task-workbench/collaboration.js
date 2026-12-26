@@ -2056,15 +2056,17 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
   function collectSlotCutouts(slotRect){
     const out=[];
     if(!slotRect.width||!slotRect.height)return out;
-    const overlays=document.querySelectorAll('.tc-menu,.tc-teampop,.tc-modal-backdrop:not([hidden]),#tc-rules-box:not([hidden]),dialog[open],:popover-open:not(.ad-wv-tip),.ad-wv-tip.is-visible,.tc-cmenu,.tc-wpop');
+    const overlays=document.querySelectorAll('.tc-menu,.tc-teampop,.tc-modal-backdrop:not([hidden]),#tc-rules-box:not([hidden]),dialog[open],:popover-open:not(.ad-wv-tip),.ad-wv-tip.is-visible,.tc-cmenu,.tc-wpop,.ad-sel-pop');
     for(const ov of overlays){
       const b=ov.getBoundingClientRect?.();
       if(!b||!b.width||!b.height)continue;
-      const pad=ov.classList?.contains('ad-wv-tip')?8:2;
-      const x1=Math.max(slotRect.left,b.left-pad),y1=Math.max(slotRect.top,b.top-pad);
-      const x2=Math.min(slotRect.right,b.right+pad),y2=Math.min(slotRect.bottom,b.bottom+pad);
+      const x1=Math.max(slotRect.left,b.left),y1=Math.max(slotRect.top,b.top);
+      const x2=Math.min(slotRect.right,b.right),y2=Math.min(slotRect.bottom,b.bottom);
       if(x2>x1&&y2>y1){
-        out.push({l:round4((x1-slotRect.left)/slotRect.width),t:round4((y1-slotRect.top)/slotRect.height),r:round4((x2-slotRect.left)/slotRect.width),b:round4((y2-slotRect.top)/slotRect.height)});
+        const cs=getComputedStyle(ov);
+        const rad=Math.max(0,Math.min(parseFloat(cs.borderTopLeftRadius)||0,b.width/2,b.height/2));
+        const rc=(x1<=b.left+0.5&&y1<=b.top+0.5?1:0)|(x2>=b.right-0.5&&y1<=b.top+0.5?2:0)|(x2>=b.right-0.5&&y2>=b.bottom-0.5?4:0)|(x1<=b.left+0.5&&y2>=b.bottom-0.5?8:0);
+        out.push({l:round4((x1-slotRect.left)/slotRect.width),t:round4((y1-slotRect.top)/slotRect.height),r:round4((x2-slotRect.left)/slotRect.width),b:round4((y2-slotRect.top)/slotRect.height),...(rad>0.5&&rc?{rx:round4(rad/slotRect.width),ry:round4(rad/slotRect.height),rc}:{})});
       }
     }
     return out;
@@ -2168,11 +2170,11 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
         for(const n of rec.addedNodes){
           if(n?.nodeType!==1)continue;
           if(n.classList?.contains('ad-wv-tip')){watchTip(n);dirty=true;}
-          else if(n.matches?.('.tc-menu,.tc-teampop,.tc-cmenu,.tc-wpop,.tc-crop,dialog'))dirty=true;
+          else if(n.matches?.('.tc-menu,.tc-teampop,.tc-cmenu,.tc-wpop,.tc-crop,.ad-sel-pop,dialog'))dirty=true;
         }
         for(const n of rec.removedNodes){
           if(n?.nodeType!==1)continue;
-          if(n.matches?.('.ad-wv-tip,.tc-menu,.tc-teampop,.tc-cmenu,.tc-wpop,.tc-crop,dialog'))dirty=true;
+          if(n.matches?.('.ad-wv-tip,.tc-menu,.tc-teampop,.tc-cmenu,.tc-wpop,.tc-crop,.ad-sel-pop,dialog'))dirty=true;
         }
       }
       if(dirty&&page==='chat')syncChatSlot(true);
