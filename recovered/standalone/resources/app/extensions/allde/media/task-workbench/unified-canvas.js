@@ -4724,6 +4724,15 @@
     const s = item.slotItem;
     if (!s) return;
     const ov = s.override || null;
+    const svgToDataUrl = (raw) => {
+      let markup = String(raw || '').trim();
+      if (!markup) return '';
+      if (!/\bxmlns\s*=/i.test(markup)) {
+        markup = markup.replace(/^<svg\b/i, '<svg xmlns="http://www.w3.org/2000/svg"');
+      }
+      markup = markup.replace(/currentColor/gi, '#e2e8f0');
+      return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(markup);
+    };
     const wrap = el('div', null, 'vc-mini-node is-slot' + (ov ? ' is-overridden' : ''));
     wrap.dataset.slotAccept = 'image';
     wrap.dataset.slotType = 'visual';
@@ -4752,6 +4761,35 @@
           thumb.replaceChildren(im);
         }
       }).catch(() => {});
+    } else if (s.kind === 'svg' && s.svg) {
+      thumb.classList.add('is-svg');
+      const im = document.createElement('img');
+      im.src = svgToDataUrl(s.svg);
+      im.alt = s.label || '';
+      thumb.replaceChildren(im);
+    } else if ((s.kind === 'img' || s.kind === 'url') && s.src && (s.src.startsWith('data:') || /^https?:\/\//i.test(s.src))) {
+      const im = document.createElement('img');
+      im.src = s.src;
+      im.alt = s.label || '';
+      thumb.replaceChildren(im);
+    } else if (s.resolvedPath && host?.resolve) {
+      thumb.textContent = '…';
+      host.resolve(s.resolvedPath).then((res) => {
+        if (res?.ok && res.url) {
+          const im = document.createElement('img');
+          im.src = res.url;
+          im.alt = s.label || '';
+          thumb.replaceChildren(im);
+        } else {
+          thumb.textContent = s.kind === 'bg' ? '🖼' : '❖';
+        }
+      }).catch(() => {
+        thumb.textContent = s.kind === 'bg' ? '🖼' : '❖';
+      });
+    } else if (s.kind === 'bg' && s.bgCss) {
+      thumb.classList.add('is-bg');
+      thumb.style.background = s.bgCss;
+      thumb.title = s.bgCss;
     } else {
       thumb.textContent = s.kind === 'bg' ? '🖼' : s.kind === 'svg' ? '✦' : '❖';
     }
@@ -6458,6 +6496,50 @@
       let curY = shelfTop;
       let rowMaxH = 0;
       const seen = new Set();
+      const occupiedRects = [];
+      const rectsOverlap = (a, b, pad = 12) => (
+        a.x < b.x + b.w + pad &&
+        a.x + a.w + pad > b.x &&
+        a.y < b.y + b.h + pad &&
+        a.y + a.h + pad > b.y
+      );
+      const reserveManualRects = () => {
+        for (const k of manualKeys) {
+          if (!byPath.has(k) || hiddenKeys.has(k)) continue;
+          const g = layout.get(k);
+          if (!g) continue;
+          const h = collapsedKeys.has(k) ? COLLAPSED_H : g.h;
+          occupiedRects.push({ x: g.x, y: g.y, w: g.w, h });
+        }
+      };
+      reserveManualRects();
+      const placeShelfRect = (w, h) => {
+        let x = curX;
+        let y = curY;
+        for (let guard = 0; guard < 48; guard++) {
+          if (x > minNodeX && (x - minNodeX) + w > MAX_ROW_W) {
+            x = Math.round(minNodeX);
+            y += Math.max(rowMaxH, 120) + GAP_Y;
+            rowMaxH = 0;
+          }
+          const cand = { x, y, w, h };
+          const hit = occupiedRects.find(r => rectsOverlap(cand, r, 12));
+          if (!hit) {
+            occupiedRects.push(cand);
+            curX = x + w + GAP_X;
+            curY = y;
+            rowMaxH = Math.max(rowMaxH, h);
+            return cand;
+          }
+          x = Math.round(hit.x + hit.w + GAP_X);
+        }
+        const fallback = { x, y, w, h };
+        occupiedRects.push(fallback);
+        curX = x + w + GAP_X;
+        curY = y;
+        rowMaxH = Math.max(rowMaxH, h);
+        return fallback;
+      };
 
       const ensureCardEntry = (normalized, meta) => {
         const key = normalized.key;
@@ -6499,14 +6581,9 @@
         const cardW = prevGeom && manualKeys.has(key) ? prevGeom.w : meta.w;
         const cardH = prevGeom && manualKeys.has(key) ? prevGeom.h : meta.h;
         if (!manualKeys.has(key)) {
-          if (curX > minNodeX && (curX - minNodeX) + cardW > MAX_ROW_W) {
-            curX = Math.round(minNodeX);
-            curY += rowMaxH + GAP_Y;
-            rowMaxH = 0;
-          }
-          layout.set(key, { x: curX, y: curY, w: cardW, h: cardH });
-          curX += cardW + GAP_X;
-          rowMaxH = Math.max(rowMaxH, collapsedKeys.has(key) ? COLLAPSED_H : cardH);
+          const effH = collapsedKeys.has(key) ? COLLAPSED_H : cardH;
+          const placed = placeShelfRect(cardW, effH);
+          layout.set(key, { x: placed.x, y: placed.y, w: cardW, h: cardH });
         }
         ensureCardEntry(normalized, meta);
       }
@@ -6520,15 +6597,13 @@
         const cellW = members[0].meta.w;
         const cellH = members[0].meta.h;
         const rows = Math.ceil(members.length / cols);
-        const grpW = cols * cellW + (cols - 1) * GRP_CELL_GAP + 24;
+        const grpW = Math.max(240, cols * cellW + (cols - 1) * GRP_CELL_GAP + 24);
         const grpH = rows * cellH + (rows - 1) * GRP_CELL_GAP + 44;
-        if (curX > minNodeX && (curX - minNodeX) + grpW > MAX_ROW_W) {
-          curX = Math.round(minNodeX);
-          curY += rowMaxH + GAP_Y + 12;
-          rowMaxH = 0;
-        }
-        const baseX = curX + 12;
-        const baseY = curY + 32;
+        const effGrpH = collapsedGroups.has(gs.id) ? 36 : grpH;
+        const hasAutoMember = members.some(({ item: normalized }) => !manualKeys.has(normalized.key));
+        const placed = hasAutoMember ? placeShelfRect(grpW, effGrpH) : null;
+        const baseX = (placed ? placed.x : curX) + 12;
+        const baseY = (placed ? placed.y : curY) + 32;
         members.forEach(({ item: normalized, meta }, idx) => {
           const key = normalized.key;
           const col = idx % cols;
@@ -6543,8 +6618,7 @@
           }
           ensureCardEntry(normalized, meta);
         });
-        curX += grpW + GAP_X + 8;
-        rowMaxH = Math.max(rowMaxH, collapsedGroups.has(gs.id) ? 36 : grpH);
+        if (placed) curX += 8;
       }
 
       for (const [key, entry] of [...entries.entries()]) {

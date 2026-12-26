@@ -421,7 +421,13 @@ function inspectHtmlFile(absPath) {
   let svgIdx = 0;
   while ((sm = svgRe.exec(text)) && visuals.length < 14) {
     svgIdx++;
-    visuals.push({ kind: 'svg', name: `SVG #${svgIdx}`, snippet: sm[0], line: lineAt(sm.index) });
+    const rawSvg = sm[0];
+    const openTag = (rawSvg.match(/^<svg\b[^>]*>/i) || [''])[0];
+    const titleM = rawSvg.match(/<title[^>]*>([^<]{1,40})<\/title>/i);
+    const ariaM = openTag.match(/\baria-label\s*=\s*["']([^"']{1,40})["']/i);
+    const idM = openTag.match(/\bid\s*=\s*["']([^"']{1,40})["']/i);
+    const svgName = (titleM?.[1] || ariaM?.[1] || idM?.[1] || '').trim() || `SVG #${svgIdx}`;
+    visuals.push({ kind: 'svg', name: svgName, snippet: rawSvg, line: lineAt(sm.index) });
   }
   const imgRe = /<img\b[^>]*\bsrc\s*=\s*["']([^"']+)["'][^>]*>/gi;
   let im;
@@ -483,11 +489,43 @@ function inspectHtmlFile(absPath) {
   const overrides = parseAssetOverrides(text);
   const slots = [];
   const hasCanvas = visuals.some(v => v.kind === 'canvas');
+  const htmlDir = path.dirname(absPath);
+  const resolveLocalAsset = (rawSrc) => {
+    if (!rawSrc || rawSrc.startsWith('data:') || /^https?:\/\//i.test(rawSrc)) return '';
+    const clean = rawSrc.split(/[?#]/)[0].trim();
+    if (!clean) return '';
+    try {
+      const candidate = path.isAbsolute(clean) ? clean : path.resolve(htmlDir, clean);
+      if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) return candidate;
+    } catch {}
+    return '';
+  };
+  let bgCss = '';
+  const bgRuleRe = /(?:^|[}\s])(?:body|html|canvas|#game|#app)\s*\{([^}]{1,1200})\}/gi;
+  let bgm;
+  while ((bgm = bgRuleRe.exec(text)) && !bgCss) {
+    const decls = bgm[1] || '';
+    const bm = decls.match(/\bbackground(?:-image|-color)?\s*:\s*([^;}{]{2,260})/i);
+    if (bm && bm[1] && !/^(?:none|transparent|inherit)$/i.test(bm[1].trim())) {
+      bgCss = bm[1].trim();
+    }
+  }
+  if (!bgCss) {
+    const bgPal = palette.find(p => /^--(?:bg|background|canvas|surface)/i.test(p.name));
+    if (bgPal?.value) bgCss = bgPal.value;
+  }
+  let bgResolvedPath = '';
+  if (bgCss) {
+    const bgUrlM = bgCss.match(/url\(\s*['"]?([^'")\s]+)['"]?\s*\)/i);
+    if (bgUrlM?.[1]) bgResolvedPath = resolveLocalAsset(bgUrlM[1]);
+  }
   slots.push({
     id: 'bg:main',
     kind: 'bg',
     label: hasCanvas ? '画布 / 页面背景' : '页面背景',
     desc: hasCanvas ? '替换游戏画布与页面背景图' : '替换页面背景图',
+    bgCss: bgCss || '',
+    resolvedPath: bgResolvedPath || '',
     line: 1,
     override: overrides.visual['bg:main'] || null
   });
@@ -508,6 +546,7 @@ function inspectHtmlFile(absPath) {
       kind: 'img',
       label: (altM && altM[1].trim()) || (src.startsWith('data:') ? `内嵌图片 #${imgSlotIdx}` : path.basename(src.split('?')[0]) || `图片 #${imgSlotIdx}`),
       src,
+      resolvedPath: resolveLocalAsset(src),
       line: lineAt(ism.index),
       override: overrides.visual[id] || null
     });
@@ -521,6 +560,7 @@ function inspectHtmlFile(absPath) {
       id,
       kind: 'svg',
       label: v.name || `SVG #${svgSlotIdx}`,
+      svg: v.snippet || '',
       line: v.line || 1,
       override: overrides.visual[id] || null
     });
@@ -551,6 +591,7 @@ function inspectHtmlFile(absPath) {
       kind: 'url',
       label: path.basename(u.split('?')[0]) || `贴图 #${urlSlotIdx}`,
       src: u,
+      resolvedPath: resolveLocalAsset(u),
       line: lineAt(um.index),
       override: overrides.visual[id] || null
     });

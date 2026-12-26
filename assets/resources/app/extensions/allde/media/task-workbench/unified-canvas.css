@@ -2768,8 +2768,8 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   background: rgba(74, 222, 128, 0.06);
 }
 .vc-slot-thumb {
-  width: 34px;
-  height: 26px;
+  width: 36px;
+  height: 32px;
   border-radius: 5px;
   overflow: hidden;
   flex: none;
@@ -2784,6 +2784,11 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   height: 100%;
   object-fit: cover;
   display: block;
+}
+.vc-slot-thumb.is-svg img {
+  object-fit: contain;
+  padding: 3px;
+  box-sizing: border-box;
 }
 .vc-slot-meta {
   min-width: 0;
