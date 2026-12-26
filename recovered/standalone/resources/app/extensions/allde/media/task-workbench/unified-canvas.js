@@ -5251,6 +5251,7 @@
     const STORAGE_KEY = 'allde:workbench:assets:v1';
     let lastSyncItems = [];
     let lastNodePos = {};
+    let lastAutoLayoutSig = '';
     let dragState = null;
     let groupDragState = null;
     let wireState = null;
@@ -6544,69 +6545,27 @@
         minNodeX = Math.min(...posVals.map(p => p.x || 0));
         maxNodeBottom = Math.max(...posVals.map(p => (p.y || 0) + (p.h || NODE_H)));
       }
-      const shelfTop = Math.round(maxNodeBottom + 74);
-      const GAP_X = 16;
-      const GAP_Y = 16;
-      const MAX_ROW_W = 1480;
+      const shelfLeft = Math.round(minNodeX);
+      const shelfTop = Math.round(maxNodeBottom + 88);
+      const GAP_X = 20;
+      const GAP_Y = 20;
+      const BAND_GAP = 32;
+      const MAX_ROW_W = 1560;
+      const GRP_CELL_GAP = 10;
+      const GRP_PAD_X = 12;
+      const GRP_PAD_TOP = 32;
+      const GRP_PAD_BOT = 12;
 
       const groupedMemberSet = new Set();
       for (const gs of groupSpecs) for (const mk of gs.memberKeys) groupedMemberSet.add(mk);
 
-      // 先排布非分组主卡片（HTML 预览、视觉关卡渲染卡、外部导入的图片/音频/视频素材节点）
-      const topLevelOrdered = [...byPath.values()].filter(x => !groupedMemberSet.has(x.item.key)).sort((a, b) => {
-        const ax = lastNodePos[a.item.nodeId]?.x ?? minNodeX;
-        const bx = lastNodePos[b.item.nodeId]?.x ?? minNodeX;
-        if (ax !== bx) return ax - bx;
-        return (KIND_RANK[a.meta.kind] ?? 9) - (KIND_RANK[b.meta.kind] ?? 9);
-      });
-
-      let curX = Math.round(minNodeX);
-      let curY = shelfTop;
-      let rowMaxH = 0;
       const seen = new Set();
-      const occupiedRects = [];
       const rectsOverlap = (a, b, pad = 12) => (
         a.x < b.x + b.w + pad &&
         a.x + a.w + pad > b.x &&
         a.y < b.y + b.h + pad &&
         a.y + a.h + pad > b.y
       );
-      const reserveExistingRects = () => {
-        for (const [k, g] of layout.entries()) {
-          if (!byPath.has(k) || hiddenKeys.has(k)) continue;
-          if (!g) continue;
-          const h = collapsedKeys.has(k) ? COLLAPSED_H : g.h;
-          occupiedRects.push({ x: g.x, y: g.y, w: g.w, h });
-        }
-      };
-      reserveExistingRects();
-      const placeShelfRect = (w, h) => {
-        let x = curX;
-        let y = curY;
-        for (let guard = 0; guard < 48; guard++) {
-          if (x > minNodeX && (x - minNodeX) + w > MAX_ROW_W) {
-            x = Math.round(minNodeX);
-            y += Math.max(rowMaxH, 120) + GAP_Y;
-            rowMaxH = 0;
-          }
-          const cand = { x, y, w, h };
-          const hit = occupiedRects.find(r => rectsOverlap(cand, r, 12));
-          if (!hit) {
-            occupiedRects.push(cand);
-            curX = x + w + GAP_X;
-            curY = y;
-            rowMaxH = Math.max(rowMaxH, h);
-            return cand;
-          }
-          x = Math.round(hit.x + hit.w + GAP_X);
-        }
-        const fallback = { x, y, w, h };
-        occupiedRects.push(fallback);
-        curX = x + w + GAP_X;
-        curY = y;
-        rowMaxH = Math.max(rowMaxH, h);
-        return fallback;
-      };
 
       const ensureCardEntry = (normalized, meta) => {
         const key = normalized.key;
@@ -6642,21 +6601,18 @@
         applyCardGeom(entry);
       };
 
-      for (const { item: normalized, meta } of topLevelOrdered) {
-        const key = normalized.key;
-        const prevGeom = layout.get(key);
-        const cardW = prevGeom ? prevGeom.w : meta.w;
-        const cardH = prevGeom ? prevGeom.h : meta.h;
-        if (!prevGeom) {
-          const effH = collapsedKeys.has(key) ? COLLAPSED_H : cardH;
-          const placed = placeShelfRect(cardW, effH);
-          layout.set(key, { x: placed.x, y: placed.y, w: cardW, h: cardH });
-        }
-        ensureCardEntry(normalized, meta);
-      }
+      // 将主节点矩形纳入避让区，确保产物卡与分组永远不压在成员/任务节点上
+      const nodeRects = posVals.map(p => ({
+        x: Math.round((p.x || 0) - 8),
+        y: Math.round((p.y || 0) - 8),
+        w: Math.round((p.w || NODE_W) + 16),
+        h: Math.round((p.h || NODE_H) + 16)
+      }));
 
-      // 按种类排布分组内的独立节点（每个分组自成整齐网格，互不拥挤）
-      const GRP_CELL_GAP = 10;
+      // 按 HTML 主产物归束，使同一文件的预览卡、实时画面与音效/素材槽/配色分组紧邻同行排布
+      const GRP_KIND_RANK = { audio: 0, slots: 1, palette: 2 };
+      const groupsByParent = new Map();
+      const orphanGroups = [];
       for (const gs of groupSpecs) {
         const members = gs.memberKeys.map(k => byPath.get(k)).filter(Boolean);
         if (!members.length) continue;
@@ -6664,44 +6620,265 @@
         const cellW = members[0].meta.w;
         const cellH = members[0].meta.h;
         const rows = Math.ceil(members.length / cols);
-        const grpW = Math.max(240, cols * cellW + (cols - 1) * GRP_CELL_GAP + 24);
-        const grpH = rows * cellH + (rows - 1) * GRP_CELL_GAP + 44;
+        const grpW = Math.max(240, cols * cellW + (cols - 1) * GRP_CELL_GAP + GRP_PAD_X * 2);
+        const grpH = rows * cellH + (rows - 1) * GRP_CELL_GAP + GRP_PAD_TOP + GRP_PAD_BOT;
         const effGrpH = collapsedGroups.has(gs.id) ? 36 : grpH;
-        const unplacedMembers = members.filter(({ item: normalized }) => !layout.has(normalized.key));
-        const existingMembers = members.filter(({ item: normalized }) => layout.has(normalized.key));
-        let baseX = curX + 12;
-        let baseY = curY + 32;
-        let placed = null;
-        if (unplacedMembers.length) {
-          if (!existingMembers.length) {
-            placed = placeShelfRect(grpW, effGrpH);
-            baseX = placed.x + 12;
-            baseY = placed.y + 32;
+        const pack = { gs, members, cols, cellW, cellH, grpW, grpH, effGrpH };
+        if (gs.parentCardKey && byPath.has(gs.parentCardKey)) {
+          if (!groupsByParent.has(gs.parentCardKey)) groupsByParent.set(gs.parentCardKey, []);
+          groupsByParent.get(gs.parentCardKey).push(pack);
+        } else {
+          orphanGroups.push(pack);
+        }
+      }
+      for (const arr of groupsByParent.values()) {
+        arr.sort((a, b) => (GRP_KIND_RANK[a.gs.groupKind] ?? 9) - (GRP_KIND_RANK[b.gs.groupKind] ?? 9));
+      }
+
+      const topLevelAll = [...byPath.values()].filter(x => !groupedMemberSet.has(x.item.key));
+      const htmlRoots = topLevelAll.filter(x => x.meta.kind === 'html').sort((a, b) => {
+        const ax = lastNodePos[a.item.nodeId]?.x ?? shelfLeft;
+        const bx = lastNodePos[b.item.nodeId]?.x ?? shelfLeft;
+        if (ax !== bx) return ax - bx;
+        return a.item.key.localeCompare(b.item.key);
+      });
+      const bundledKeys = new Set();
+      const bands = [];
+      for (const root of htmlRoots) {
+        const pKey = root.item.key;
+        const blocks = [{ type: 'card', rec: root }];
+        bundledKeys.add(pKey);
+        const visKey = `${pKey}::visuals`;
+        if (byPath.has(visKey) && !groupedMemberSet.has(visKey)) {
+          blocks.push({ type: 'card', rec: byPath.get(visKey) });
+          bundledKeys.add(visKey);
+        }
+        for (const gp of (groupsByParent.get(pKey) || [])) {
+          blocks.push({ type: 'group', pack: gp });
+        }
+        bands.push({ id: pKey, blocks });
+      }
+      const standaloneCards = topLevelAll.filter(x => !bundledKeys.has(x.item.key)).sort((a, b) => {
+        const ax = lastNodePos[a.item.nodeId]?.x ?? shelfLeft;
+        const bx = lastNodePos[b.item.nodeId]?.x ?? shelfLeft;
+        if (ax !== bx) return ax - bx;
+        return (KIND_RANK[a.meta.kind] ?? 9) - (KIND_RANK[b.meta.kind] ?? 9);
+      });
+      if (standaloneCards.length || orphanGroups.length) {
+        bands.push({
+          id: '__standalone__',
+          blocks: [
+            ...standaloneCards.map(rec => ({ type: 'card', rec })),
+            ...orphanGroups.map(pack => ({ type: 'group', pack }))
+          ]
+        });
+      }
+
+      const isGroupManual = (pack) => pack.members.some(m => manualKeys.has(m.item.key) && layout.has(m.item.key));
+      const getGroupRectFromLayout = (pack) => {
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (const m of pack.members) {
+          const g = layout.get(m.item.key);
+          if (!g) continue;
+          minX = Math.min(minX, g.x);
+          minY = Math.min(minY, g.y);
+          maxX = Math.max(maxX, g.x + g.w);
+          maxY = Math.max(maxY, g.y + (collapsedKeys.has(m.item.key) ? COLLAPSED_H : g.h));
+        }
+        if (!Number.isFinite(minX)) return null;
+        const w = Math.max(240, maxX - minX + GRP_PAD_X * 2);
+        const h = collapsedGroups.has(pack.gs.id) ? 36 : (maxY - minY + GRP_PAD_TOP + GRP_PAD_BOT);
+        return { x: minX - GRP_PAD_X, y: minY - GRP_PAD_TOP, w, h };
+      };
+
+      // 计算自动排布结构指纹：仅在产物集合/分组结构变化、存在未定位项、或自动卡片与节点/其它卡片重叠时重排，保留用户手动拖拽位置
+      const sigParts = [];
+      let hasUnplacedAuto = false;
+      const currentAutoRects = [];
+      const currentAllBlockRects = [];
+      for (const band of bands) {
+        for (const blk of band.blocks) {
+          if (blk.type === 'card') {
+            const k = blk.rec.item.key;
+            if (hiddenKeys.has(k)) continue;
+            const isMan = manualKeys.has(k) && layout.has(k);
+            const g = layout.get(k);
+            if (!isMan) {
+              sigParts.push(`c:${k}:${collapsedKeys.has(k) ? 1 : 0}`);
+              if (!g) hasUnplacedAuto = true;
+              else currentAutoRects.push({ x: g.x, y: g.y, w: g.w, h: collapsedKeys.has(k) ? COLLAPSED_H : g.h });
+            }
+            if (g) currentAllBlockRects.push({ x: g.x, y: g.y, w: g.w, h: collapsedKeys.has(k) ? COLLAPSED_H : g.h, auto: !isMan });
           } else {
-            const exRects = existingMembers.map(m => layout.get(m.item.key)).filter(Boolean);
-            baseX = Math.min(...exRects.map(r => r.x));
-            baseY = Math.max(...exRects.map(r => r.y + r.h)) + GRP_CELL_GAP;
+            const pk = blk.pack;
+            const isMan = isGroupManual(pk);
+            const gr = getGroupRectFromLayout(pk);
+            if (!isMan) {
+              sigParts.push(`g:${pk.gs.id}:${pk.members.length}:${collapsedGroups.has(pk.gs.id) ? 1 : 0}`);
+              if (pk.members.some(m => !layout.has(m.item.key))) hasUnplacedAuto = true;
+              else if (gr) currentAutoRects.push(gr);
+            }
+            if (gr) currentAllBlockRects.push({ ...gr, auto: !isMan });
           }
         }
-        let unplacedIdx = 0;
-        members.forEach(({ item: normalized, meta }, idx) => {
-          const key = normalized.key;
-          if (!layout.has(key)) {
-            const slotIdx = existingMembers.length ? unplacedIdx++ : idx;
-            const col = slotIdx % cols;
-            const row = Math.floor(slotIdx / cols);
-            const g = {
-              x: baseX + col * (cellW + GRP_CELL_GAP),
-              y: baseY + row * (cellH + GRP_CELL_GAP),
-              w: meta.w,
-              h: meta.h
-            };
-            layout.set(key, g);
-            if (existingMembers.length) occupiedRects.push(g);
+      }
+      const autoLayoutSig = sigParts.join('|');
+      let hasOverlap = false;
+      if (!hasUnplacedAuto && autoLayoutSig === lastAutoLayoutSig) {
+        for (const ar of currentAutoRects) {
+          if (nodeRects.some(nr => rectsOverlap(ar, nr, 6))) { hasOverlap = true; break; }
+        }
+        if (!hasOverlap) {
+          for (let i = 0; i < currentAllBlockRects.length && !hasOverlap; i++) {
+            for (let j = i + 1; j < currentAllBlockRects.length; j++) {
+              if (!currentAllBlockRects[i].auto && !currentAllBlockRects[j].auto) continue;
+              if (rectsOverlap(currentAllBlockRects[i], currentAllBlockRects[j], 4)) {
+                hasOverlap = true;
+                break;
+              }
+            }
           }
-          ensureCardEntry(normalized, meta);
-        });
-        if (placed) curX += 8;
+        }
+      }
+
+      if (hasUnplacedAuto || autoLayoutSig !== lastAutoLayoutSig || hasOverlap) {
+        lastAutoLayoutSig = autoLayoutSig;
+        const occupiedRects = [...nodeRects];
+        // 先锁定所有用户手动拖拽过的卡片与分组外框
+        for (const band of bands) {
+          for (const blk of band.blocks) {
+            if (blk.type === 'card') {
+              const k = blk.rec.item.key;
+              if (hiddenKeys.has(k)) continue;
+              if (manualKeys.has(k) && layout.has(k)) {
+                const g = layout.get(k);
+                occupiedRects.push({ x: g.x, y: g.y, w: g.w, h: collapsedKeys.has(k) ? COLLAPSED_H : g.h });
+              } else {
+                layout.delete(k);
+              }
+            } else {
+              const pk = blk.pack;
+              if (isGroupManual(pk)) {
+                const gr = getGroupRectFromLayout(pk);
+                if (gr) occupiedRects.push(gr);
+              } else {
+                for (const m of pk.members) layout.delete(m.item.key);
+              }
+            }
+          }
+        }
+
+        const placeBlock = (w, h, startX, startY) => {
+          let x = Math.round(startX);
+          let y = Math.round(startY);
+          for (let guard = 0; guard < 200; guard++) {
+            if (x > shelfLeft && (x - shelfLeft) + w > MAX_ROW_W) {
+              let minBlockingBottom = Infinity;
+              for (const r of occupiedRects) {
+                if (r.y < y + h + GAP_Y && r.y + r.h + GAP_Y > y) {
+                  const b = Math.round(r.y + r.h + GAP_Y);
+                  if (b > y && b < minBlockingBottom) minBlockingBottom = b;
+                }
+              }
+              y = Number.isFinite(minBlockingBottom) ? minBlockingBottom : Math.round(y + Math.max(48, h) + GAP_Y);
+              x = shelfLeft;
+              continue;
+            }
+            const cand = { x, y, w, h };
+            let hit = null;
+            for (const r of occupiedRects) {
+              if (rectsOverlap(cand, r, 14)) {
+                if (!hit || (r.x + r.w) > (hit.x + hit.w)) hit = r;
+              }
+            }
+            if (!hit) {
+              occupiedRects.push(cand);
+              return cand;
+            }
+            x = Math.round(hit.x + hit.w + GAP_X);
+          }
+          const maxBottom = occupiedRects.reduce((m, r) => Math.max(m, r.y + r.h), y);
+          const safe = { x: shelfLeft, y: Math.round(maxBottom + GAP_Y), w, h };
+          occupiedRects.push(safe);
+          return safe;
+        };
+
+        let bandY = shelfTop;
+        for (const band of bands) {
+          let curX = shelfLeft;
+          let curY = bandY;
+          let bandMaxBottom = bandY;
+          let placedInBand = false;
+          for (const blk of band.blocks) {
+            if (blk.type === 'card') {
+              const { item: normalized, meta } = blk.rec;
+              const key = normalized.key;
+              if (hiddenKeys.has(key) || (manualKeys.has(key) && layout.has(key))) continue;
+              const cardW = meta.w;
+              const cardH = meta.h;
+              const effH = collapsedKeys.has(key) ? COLLAPSED_H : cardH;
+              const placed = placeBlock(cardW, effH, curX, curY);
+              layout.set(key, { x: placed.x, y: placed.y, w: cardW, h: cardH });
+              curX = placed.x + placed.w + GAP_X;
+              curY = placed.y;
+              bandMaxBottom = Math.max(bandMaxBottom, placed.y + placed.h);
+              placedInBand = true;
+            } else {
+              const pk = blk.pack;
+              if (isGroupManual(pk)) {
+                // 手动分组若新增了未定位成员，追加到该分组底部
+                const unplaced = pk.members.filter(m => !layout.has(m.item.key));
+                if (unplaced.length) {
+                  const exRects = pk.members.map(m => layout.get(m.item.key)).filter(Boolean);
+                  const baseX = Math.min(...exRects.map(r => r.x));
+                  const baseY = Math.max(...exRects.map(r => r.y + r.h)) + GRP_CELL_GAP;
+                  unplaced.forEach(({ item: normalized, meta }, idx) => {
+                    const col = idx % pk.cols;
+                    const row = Math.floor(idx / pk.cols);
+                    const g = {
+                      x: baseX + col * (pk.cellW + GRP_CELL_GAP),
+                      y: baseY + row * (pk.cellH + GRP_CELL_GAP),
+                      w: meta.w,
+                      h: meta.h
+                    };
+                    layout.set(normalized.key, g);
+                    occupiedRects.push(g);
+                  });
+                }
+                continue;
+              }
+              const placed = placeBlock(pk.grpW, pk.effGrpH, curX, curY);
+              const baseX = placed.x + GRP_PAD_X;
+              const baseY = placed.y + GRP_PAD_TOP;
+              pk.members.forEach(({ item: normalized, meta }, idx) => {
+                const col = idx % pk.cols;
+                const row = Math.floor(idx / pk.cols);
+                layout.set(normalized.key, {
+                  x: baseX + col * (pk.cellW + GRP_CELL_GAP),
+                  y: baseY + row * (pk.cellH + GRP_CELL_GAP),
+                  w: meta.w,
+                  h: meta.h
+                });
+              });
+              curX = placed.x + placed.w + GAP_X;
+              curY = placed.y;
+              bandMaxBottom = Math.max(bandMaxBottom, placed.y + placed.h);
+              placedInBand = true;
+            }
+          }
+          if (placedInBand) bandY = Math.round(bandMaxBottom + BAND_GAP);
+        }
+      }
+
+      // 同步创建/更新所有卡片 DOM
+      for (const band of bands) {
+        for (const blk of band.blocks) {
+          if (blk.type === 'card') {
+            ensureCardEntry(blk.rec.item, blk.rec.meta);
+          } else {
+            for (const m of blk.pack.members) ensureCardEntry(m.item, m.meta);
+          }
+        }
       }
 
       for (const [key, entry] of [...entries.entries()]) {
@@ -6754,6 +6931,7 @@
       resetLayout() {
         manualKeys.clear();
         layout.clear();
+        lastAutoLayoutSig = '';
       },
       unhideNode(nodeId) {
         let changed = false;
