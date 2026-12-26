@@ -349,10 +349,6 @@ async function restoreSnapshotWithConfirmationByRequestId(accessor, sessionResou
   if (!chatModel) {
     return false;
   }
-  const session = chatModel.editingSession;
-  if (!session) {
-    return false;
-  }
   const chatRequests = chatModel.getRequests();
   const itemIndex = chatRequests.findIndex((request2) => request2.id === requestId);
   if (itemIndex === -1) {
@@ -360,6 +356,14 @@ async function restoreSnapshotWithConfirmationByRequestId(accessor, sessionResou
   }
   const editsToUndo = chatRequests.length - itemIndex;
   const requestsToRemove = chatRequests.slice(itemIndex);
+  const session = chatModel.editingSession;
+  if (!session) {
+    await chatService.cancelCurrentRequestForSession(sessionResource, "restoreCheckpoint");
+    for (const req of [...requestsToRemove].reverse()) {
+      await chatService.removeRequest(sessionResource, req.id);
+    }
+    return true;
+  }
   const requestIdsToRemove = new Set(requestsToRemove.map((request2) => request2.id));
   const entriesModifiedInRequestsToRemove = session.entries.get().filter((entry) => requestIdsToRemove.has(entry.lastModifyingRequestId)) ?? [];
   const shouldPrompt = entriesModifiedInRequestsToRemove.length > 0 && configurationService.getValue("chat.editing.confirmEditRequestRemoval") === true;
@@ -394,6 +398,14 @@ async function restoreSnapshotWithConfirmationByRequestId(accessor, sessionResou
   await chatService.cancelCurrentRequestForSession(sessionResource, "restoreCheckpoint");
   const snapshotRequestId = chatRequests[itemIndex].id;
   await session.restoreSnapshot(snapshotRequestId, void 0);
+  const remaining = chatModel.getRequests();
+  if (remaining.some((r) => r.id === requestId)) {
+    for (const req of [...requestsToRemove].reverse()) {
+      if (chatModel.getRequests().some((r) => r.id === req.id)) {
+        await chatService.removeRequest(sessionResource, req.id);
+      }
+    }
+  }
   return true;
 }
 
@@ -426,7 +438,7 @@ registerAction2(class RemoveAction extends Action2 {
           id: MenuId.ChatMessageTitle,
           group: "navigation",
           order: 2,
-          when: ContextKeyExpr.and(ContextKeyExpr.equals(`config.${"chat.editRequests" /* EditRequests */}`, "input").negate(), ContextKeyExpr.equals(`config.${"chat.checkpoints.enabled" /* CheckpointsEnabled */}`, false), ContextKeyExpr.or(ChatContextKeys.lockedToCodingAgent.negate(), ChatContextKeyExprs.isAgentHostSession), ChatContextKeys.readOnly.negate())
+          when: ContextKeyExpr.and(ChatContextKeys.isRequest, ChatContextKeys.requestCanUndoBeforeReply, ContextKeyExpr.equals(`config.${"chat.editRequests" /* EditRequests */}`, "input").negate(), ContextKeyExpr.equals(`config.${"chat.checkpoints.enabled" /* CheckpointsEnabled */}`, false), ContextKeyExpr.or(ChatContextKeys.lockedToCodingAgent.negate(), ChatContextKeyExprs.isAgentHostSession), ChatContextKeys.readOnly.negate())
         }
       ]
     });
@@ -434,7 +446,7 @@ registerAction2(class RemoveAction extends Action2 {
   async run(accessor, ...args2) {
     let item = args2[0];
     const chatWidgetService = accessor.get(IChatWidgetService);
-    const configurationService = accessor.get(IConfigurationService);
+    const chatService = accessor.get(IChatService);
     const widget = isChatTreeItem(item) && chatWidgetService.getWidgetBySessionResource(item.sessionResource) || chatWidgetService.lastFocusedWidget;
     if (!isResponseVM(item) && !isRequestVM(item)) {
       item = widget?.getFocus();
@@ -442,11 +454,29 @@ registerAction2(class RemoveAction extends Action2 {
     if (!item) {
       return;
     }
-    const confirmed = await restoreSnapshotWithConfirmation(accessor, item);
-    if (confirmed && isRequestVM(item) && configurationService.getValue("chat.undoRequests.restoreInput")) {
+    const sessionResource = item.sessionResource;
+    const requestId = isRequestVM(item) ? item.id : isResponseVM(item) ? item.requestId : void 0;
+    const reqModel = sessionResource && requestId ? chatService.getSession(sessionResource)?.getRequests().find((r) => r.id === requestId) : void 0;
+    const fullText = isRequestVM(item) ? item.messageText : reqModel?.message?.text ?? "";
+    const userAttachments = filterToUserAttachedContext(isRequestVM(item) ? item.attachedContext : reqModel?.attachedContext);
+    let confirmed = false;
+    if (isRequestVM(item) && item.pendingKind) {
+      chatService.removePendingRequest(item.sessionResource, item.id);
+      confirmed = true;
+    } else {
+      confirmed = await restoreSnapshotWithConfirmation(accessor, item);
+    }
+    if (confirmed) {
       widget?.focusInput();
-      widget?.input.setValue(item.messageText, false);
-      const userAttachments = filterToUserAttachedContext(item.attachedContext);
+      if (typeof fullText === "string" && fullText.length > 0) {
+        widget?.input.setValue(fullText, false);
+        const ed = widget?.input?.inputEditor;
+        const m = ed?.getModel?.();
+        if (ed && m) {
+          const lastLine = m.getLineCount();
+          ed.setPosition({ lineNumber: lastLine, column: m.getLineMaxColumn(lastLine) });
+        }
+      }
       if (userAttachments.length) {
         await widget?.input.restoreAttachments(userAttachments);
       }

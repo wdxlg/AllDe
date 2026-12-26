@@ -3260,6 +3260,69 @@ var ChatListItemRenderer = class extends Disposable {
     ChatContextKeys.isRequest.bindTo(templateData.contextKeyService).set(isRequestVM(element));
     ChatContextKeys.isFirstRequest.bindTo(templateData.contextKeyService).set(isRequestVM(element) && this.viewModel?.model.getRequests()[0]?.id === element.id);
     ChatContextKeys.isPendingRequest.bindTo(templateData.contextKeyService).set(isRequestVM(element) && !!element.pendingKind);
+    const canUndoBeforeReplyKey = ChatContextKeys.requestCanUndoBeforeReply.bindTo(templateData.contextKeyService);
+    const computeCanUndoBeforeReply = () => {
+      if (!isRequestVM(element)) {
+        return false;
+      }
+      if (element.pendingKind) {
+        return true;
+      }
+      const res = element._model?.response;
+      if (!res) {
+        return true;
+      }
+      if (res.isComplete || res.isCanceled || res.result) {
+        return false;
+      }
+      const parts = res.response?.value;
+      if (!Array.isArray(parts) || parts.length === 0) {
+        return true;
+      }
+      for (const part of parts) {
+        if (!part) {
+          continue;
+        }
+        const k = part.kind;
+        if (k === "progressMessage" || k === "undoStop" || k === "autoModeResolution" || k === "prepareToolInvocation") {
+          continue;
+        }
+        if (k === "markdownContent") {
+          const val = typeof part.content === "string" ? part.content : part.content?.value;
+          if (val && val.trim().length > 0) {
+            return false;
+          }
+          continue;
+        }
+        if (k === "thinking") {
+          const val = Array.isArray(part.value) ? part.value.join("") : typeof part.value === "string" ? part.value : "";
+          if (val && val.trim().length > 0) {
+            return false;
+          }
+          continue;
+        }
+        return false;
+      }
+      return true;
+    };
+    const syncCanUndoBeforeReply = () => canUndoBeforeReplyKey.set(computeCanUndoBeforeReply());
+    syncCanUndoBeforeReply();
+    if (isRequestVM(element)) {
+      let trackedRes = void 0;
+      const resListener = templateData.elementDisposables.add(new MutableDisposable());
+      const bindResponse = () => {
+        const res = element._model?.response;
+        if (res !== trackedRes) {
+          trackedRes = res;
+          resListener.value = res?.onDidChange ? res.onDidChange(syncCanUndoBeforeReply) : void 0;
+        }
+        syncCanUndoBeforeReply();
+      };
+      bindResponse();
+      if (this.viewModel?.model?.onDidChange) {
+        templateData.elementDisposables.add(this.viewModel.model.onDidChange(bindResponse));
+      }
+    }
     ChatContextKeys.responseDetectedAgentCommand.bindTo(templateData.contextKeyService).set(isResponseVM(element) && element.agentOrSlashCommandDetected);
     const allDeBranchRowInfo = this.viewModel ? this.chatBranchService.getRowInfo(this.viewModel.sessionResource, element.id) : void 0;
     ChatContextKeys.allDeBranchVariant.bindTo(templateData.contextKeyService).set(!!allDeBranchRowInfo);

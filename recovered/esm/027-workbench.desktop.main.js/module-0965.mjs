@@ -35,6 +35,7 @@ var ChatContextKeys;
   ChatContextKeys2.isRequest = new RawContextKey("chatRequest", false, { type: "boolean", description: localize(12775, null) });
   ChatContextKeys2.isFirstRequest = new RawContextKey("chatFirstRequest", false, { type: "boolean", description: localize(12750, null) });
   ChatContextKeys2.isPendingRequest = new RawContextKey("chatRequestIsPending", false, { type: "boolean", description: localize(12776, null) });
+  ChatContextKeys2.requestCanUndoBeforeReply = new RawContextKey("chatRequestCanUndoBeforeReply", false, { type: "boolean" });
   ChatContextKeys2.itemId = new RawContextKey("chatItemId", "", { type: "string", description: localize(12762, null) });
   ChatContextKeys2.lastItemId = new RawContextKey("chatLastItemId", [], { type: "string", description: localize(12763, null) });
   ChatContextKeys2.editApplied = new RawContextKey("chatEditApplied", false, { type: "boolean", description: localize(12738, null) });
