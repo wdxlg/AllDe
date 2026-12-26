@@ -2242,6 +2242,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     }
     const toolDefinitionTokens = advertisedTools.length ? estimatedTokens(advertisedTools.map((tool) => [tool.name, tool.description ?? "", tool.inputSchema ?? {}])) + 4 : 0;
     const ocActiveSkills = /* @__PURE__ */ new Set();
+    let ocTurnCard = restoredCheckpoint?.cardStop ? { lifecycle: restoredCheckpoint.cardStop } : void 0;
     const ocBuildCapabilitiesNote = () => {
       const parts = [];
       if (ocActiveSkills.size) parts.push(`Active skills already loaded in this conversation (continue following their rules; reload via skill({ name }) if details were compacted): ${[...ocActiveSkills].join(", ")}`);
@@ -2435,7 +2436,6 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     const gxHistoryHadPadRefusal = isGxModelId(input2.model) && Array.isArray(input2.history) && input2.history.slice(-10).some((m) => m?.role === "assistant" && isGxPadExhaustionReply(m.content, m.reasoning_content));
     let gxPadRefusalRetriedCount = 0;
     const ocTextToolRetryMax = isDutyModel ? 1 : ocFullAuto ? 10 : 3;
-    let ocTurnCard = restoredCheckpoint?.cardStop ? { lifecycle: restoredCheckpoint.cardStop } : void 0;
     // 每个已完成步骤数只允许提醒一次。换卡片修订号或恢复检查点不能刷新额度。
     let ocProgressNudges = boundedInteger(restoredCheckpoint?.cardNudges, 0, 0, Number.MAX_SAFE_INTEGER);
     let ocLastPromptCompleted = boundedInteger(restoredCheckpoint?.lastPromptCompleted, -1, -1, Number.MAX_SAFE_INTEGER);
