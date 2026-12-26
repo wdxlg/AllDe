@@ -827,16 +827,21 @@ function reconcileChatItemHeight(normalizedHeight, currentRenderedHeight, isBein
 function renderChatResponseDetails(container2, details, completedAt, elapsedMs, verbose, tokenStatsAriaLabel, fallbackDurationMs) {
   clearNode(container2);
   container2.classList.remove("chat-response-flip-active", "chat-response-flip-down", "chat-response-flip-reset");
-  // allde-footer-duration-20261215: 默认显示本轮用时（不再显示完成时刻，也不再悬停翻转）；完成时间（完整日期 + 时间）只在悬停用时时显示，
-  //   悬停框由调用方挂工作台 hover（和用量胶囊同款），这里先写 title 作兜底。算不出用时才退回显示完成时间。不看 chat.verbose。
+  // allde-footer-duration-20261226: 默认显示本轮用时，悬停时原地平滑切换为完成时间（无悬停提示框）。算不出用时才退回显示完成时间。
   const timing = formatChatResponseFooterTiming(completedAt, elapsedMs, fallbackDurationMs);
-  let hoverElement;
   if (timing?.kind === "duration") {
-    hoverElement = append(container2, $54("span.chat-response-elapsed", timing.hoverText ? { title: timing.hoverText } : void 0, timing.text));
-    if (timing.dateTime) hoverElement.dataset.ocCompletedAt = timing.dateTime;
+    if (timing.fullText) {
+      const swapEl = append(container2, $54("span.chat-response-elapsed.allde-timing-swap", { tabindex: "0" }));
+      append(swapEl, $54("span.allde-timing-default", void 0, timing.text));
+      append(swapEl, $54("time.allde-timing-completed", timing.dateTime ? { datetime: timing.dateTime } : void 0, timing.fullText));
+      if (timing.dateTime) swapEl.dataset.ocCompletedAt = timing.dateTime;
+    } else {
+      const el = append(container2, $54("span.chat-response-elapsed", void 0, timing.text));
+      if (timing.dateTime) el.dataset.ocCompletedAt = timing.dateTime;
+    }
   } else if (timing) {
     const timingWrap = append(container2, $54("span.chat-response-timing"));
-    hoverElement = append(timingWrap, $54("time.chat-response-completed-at", timing.hoverText ? { datetime: timing.dateTime, title: timing.hoverText } : { datetime: timing.dateTime }, timing.text));
+    append(timingWrap, $54("time.chat-response-completed-at", { datetime: timing.dateTime }, timing.text));
   }
   if (timing && details) {
     append(container2, $54("span.chat-response-details-separator", { "aria-hidden": "true" }, "\u2022"));
@@ -850,7 +855,7 @@ function renderChatResponseDetails(container2, details, completedAt, elapsedMs, 
   const shown = !!(timing || details);
   container2.classList.toggle("hidden", !shown);
   container2.tabIndex = shown ? 0 : -1;
-  return hoverElement && timing?.hoverText ? { element: hoverElement, hoverText: timing.hoverText } : void 0;
+  return void 0;
 }
 
 // AllDe turn usage (dsh TurnUsagePanel / RunningStatus style): compact pill in the footer details,
@@ -925,7 +930,13 @@ function cleanAllDeModelLabel(raw) {
   }
   return s.replace(/^[^/：:]+[：:]/, (m) => m.replace(/[：:]$/, " / "));
 }
-function buildAllDeUsagePanel(usage) {
+function allDeHasCost(cost) {
+  return !!cost && typeof cost === "object" && typeof cost.text === "string" && cost.text.trim() !== "";
+}
+function allDeCostLabel(cost) {
+  return `${cost.approx ? "\u2248" : ""}${cost.text}`;
+}
+function buildAllDeUsagePanel(usage, cost) {
   const panel = $54(".allde-usage-panel");
   const reported = allDeHasReportedTokens(usage);
   const models = Array.isArray(usage.models) ? usage.models.filter((model) => typeof model === "string" && model).map(cleanAllDeModelLabel).filter(Boolean).join(", ") : "";
@@ -947,6 +958,29 @@ function buildAllDeUsagePanel(usage) {
       ["\u7F13\u5B58\u5199\u5165", allDeUsageNumber(usage.cacheWrite) > 0 ? formatAllDeExactTokens(usage.cacheWrite) : void 0],
       ["\u8F93\u51FA", allDeUsageNumber(usage.output) > 0 ? formatAllDeExactTokens(usage.output) : void 0, allDeUsageNumber(usage.reasoning) > 0 ? `\uFF08\u5176\u4E2D\u63A8\u7406 ${formatAllDeExactTokens(usage.reasoning)}\uFF09` : void 0]
     ]);
+  }
+  if (allDeHasCost(cost)) {
+    if (reported) {
+      append(panel, $54(".allde-usage-panel-section", void 0, String(cost.title || "\u5B9E\u9645\u6D88\u8017")));
+    } else {
+      const title = append(panel, $54(".allde-usage-panel-title"));
+      const titleLabel = append(title, $54("span.allde-usage-panel-title-label"));
+      append(titleLabel, $54("span", void 0, String(cost.title || "\u5B9E\u9645\u6D88\u8017")));
+      append(title, $54("span.allde-usage-panel-title-value", void 0, allDeCostLabel(cost)));
+      append(panel, $54(".allde-usage-panel-rule"));
+    }
+    const costRows = [
+      reported ? ["\u6D88\u8017", allDeCostLabel(cost)] : void 0,
+      ["\u63D0\u4F9B\u65B9", cost.provider ? String(cost.provider) : void 0],
+      ["\u6570\u636E\u6765\u6E90", cost.source ? String(cost.source) : void 0],
+      ["\u8BA1\u91CF\u7A97\u53E3", cost.window ? String(cost.window) : void 0]
+    ].filter(Boolean);
+    for (const r of Array.isArray(cost.rows) ? cost.rows : []) {
+      if (Array.isArray(r) && r[0] && r[1]) costRows.push([String(r[0]), String(r[1]), r[2] ? `\uFF08${String(r[2])}\uFF09` : void 0]);
+    }
+    costRows.push(["\u72B6\u6001", cost.final ? "\u5DF2\u5B9A\u7A3F" : "\u8BFB\u6570\u66F4\u65B0\u4E2D"]);
+    allDeUsageRows(append(panel, $54("dl.allde-usage-panel-details")), costRows);
+    if (cost.note) append(panel, $54(".allde-usage-panel-sub", void 0, String(cost.note)));
   }
   const validTps = reported ? allDeValidTps(usage) : void 0;
   const perfRows = [
@@ -974,37 +1008,70 @@ function buildAllDeUsagePanel(usage) {
   }
   return panel;
 }
-function renderAllDeTurnUsage(container3, usage, hoverRef, hoverService) {
+function renderAllDeTurnUsage(container3, usage, hoverRef, hoverService, costOpts) {
   if (!usage || typeof usage !== "object") {
     hoverRef.clear();
     return;
   }
+  hoverRef.clear();
   const hasElapsed = !!container3.querySelector?.(".chat-response-elapsed");
   const reported = allDeHasReportedTokens(usage);
-  if (!reported) {
-    hoverRef.clear();
-    const ms = allDeUsageNumber(usage.durationMs);
-    if (ms > 0 && !hasElapsed) {
+  const requestId = typeof costOpts?.requestId === "string" ? costOpts.requestId : "";
+  const cache = globalThis.__allDeTurnCostCache ??= /* @__PURE__ */ new Map();
+  const cached = requestId ? cache.get(requestId) : void 0;
+  const costTracked = !usage.duty && !!usage.costTracked;
+  let cost = !usage.duty ? (cached?.final ? cached.cost : allDeHasCost(usage.cost) ? usage.cost : void 0) : void 0;
+  const validTps = reported ? allDeValidTps(usage) : void 0;
+  const fallbackDuration = !hasElapsed && allDeUsageNumber(usage.durationMs) > 0 ? formatAllDeDuration(usage.durationMs) : "";
+  if (!reported && !costTracked && !allDeHasCost(cost)) {
+    if (fallbackDuration) {
       if (container3.childElementCount > 0) append(container3, $54("span.chat-response-details-separator", { "aria-hidden": "true" }, "\u2022"));
-      append(container3, $54("span.allde-usage-meta", void 0, formatAllDeDuration(ms)));
+      append(container3, $54("span.allde-usage-meta", void 0, fallbackDuration));
       container3.classList.remove("hidden");
     }
     return;
   }
-  if (container3.childElementCount > 0) {
-    append(container3, $54("span.chat-response-details-separator", { "aria-hidden": "true" }, "\u2022"));
-  }
+  const sep = container3.childElementCount > 0 ? append(container3, $54("span.chat-response-details-separator", { "aria-hidden": "true" }, "\u2022")) : null;
   const pill = append(container3, $54("span.allde-usage-pill", { tabindex: "0", role: "button" }));
-  append(pill, $54("span.codicon.codicon-database"));
-  append(pill, $54("span.allde-usage-pill-label", void 0, `${usage.partial ? "已回报" : "用量"} ${usage.estimatedTokens ? "\u2248" : ""}${formatAllDeCompactTokens(usage.total)} tok`));
-  const meta = [];
-  const validTps = allDeValidTps(usage);
-  if (validTps !== void 0) meta.push(`${formatAllDeTps(validTps)} tok/s`);
-  if (allDeUsageNumber(usage.durationMs) > 0 && !hasElapsed) meta.push(formatAllDeDuration(usage.durationMs));
-  if (meta.length) append(container3, $54("span.allde-usage-meta", void 0, meta.join(" \xB7 ")));
-  pill.ariaLabel = `\u672C\u8F6E\u7528\u91CF ${formatAllDeExactTokens(usage.total)}`;
-  hoverRef.value = hoverService.setupManagedHover(getDefaultHoverDelegate("element"), pill, { element: () => buildAllDeUsagePanel(usage) });
-  container3.classList.remove("hidden");
+  const label = append(pill, $54("span.allde-usage-pill-label"));
+  const paint = () => {
+    const parts = [];
+    if (reported) parts.push(`${usage.estimatedTokens ? "\u2248" : ""}${formatAllDeCompactTokens(usage.total)} tok`);
+    if (validTps !== void 0) parts.push(`${formatAllDeTps(validTps)} tok/s`);
+    if (allDeHasCost(cost)) parts.push(allDeCostLabel(cost));
+    if (fallbackDuration) parts.push(fallbackDuration);
+    const show = parts.length > 0;
+    pill.style.display = show ? "" : "none";
+    if (sep) sep.style.display = show ? "" : "none";
+    const text = parts.join(" \xB7 ");
+    if (label.textContent !== text) label.textContent = text;
+    pill.ariaLabel = show ? parts.join(", ") : "";
+    if (show) container3.classList.remove("hidden");
+  };
+  paint();
+  if (hoverService) {
+    hoverRef.value = hoverService.setupManagedHover(getDefaultHoverDelegate("element"), pill, { element: () => buildAllDeUsagePanel(usage, cost) });
+  }
+  if (!costTracked || !requestId || typeof costOpts?.fetch !== "function" || cached?.final) return;
+  let tries = 0;
+  let longWait = false;
+  const poll = () => {
+    if ((tries && !pill.isConnected) || tries++ > (longWait ? 60 : 10)) return;
+    Promise.resolve(costOpts.fetch(requestId)).then((res) => {
+      if (!res || typeof res !== "object") return;
+      longWait = !!res.longWait;
+      if (res.final || allDeHasCost(res.cost)) cost = res.cost;
+      if (res.final) {
+        cache.set(requestId, { cost: cost ?? null, final: true });
+        if (cache.size > 300) cache.delete(cache.keys().next().value);
+      }
+      if (!pill.isConnected) return;
+      paint();
+      if (!res.final) setTimeout(poll, 3e3);
+    }, () => {
+    });
+  };
+  poll();
 }
 
 // Sessions 也需要等待服务实例回执。额度与 token 可分别回报，不能相互作为门槛。
@@ -1308,8 +1375,8 @@ globalThis.__ocRestampMarkdownDom = (domNode) => {
 var OC_TOOL_TIME_LEAVES = ".chat-confirmation-widget-title, .chat-tool-invocation-part .progress-container, .chat-collapsible-io-part > *, .allde-chat-activity-section, .allde-chat-activity-metrics, .allde-chat-mini-diff-header, .allde-chat-mini-diff-code, .chat-collapsible-hover-container > .monaco-button";
 var OC_SUB_ITEM_SELECTOR = "details.allde-chat-activity, .allde-chat-activity-item, .oc-activity-inline-visual, .oc-artifact-card, .oc-chat-artifact, .oc-chat-changes-header, .oc-chat-changes-row, .oc-web-sources-bar, .oc-web-source-row, .oc-related-bar, .oc-related-pill, .oc-vsc-progress-widget, details.oc-qa-receipt, .oc-qa-receipt-header, .oc-qa-receipt-row, .chat-question-carousel-container, .chat-tool-invocation-part, " + OC_TOOL_TIME_LEAVES;
 var OC_HOVER_CONTAINER_EXCLUDE = ".interactive-item-container, .interactive-response, .interactive-request, .value, .header, .interactive-response .chat-markdown-part, .interactive-response .rendered-markdown, .chat-thinking-box, .chat-used-context, .chat-used-context-label:not(summary), .chat-thinking-collapsible, .chat-used-context-list, .chat-thinking-tool-wrapper, .chat-collapsible-hover-container, .oc-reply-task-slot, .oc-reply-task-card.expanded, .oc-reply-task-body, .oc-turn-files, .oc-chat-changes, .oc-chat-changes-list, .oc-chat-artifacts, .oc-chat-web-sources, .oc-web-sources-list, .oc-chat-related, .oc-related-list, .allde-chat-card-tool, .allde-chat-activity-body, .oc-tool-batch-items, .oc-qa-receipt-body, details.completed-response-disclosure, details.oc-tool-batch-group, details.allde-chat-activity, details.oc-qa-receipt[open], details[open]:not(.completed-response-disclosure):not(.oc-tool-batch-group):not(.allde-chat-activity)";
-var OC_HOVER_BOX_CARDS = ".interactive-request .value .rendered-markdown, .chat-request-bubble, .rendered-markdown > .code, .interactive-result-code-block, .chat-codeblock, .chat-codeblock-pill-widget, .collapsed-code-block, .rendered-markdown-table-scroll-wrapper, pre, table, blockquote, hr, .oc-artifact-card, .oc-chat-artifact, .oc-vsc-file, .oc-art-frameless-media, .oc-chat-changes-header, .oc-chat-changes-row, .oc-web-sources-bar, .oc-web-source-row, .oc-related-bar, .oc-related-pill, .oc-vsc-progress-widget, .oc-activity-inline-visual, .oc-qa-receipt-header, .oc-qa-receipt-row, details.oc-qa-receipt:not([open]), .chat-question-carousel-container, .oc-reply-task-head, .oc-reply-task-title-row, .oc-reply-task-item, .allde-chat-activity-item, details.allde-chat-activity > summary, summary.completed-response-summary, summary.oc-tool-batch-summary, .chat-used-context-label > .monaco-button, .chat-attached-context-attachment, .oc-pasted-chip, .oc-json-rename-card, .chat-notification-widget, .allde-run-clock, .chat-response-timing, .allde-usage-pill, .chat-request-timestamp";
-var OC_LAZY_STAMP_SELECTOR = ".interactive-request .value .rendered-markdown, .interactive-response .rendered-markdown > p, .interactive-response .rendered-markdown > h1, .interactive-response .rendered-markdown > h2, .interactive-response .rendered-markdown > h3, .interactive-response .rendered-markdown > h4, .interactive-response .rendered-markdown > h5, .interactive-response .rendered-markdown > h6, .interactive-response .rendered-markdown li, .interactive-response .rendered-markdown > pre, .interactive-response .rendered-markdown > blockquote, .interactive-response .rendered-markdown > table, .interactive-response .rendered-markdown > hr, .interactive-response .rendered-markdown > .code, .interactive-response .rendered-markdown > .interactive-result-code-block, .interactive-response .rendered-markdown > .chat-codeblock, .interactive-response .rendered-markdown > .chat-codeblock-pill-widget, .interactive-response .rendered-markdown > .collapsed-code-block, .interactive-response .rendered-markdown > .rendered-markdown-table-scroll-wrapper, .interactive-response .rendered-markdown > .monaco-scrollable-element, .interactive-response .rendered-markdown > details > summary, .chat-used-context-label > .monaco-button, .chat-thinking-item:not(.chat-thinking-spinner-item), summary.completed-response-summary, summary.oc-tool-batch-summary, details.allde-chat-activity > summary, .allde-chat-activity-item, .oc-activity-inline-visual, .oc-chat-artifact, .oc-artifact-card, .oc-chat-changes-header, .oc-chat-changes-row, .oc-web-sources-bar, .oc-web-source-row, .oc-related-bar, .oc-related-pill, .oc-vsc-progress-widget, .oc-qa-receipt-header, .oc-qa-receipt-row, .chat-question-carousel-container, .oc-reply-task-head, .oc-reply-task-item, .chat-request-bubble, .chat-attached-context-attachment, .oc-pasted-chip, .oc-json-rename-card, .chat-notification-widget, .allde-run-clock, .chat-response-timing, .allde-usage-pill, .chat-request-timestamp, " + OC_TOOL_TIME_LEAVES;
+var OC_HOVER_BOX_CARDS = ".interactive-request .value .rendered-markdown, .chat-request-bubble, .rendered-markdown > .code, .interactive-result-code-block, .chat-codeblock, .chat-codeblock-pill-widget, .collapsed-code-block, .rendered-markdown-table-scroll-wrapper, pre, table, blockquote, hr, .oc-artifact-card, .oc-chat-artifact, .oc-vsc-file, .oc-art-frameless-media, .oc-chat-changes-header, .oc-chat-changes-row, .oc-web-sources-bar, .oc-web-source-row, .oc-related-bar, .oc-related-pill, .oc-vsc-progress-widget, .oc-activity-inline-visual, .oc-qa-receipt-header, .oc-qa-receipt-row, details.oc-qa-receipt:not([open]), .chat-question-carousel-container, .oc-reply-task-head, .oc-reply-task-title-row, .oc-reply-task-item, .allde-chat-activity-item, details.allde-chat-activity > summary, summary.completed-response-summary, summary.oc-tool-batch-summary, .chat-used-context-label > .monaco-button, .chat-attached-context-attachment, .oc-pasted-chip, .oc-json-rename-card, .chat-notification-widget";
+var OC_LAZY_STAMP_SELECTOR = ".interactive-request .value .rendered-markdown, .interactive-response .rendered-markdown > p, .interactive-response .rendered-markdown > h1, .interactive-response .rendered-markdown > h2, .interactive-response .rendered-markdown > h3, .interactive-response .rendered-markdown > h4, .interactive-response .rendered-markdown > h5, .interactive-response .rendered-markdown > h6, .interactive-response .rendered-markdown li, .interactive-response .rendered-markdown > pre, .interactive-response .rendered-markdown > blockquote, .interactive-response .rendered-markdown > table, .interactive-response .rendered-markdown > hr, .interactive-response .rendered-markdown > .code, .interactive-response .rendered-markdown > .interactive-result-code-block, .interactive-response .rendered-markdown > .chat-codeblock, .interactive-response .rendered-markdown > .chat-codeblock-pill-widget, .interactive-response .rendered-markdown > .collapsed-code-block, .interactive-response .rendered-markdown > .rendered-markdown-table-scroll-wrapper, .interactive-response .rendered-markdown > .monaco-scrollable-element, .interactive-response .rendered-markdown > details > summary, .chat-used-context-label > .monaco-button, .chat-thinking-item:not(.chat-thinking-spinner-item), summary.completed-response-summary, summary.oc-tool-batch-summary, details.allde-chat-activity > summary, .allde-chat-activity-item, .oc-activity-inline-visual, .oc-chat-artifact, .oc-artifact-card, .oc-chat-changes-header, .oc-chat-changes-row, .oc-web-sources-bar, .oc-web-source-row, .oc-related-bar, .oc-related-pill, .oc-vsc-progress-widget, .oc-qa-receipt-header, .oc-qa-receipt-row, .chat-question-carousel-container, .oc-reply-task-head, .oc-reply-task-item, .chat-request-bubble, .chat-attached-context-attachment, .oc-pasted-chip, .oc-json-rename-card, .chat-notification-widget, " + OC_TOOL_TIME_LEAVES;
 
 function ocStampDisclosureAndBatches(valueEl, ownerId, fallbackTs) {
   if (!valueEl) return;
@@ -1360,9 +1427,9 @@ function ocStampChatResponseTimestamps(element, contentList, renderedParts, temp
   if (templateData.header) {
     delete templateData.header.dataset.ocAppearedAt;
     const headerUser = templateData.header.querySelector?.(".user") || null;
-    if (headerUser) headerUser.dataset.ocAppearedAt = String(baseTs);
+    if (headerUser) delete headerUser.dataset.ocAppearedAt;
   }
-  if (templateData.allDeRunClock) templateData.allDeRunClock.dataset.ocAppearedAt = String(baseTs);
+  if (templateData.allDeRunClock) delete templateData.allDeRunClock.dataset.ocAppearedAt;
   if (templateData.allDeReplyTaskSlot && !templateData.allDeReplyTaskSlot.classList.contains("hidden")) {
     const slotTs = ocCacheBlockTime(ownerId + ":taskSlot", isDone ? baseTs : Date.now());
     delete templateData.allDeReplyTaskSlot.dataset.ocAppearedAt;
@@ -1474,12 +1541,6 @@ function ocStampChatResponseTimestamps(element, contentList, renderedParts, temp
       delete dom.dataset.ocAppearedAt;
     }
   }
-  if (templateData.footerDetailsContainer) {
-    const fTiming = templateData.footerDetailsContainer.querySelector?.(".chat-response-timing");
-    if (fTiming) fTiming.dataset.ocAppearedAt = String(doneTs);
-    const fUsage = templateData.footerDetailsContainer.querySelector?.(".allde-usage-pill");
-    if (fUsage) fUsage.dataset.ocAppearedAt = String(doneTs);
-  }
   ocStampDisclosureAndBatches(templateData.value, ownerId, baseTs);
 }
 
@@ -1493,7 +1554,7 @@ function ocStampChatRequestTimestamps(element, templateData) {
   if (templateData.header) {
     delete templateData.header.dataset.ocAppearedAt;
     const headerUser = templateData.header.querySelector?.(".user") || null;
-    if (headerUser) headerUser.dataset.ocAppearedAt = String(reqTs);
+    if (headerUser) delete headerUser.dataset.ocAppearedAt;
   }
   if (templateData.value) {
     delete templateData.value.dataset.ocAppearedAt;
@@ -1517,8 +1578,8 @@ function ocStampChatRequestTimestamps(element, templateData) {
   for (let m = 0; m < reqMds.length; m++) {
     reqMds[m].dataset.ocAppearedAt = String(reqTs);
   }
-  if (templateData.requestTimestampContainer?.dataset && (templateData.requestTimestampContainer.textContent || "").trim()) {
-    templateData.requestTimestampContainer.dataset.ocAppearedAt = String(reqTs);
+  if (templateData.requestTimestampContainer?.dataset) {
+    delete templateData.requestTimestampContainer.dataset.ocAppearedAt;
   }
   const atts = templateData.rowContainer.querySelectorAll?.(".chat-attached-context-attachment, .oc-pasted-chip") ?? [];
   for (let a = 0; a < atts.length; a++) {
@@ -1568,7 +1629,13 @@ function installOcChatHoverTime(doc) {
     ".oc-chat-hover-time-badge { position: fixed; pointer-events: none !important; z-index: 2147483640; height: 20px; line-height: 18px; padding: 0 6px; border-radius: 4px; font-family: var(--monaco-monospace-font, Consolas, monospace); font-variant-numeric: tabular-nums; font-size: 11px; letter-spacing: 0.2px; white-space: nowrap; box-sizing: border-box; opacity: 0; visibility: hidden; transition: opacity 85ms ease; background: color-mix(in srgb, var(--vscode-editorWidget-background, #252526) 95%, transparent); color: var(--vscode-descriptionForeground, #9da5b4); border: 1px solid var(--vscode-widget-border, rgba(128,128,128,0.35)); box-shadow: 0 2px 8px rgba(0,0,0,0.28); }",
     ".oc-chat-hover-time-badge.visible { opacity: 1 !important; visibility: visible !important; }",
     ".interactive-item-container .oc-chat-time-hovered { border-radius: 3px; box-shadow: -2px 0 0 0 color-mix(in srgb, var(--vscode-focusBorder, #007fd4) 60%, transparent); }",
-    ".interactive-item-container.interactive-request .value .rendered-markdown.oc-chat-time-hovered { box-shadow: 0 0 0 1px color-mix(in srgb, var(--vscode-focusBorder, #007fd4) 50%, transparent); }"
+    ".interactive-item-container.interactive-request .value .rendered-markdown.oc-chat-time-hovered { box-shadow: 0 0 0 1px color-mix(in srgb, var(--vscode-focusBorder, #007fd4) 50%, transparent); }",
+    ".chat-response-elapsed.allde-timing-swap { position: relative; display: inline-grid; align-items: center; overflow: hidden; vertical-align: middle; cursor: default; }",
+    ".chat-response-elapsed.allde-timing-swap > .allde-timing-default, .chat-response-elapsed.allde-timing-swap > .allde-timing-completed { grid-area: 1 / 1; white-space: nowrap; overflow: hidden; transition: opacity 180ms cubic-bezier(0.22, 1, 0.36, 1), transform 180ms cubic-bezier(0.22, 1, 0.36, 1), max-width 220ms cubic-bezier(0.22, 1, 0.36, 1); }",
+    ".chat-response-elapsed.allde-timing-swap > .allde-timing-default { opacity: 1; transform: translateY(0); max-width: 160px; }",
+    ".chat-response-elapsed.allde-timing-swap > .allde-timing-completed { opacity: 0; transform: translateY(6px); max-width: 0; pointer-events: none; font-variant-numeric: tabular-nums; }",
+    ".chat-response-elapsed.allde-timing-swap:hover > .allde-timing-default, .chat-response-elapsed.allde-timing-swap:focus-visible > .allde-timing-default { opacity: 0; transform: translateY(-6px); max-width: 0; }",
+    ".chat-response-elapsed.allde-timing-swap:hover > .allde-timing-completed, .chat-response-elapsed.allde-timing-swap:focus-visible > .allde-timing-completed { opacity: 1; transform: translateY(0); max-width: 220px; }"
   ].join("\n");
   (doc.head || doc.documentElement).appendChild(st);
   const badge = doc.createElement("div");
@@ -1615,6 +1682,9 @@ function installOcChatHoverTime(doc) {
     const row = targetEl.closest(".interactive-item-container");
     if (!row) return null;
     if (row.getAttribute("aria-hidden") === "true" && row.parentElement?.classList?.contains("chat-transcript-progress")) return null;
+    // allde-hover-time-scope-20261226: 仅针对对话内部内容（正文、工具/思考、附件及内部任务卡），不作用于底栏、用量胶囊、计时器、头像栏与外部控件
+    if (targetEl.closest(".chat-footer-toolbar, .chat-footer-details, .allde-run-clock, .allde-usage-pill, .chat-request-timestamp-container, .header, .checkpoint-container, .checkpoint-restore-container, .chat-feedback-survey-widget, .chat-followups, .monaco-toolbar")) return null;
+    if (!targetEl.closest(".value, .oc-reply-task-slot, .oc-reply-task-card, .chat-attached-context")) return null;
     // Monaco renders filenames as <a class="label-name"> without href. Skip that
     // decoration so the filename and icon resolve to the same enclosing action.
     if (targetEl.closest("input,textarea,select,[contenteditable=true]")) return null;
@@ -2601,8 +2671,10 @@ var ChatListItemRenderer = class extends Disposable {
         tokenStatsHover.value = this.hoverService.setupManagedHover(getDefaultHoverDelegate("element"), templateData.footerDetailsContainer, tokenStats);
       }
       this.renderAllDeBranchVariantBadge(templateData.footerDetailsContainer, allDeBranchRowInfo, isResponseVM(element));
-      renderAllDeTurnUsage(templateData.footerDetailsContainer, footerUsage, templateData.allDeUsageHover, this.hoverService);
-      if (isResponseVM(element)) renderSessionTurnCost(templateData.footerDetailsContainer, footerUsage, element.requestId, this.commandService);
+      renderAllDeTurnUsage(templateData.footerDetailsContainer, footerUsage, templateData.allDeUsageHover, this.hoverService, {
+        requestId: isResponseVM(element) ? element.requestId : "",
+        fetch: (id) => this.commandService.executeCommand("allde.turnCost", id)
+      });
       // allde-footer-duration-20261215: 悬停用时（或退回显示的时间）时用工作台 hover 显示完整完成时间，去掉 title 免得两个提示叠在一起
       if (!timingHover) {
         responseTimingListeners.clear();
