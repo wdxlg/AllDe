@@ -1587,7 +1587,7 @@ export function registerAutomationWorkbench(context,bridge,output){
     view.needs=(view.needs||[]).filter(n=>n&&allowedKeys.has(n.ai));
     if(curPid){
       const rawBusyNow=teamBusy.get(curPid)||null;
-      for(const [mk,rec] of collabConvAct.entries()){
+      for(const [mk,rec] of collabConvActivity.entries()){
         if(rec?.status!==COLLAB_ST_NEEDS_INPUT)continue;
         const sep=mk.indexOf('|');if(sep<0)continue;
         const rTid=mk.slice(0,sep),rCh=mk.slice(sep+1);
@@ -1595,7 +1595,7 @@ export function registerAutomationWorkbench(context,bridge,output){
         const nid=`native-need:${rTid}:${rCh}`;
         if(view.needs.some(n=>n.id===nid))continue;
         const aiKey=rawBusyNow&&String(rawBusyNow.channel||'group')===rCh&&rawBusyNow.memberId?'member:'+rawBusyNow.memberId:(rCh.startsWith('dm:')?'member:'+rCh.slice(3):'system');
-        view.needs.push({id:nid,at:rec.updatedAt||Date.now(),ai:aiKey,project:curPid,text:'正在等你确认或回复',source:'question'});
+        view.needs.push({id:nid,at:rec.startedAt||rec.createdAt||Date.now(),ai:aiKey,project:curPid,text:'正在等你确认或回复',source:'question'});
       }
       for(const a of view.ais||[])a.needs=view.needs.filter(n=>n.ai===a.key).length;
     }
@@ -1715,10 +1715,10 @@ export function registerAutomationWorkbench(context,bridge,output){
       id:p.id,at:p.createdAt||now,ai:p.memberId?'member:'+p.memberId:'system',project:tid,
       text:String(p.title||p.brief||'等待确认').slice(0,240),source:p.kind==='ask'?'question':'blocked'
     }));
-    const nativeRecHere=collabConvAct.get(collabConvMapKey(tid,ch));
+    const nativeRecHere=collabConvActivity.get(collabConvMapKey(tid,ch));
     if(nativeRecHere?.status===COLLAB_ST_NEEDS_INPUT){
       const aiKey=busyHere?.memberId?'member:'+busyHere.memberId:(isDm?'member:'+ch.slice(3):'system');
-      needs.push({id:`native-need:${tid}:${ch}`,at:nativeRecHere.updatedAt||now,ai:aiKey,project:tid,text:'正在等你确认或回复',source:'question'});
+      needs.push({id:`native-need:${tid}:${ch}`,at:nativeRecHere.startedAt||nativeRecHere.createdAt||now,ai:aiKey,project:tid,text:'正在等你确认或回复',source:'question'});
     }
     for(const a of ais)a.needs=needs.filter(n=>n.ai===a.key).length;
     const links=[];
