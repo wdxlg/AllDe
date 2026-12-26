@@ -953,7 +953,7 @@ function collectWorkspacePaths(item) {
   return [...paths];
 }
 
-var OC_NOISY_CHANGE_PATH_RE = /(?:^|\/|\\)(?:node_modules|\.git|allde|allde\.next|generated|dist|out|\.build-lock|\.update-stage|\.update-backup|Unselected files|reports[\\/]build)(?:\/|\\|$)|(?:^|\/|\\)(?:\.pending-update\.json|reports[\\/](?:source-build|standalone-build|build-verification|runtime-update)\.json)$|\.(?:bak|tmp|lock)(?:-[A-Za-z0-9_-]+)?$/i;
+var OC_NOISY_CHANGE_PATH_RE = /(?:^|\/|\\)(?:node_modules|\.git|\.opencode-project|\.allde|allde|allde\.next|generated|dist|out|\.build-lock|\.update-stage|\.update-backup|Unselected files|reports[\\/]build)(?:\/|\\|$)|(?:^|\/|\\)(?:\.pending-update\.json|reports[\\/](?:source-build|standalone-build|build-verification|runtime-update)\.json)$|\.(?:bak|tmp|lock)(?:-[A-Za-z0-9_-]+)?$/i;
 
 function ocFindEnclosingGitRoot(candidatePath) {
   try {
@@ -977,7 +977,7 @@ function ocFindEnclosingGitRoot(candidatePath) {
   return "";
 }
 
-function ocGitExecLines(repoRoot, gitArgs, timeoutMs = 3000) {
+function ocGitExecChecked(repoRoot, gitArgs, timeoutMs = 3000) {
   try {
     const out = (0, import_node_child_process_mm.execFileSync)("git", gitArgs, {
       cwd: repoRoot,
@@ -986,10 +986,14 @@ function ocGitExecLines(repoRoot, gitArgs, timeoutMs = 3000) {
       windowsHide: true,
       stdio: ["ignore", "pipe", "ignore"]
     });
-    return String(out || "");
+    return { ok: true, out: String(out || "") };
   } catch {
-    return "";
+    return { ok: false, out: "" };
   }
+}
+
+function ocGitExecLines(repoRoot, gitArgs, timeoutMs = 3000) {
+  return ocGitExecChecked(repoRoot, gitArgs, timeoutMs).out;
 }
 
 function ocParseGitStatusPaths(porcelainText) {
@@ -1034,9 +1038,12 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
   const stepCursorsById = /* @__PURE__ */ new Map();
   const trackEdits = vscode19.workspace.getConfiguration("allde.chat").get("trackEdits", true) !== false;
   const writeTools = new Set(["apply_patch", "write_files", "write_file", "edit_file", "create_file"]);
-  const shellMutationCmdRe = /\b(?:node\s+(?:--test|scripts\/|\S+\.(?:c?m?js|ts))|python(?:3)?\s+\S+|sed\s+-i|perl\s+-i|git\s+(?:commit|apply|cherry-pick|merge|revert|checkout|restore|reset|stash|mv|rm)|Set-Content\b|Out-File\b|Add-Content\b|Remove-Item\b|Move-Item\b|Copy-Item\b|New-Item\b|fs\.(?:writeFile|appendFile|rm|unlink|rename|copyFile|mkdir|truncate|createWriteStream)|writeFileSync|appendFileSync|unlinkSync|rmSync|renameSync|copyFileSync|mv\s|cp\s|rm\s|tee\b|touch\b|mkdir\b)\b/i;
+  const readOnlyTools = new Set(["read_files", "read_file", "view_file", "search_files", "find_files", "list_directory", "get_diagnostics", "lsp", "get_command_output", "wait_result", "cancel_command", "list_skills", "tool_search", "tool_describe", "start", "bridge_memory_recall", "bridge_memory_search", "web_search", "fetch_url", "set_todos", "update_plan", "report_progress", "progress_widget", "ask_user", "bridge_ask_user", "present_files", "workspace_changes", "allde_ai_chat", "handoff"]);
+  const shellToolNames = new Set(["run_command", "allde_run_command", "bash", "sh", "terminal", "exec"]);
+  const shellMutationCmdRe = /\b(?:node\s+(?:--test|scripts\/|\S+\.(?:c?m?js|ts))|python(?:3)?\s+\S+|powershell|pwsh|sed\s+-i|perl\s+-i|git\s+(?:commit|apply|cherry-pick|merge|revert|checkout|restore|reset|stash|mv|rm)|Set-Content\b|Out-File\b|Add-Content\b|Remove-Item\b|Move-Item\b|Copy-Item\b|New-Item\b|fs\.(?:writeFile|appendFile|rm|unlink|rename|copyFile|mkdir|truncate|createWriteStream)|writeFileSync|appendFileSync|unlinkSync|rmSync|renameSync|copyFileSync|mv\s|cp\s|rm\s|tee\b|touch\b|mkdir\b)\b/i;
   let writeReported = false;
   let shellMutationRan = false;
+  let mayHaveMutated = false;
   let lastLiveSig = "";
   const normKey = (fsP) => String(fsP || "").replace(/\\/g, "/").toLowerCase();
   const stripQuotes = (s) => {
@@ -1064,6 +1071,21 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
       .replace(/=>|->/g, " ")
       .replace(/[=!<>]=/g, " ");
     return /(?:^|[^0-9&>])>>?(?!=)/.test(unquoted);
+  };
+  const isStepPossiblyMutating = (name, a) => {
+    const t = String(name || "").trim();
+    if (!t || readOnlyTools.has(t)) return false;
+    if (t === "bridge_batch" && Array.isArray(a?.calls)) {
+      return a.calls.some((step) => isStepPossiblyMutating(step?.tool ?? step?.name, step?.arguments ?? step?.args));
+    }
+    if (t === "tool_call" && typeof a?.name === "string") {
+      return isStepPossiblyMutating(a.name, a.arguments);
+    }
+    if (shellToolNames.has(t)) {
+      const cmd = String(a?.command ?? a?.cmd ?? "");
+      return Boolean(cmd && isShellMutationCmd(cmd));
+    }
+    return true;
   };
   const parseArgsObj = (rawInput, rawArgs) => {
     if (rawInput && typeof rawInput === "object") return rawInput;
@@ -1252,8 +1274,9 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
     let calls = rawA?.calls;
     if (!data.isError && !data.is_error) {
       if (writeTools.has(data.name) || (batch && Array.isArray(calls) && calls.some(step => writeTools.has(step?.tool)))) writeReported = true;
+      if (isStepPossiblyMutating(data.name, rawA)) mayHaveMutated = true;
       const checkShell = (tName, stepArgs) => {
-        if (tName !== "run_command" && tName !== "allde_run_command") return;
+        if (!shellToolNames.has(tName)) return;
         const cmd = String(stepArgs?.command ?? stepArgs?.cmd ?? "");
         if (cmd && isShellMutationCmd(cmd)) shellMutationRan = true;
       };
@@ -1307,13 +1330,15 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
         baseList.push([k, {
           repoRoot: v.repoRoot,
           head: v.head,
-          preMeta: [...v.preMeta.entries()].slice(0, 250)
+          preMeta: [...v.preMeta.entries()].slice(0, 250),
+          prePaths: v.prePaths ? [...v.prePaths].slice(0, 2000) : []
         }]);
       }
       return {
         version: 2,
         writeReported: Boolean(writeReported),
         shellMutationRan: Boolean(shellMutationRan),
+        mayHaveMutated: Boolean(mayHaveMutated),
         receipts: [...receipts.entries()].slice(-200),
         extraChanges: [...extraChanges.entries()].slice(-200),
         reportedFsPaths: [...reportedFsPaths].slice(-400),
@@ -1324,6 +1349,7 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
       if (!snap || typeof snap !== "object") return;
       if (snap.writeReported === true) writeReported = true;
       if (snap.shellMutationRan === true) shellMutationRan = true;
+      if (snap.mayHaveMutated === true) mayHaveMutated = true;
       if (Array.isArray(snap.receipts)) {
         for (const entry of snap.receipts) {
           if (!Array.isArray(entry) || typeof entry[0] !== "string" || !Array.isArray(entry[1]) || receipts.has(entry[0])) continue;
@@ -1355,13 +1381,20 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
               if (Array.isArray(item) && typeof item[0] === "string" && item[1] && typeof item[1] === "object") preMeta.set(item[0], item[1]);
             }
           }
-          baselines.set(entry[0], { repoRoot: b.repoRoot, head: typeof b.head === "string" ? b.head : "", preMeta });
+          const prePaths = /* @__PURE__ */ new Set(preMeta.keys());
+          if (Array.isArray(b.prePaths)) {
+            for (const p of b.prePaths) if (typeof p === "string" && p) prePaths.add(p);
+          }
+          baselines.set(entry[0], { repoRoot: b.repoRoot, head: typeof b.head === "string" ? b.head : "", preMeta, prePaths });
         }
       }
       emitLiveUpdate();
     },
     hasShellMutation() {
       return shellMutationRan;
+    },
+    hasPossibleMutation() {
+      return Boolean(writeReported || shellMutationRan || mayHaveMutated);
     },
     recordExtraChanges(items) {
       if (!trackEdits || !Array.isArray(items)) return;
@@ -1384,8 +1417,12 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
       if (baselines.has(key)) return repoRoot;
       if (baselines.size >= 4) return repoRoot;
       try {
-        const head = ocGitExecLines(repoRoot, ["rev-parse", "--verify", "HEAD"], 2000).trim();
-        const statusMap = ocParseGitStatusPaths(ocGitExecLines(repoRoot, ["status", "--porcelain=v1", "-uall"], 3000));
+        const headRes = ocGitExecChecked(repoRoot, ["rev-parse", "--verify", "HEAD"], 2000);
+        const statusRes = ocGitExecChecked(repoRoot, ["status", "--porcelain=v1", "-uall"], 3000);
+        if (!statusRes.ok) return "";
+        const head = headRes.ok ? headRes.out.trim() : "";
+        const statusMap = ocParseGitStatusPaths(statusRes.out);
+        const prePaths = new Set(statusMap.keys());
         const preMeta = /* @__PURE__ */ new Map();
         let count = 0;
         for (const [rel, xy] of statusMap.entries()) {
@@ -1399,7 +1436,7 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
           } catch {}
           preMeta.set(rel, { xy, mtimeMs, size });
         }
-        baselines.set(key, { repoRoot, head, preMeta });
+        baselines.set(key, { repoRoot, head, preMeta, prePaths });
       } catch (e) {
         output2?.appendLine?.(`[turn-changes] baseline failed for ${repoRoot}: ${e instanceof Error ? e.message : String(e)}`);
       }
@@ -1415,8 +1452,9 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
         callArgsById.set(id, { name: tName, args });
         if (callArgsById.size > 300) callArgsById.delete(callArgsById.keys().next().value);
       }
+      if (isStepPossiblyMutating(tName, args)) mayHaveMutated = true;
       const checkMutatingShell = (name, a) => {
-        if (name !== "run_command" && name !== "allde_run_command") return null;
+        if (!shellToolNames.has(name)) return null;
         const cmd = String(a?.command ?? a?.cmd ?? "");
         if (!cmd || !isShellMutationCmd(cmd)) return null;
         return typeof a?.cwd === "string" && a.cwd.trim() ? a.cwd.trim() : "";
@@ -1471,7 +1509,7 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
     },
     collectUnreported() {
       const found = /* @__PURE__ */ new Map();
-      for (const { repoRoot, head: beforeHead, preMeta } of baselines.values()) {
+      for (const { repoRoot, head: beforeHead, preMeta, prePaths } of baselines.values()) {
         try {
           const afterHead = ocGitExecLines(repoRoot, ["rev-parse", "--verify", "HEAD"], 2000).trim();
           if (beforeHead && afterHead && beforeHead !== afterHead) {
@@ -1491,7 +1529,9 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
               found.set(k, { path: rel, absolutePath: abs, action, added: st.added, removed: st.removed });
             }
           }
-          const postStatus = ocParseGitStatusPaths(ocGitExecLines(repoRoot, ["status", "--porcelain=v1", "-uall"], 3000));
+          const postStatusRes = ocGitExecChecked(repoRoot, ["status", "--porcelain=v1", "-uall"], 3000);
+          if (!postStatusRes.ok) continue;
+          const postStatus = ocParseGitStatusPaths(postStatusRes.out);
           const wtNum = ocParseGitNumstat(ocGitExecLines(repoRoot, ["diff", "--numstat", "HEAD"], 3500));
           for (const [rel, xy] of postStatus.entries()) {
             if (!rel || OC_NOISY_CHANGE_PATH_RE.test(rel)) continue;
@@ -1506,6 +1546,7 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
               size = st.size;
             } catch {}
             const prev = preMeta.get(rel);
+            if (!prev && prePaths?.has(rel)) continue;
             if (prev && prev.xy === xy && prev.mtimeMs === mtimeMs && prev.size === size) continue;
             const isDeleted = xy.includes("D") || mtimeMs < 0;
             const isAdded = xy === "??" || xy.includes("A");
@@ -6249,7 +6290,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         closeOpenThinking();
         if (ocDutyLiveEntry && ocDutyLiveMap.get(ocDutyAgentKey) === ocDutyLiveEntry) ocDutyLiveMap.delete(ocDutyAgentKey);
       }
-      if (!token.isCancellationRequested && !codeWorktree && !backgroundRun && !ocIsFloatBallTemp && result?.status === "completed") {
+      if (!token.isCancellationRequested && !codeWorktree && !backgroundRun && !ocIsFloatBallTemp && result?.status === "completed" && ocTurnChanges.hasPossibleMutation()) {
         try {
           const ocExtraChanges = ocTurnChanges.collectUnreported();
           if (ocExtraChanges.length) {
