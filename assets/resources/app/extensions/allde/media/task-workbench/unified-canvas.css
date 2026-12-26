@@ -2733,6 +2733,13 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   stroke-width: 2.2;
   opacity: 0.88;
 }
+.vc-connector-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 14;
+  pointer-events: stroke;
+  cursor: pointer;
+}
 .vc-connector.is-binding.is-image {
   stroke: #38bdf8;
 }
@@ -3014,17 +3021,24 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
 }
 .vc-node-port-in {
   position: absolute;
-  left: -6px;
+  left: -7px;
   top: 50%;
   transform: translateY(-50%);
-  width: 10px;
-  height: 10px;
+  width: 12px;
+  height: 12px;
   border-radius: 50%;
   border: 2px solid var(--uc-card);
   background: rgba(148, 163, 184, 0.55);
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.15);
-  cursor: crosshair;
+  cursor: pointer;
+  z-index: 4;
+  pointer-events: auto;
   transition: transform 140ms ease, background 140ms ease, box-shadow 140ms ease;
+}
+.vc-node-port-in:hover {
+  transform: translateY(-50%) scale(1.28);
+  background: #38bdf8;
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.28);
 }
 .vc-node-port-in.is-audio.is-bound,
 .is-asset-wiring[data-wire-kind="audio"] .vc-node-port-in.is-audio {
@@ -3033,7 +3047,7 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.28);
 }
 .vc-node-port-in.is-image.is-bound,
-.is-asset-wiring[data-wire-kind="image"] .vc-node-port-in.is-image {
+.is-asset-wiring .vc-node-port-in.is-image {
   background: #38bdf8;
   transform: translateY(-50%) scale(1.25);
   box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.28);

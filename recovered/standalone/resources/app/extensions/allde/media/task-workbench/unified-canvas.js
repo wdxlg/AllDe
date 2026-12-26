@@ -984,6 +984,7 @@
       stageEl,
       toast: (msg, isErr) => adapter.toast?.(msg, isErr),
       record: (label, u, r) => record(label, u, r),
+      showMenu: (cx, cy, items) => showMenu(cx, cy, items),
       onSelectCard: () => { if (selection.size) { selection.clear(); adapter.onSelectionChange?.([]); draw(); } }
     });
     if (tb.importAssetBtn) {
@@ -4714,6 +4715,21 @@
     editBtn.addEventListener('click', (ev) => { ev.stopPropagation(); host?.open?.(item.path, a.line); });
     acts.append(editBtn);
 
+    const sfxMeta = { kind: a.kind || 'webaudio', src: a.src || '' };
+    portIn.addEventListener('pointerdown', (ev) => { ev.stopPropagation(); });
+    portIn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      if (ov) workbench?.showSlotMenu?.(ev.clientX, ev.clientY, item.path, 'audio', slotId, sfxMeta, ov);
+      else workbench?.pickAndReplace?.(item.path, 'audio', slotId, sfxMeta);
+    });
+    const onSfxCtx = (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      workbench?.showSlotMenu?.(ev.clientX, ev.clientY, item.path, 'audio', slotId, sfxMeta, ov);
+    };
+    portIn.addEventListener('contextmenu', onSfxCtx);
+    wrap.addEventListener('contextmenu', onSfxCtx);
+
     wrap.append(portIn, playBtn, meta, wave, acts);
     body.append(wrap);
     return trigger;
@@ -4734,7 +4750,7 @@
       return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(markup);
     };
     const wrap = el('div', null, 'vc-mini-node is-slot' + (ov ? ' is-overridden' : ''));
-    wrap.dataset.slotAccept = 'image';
+    wrap.dataset.slotAccept = 'any';
     wrap.dataset.slotType = 'visual';
     wrap.dataset.slotId = s.id;
     wrap.dataset.htmlPath = item.path;
@@ -4742,8 +4758,8 @@
     if (s.src) wrap.dataset.slotSrc = s.src;
 
     const portIn = el('span', null, 'vc-node-port-in is-image' + (ov ? ' is-bound' : ''));
-    portIn.title = ov ? `已绑定图片：${ov.name}（可重新拖线替换）` : '视觉输入端：从图片素材节点拖线至此替换';
-    portIn.dataset.slotAccept = 'image';
+    portIn.title = ov ? `已绑定素材：${ov.name}（点击或右键可断开/替换）` : '素材输入端：点击选择替换，或拖入任意素材节点连线';
+    portIn.dataset.slotAccept = 'any';
     portIn.dataset.slotType = 'visual';
     portIn.dataset.slotId = s.id;
     portIn.dataset.htmlPath = item.path;
@@ -4801,10 +4817,11 @@
     const acts = el('div', null, 'vc-inline-acts');
     const repBtn = el('button', '⇄', 'vc-audio-edit');
     repBtn.type = 'button';
-    repBtn.title = '选择本地图片替换此素材槽（也可直接拖线到此节点）';
+    repBtn.title = '选择本地素材替换此素材槽（支持图片/SVG/视频/音频等）';
+    const slotMeta = { kind: s.kind || 'bg', src: s.src || '' };
     repBtn.addEventListener('click', (ev) => {
       ev.stopPropagation();
-      workbench?.pickAndReplace?.(item.path, 'visual', s.id, { kind: s.kind || 'bg', src: s.src || '' });
+      workbench?.pickAndReplace?.(item.path, 'visual', s.id, slotMeta);
     });
     acts.append(repBtn);
     if (ov) {
@@ -4817,6 +4834,20 @@
       });
       acts.append(rstBtn);
     }
+
+    portIn.addEventListener('pointerdown', (ev) => { ev.stopPropagation(); });
+    portIn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      if (ov) workbench?.showSlotMenu?.(ev.clientX, ev.clientY, item.path, 'visual', s.id, slotMeta, ov);
+      else workbench?.pickAndReplace?.(item.path, 'visual', s.id, slotMeta);
+    });
+    const onSlotCtx = (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      workbench?.showSlotMenu?.(ev.clientX, ev.clientY, item.path, 'visual', s.id, slotMeta, ov);
+    };
+    portIn.addEventListener('contextmenu', onSlotCtx);
+    wrap.addEventListener('contextmenu', onSlotCtx);
 
     wrap.append(portIn, thumb, meta, acts);
     body.append(wrap);
@@ -5401,7 +5432,7 @@
       const host = getHost();
       if (!host?.pickAsset) { notify('当前环境暂不支持素材选择', true); return; }
       try {
-        const res = await host.pickAsset({ kind: slotType === 'audio' ? 'audio' : 'image', multiple: false, htmlPath });
+        const res = await host.pickAsset({ kind: slotType === 'audio' ? 'audio' : 'all', multiple: false, htmlPath });
         if (!res?.ok || res.cancelled || !res.assets?.length) return;
         const asset = res.assets[0];
         const parentG = layout.get(normPathKey(htmlPath));
@@ -5445,14 +5476,37 @@
       } catch {}
     };
 
-    const workbenchApi = { applySlotReplacement, resetSlot, pickAndReplace, playAudioFile };
+    const showSlotMenu = (cx, cy, htmlPath, slotType, slotId, slotMeta, ov) => {
+      if (!opts.showMenu) {
+        if (ov) void resetSlot(htmlPath, slotType, slotId);
+        else void pickAndReplace(htmlPath, slotType, slotId, slotMeta || {});
+        return;
+      }
+      const items = [
+        { head: `${slotType === 'audio' ? '音效槽' : '素材槽'} · ${slotId}` },
+        {
+          label: '选择本地素材替换…',
+          run: () => void pickAndReplace(htmlPath, slotType, slotId, slotMeta || {})
+        }
+      ];
+      if (ov) {
+        items.push({
+          label: '断开连线并恢复默认',
+          danger: true,
+          run: () => void resetSlot(htmlPath, slotType, slotId)
+        });
+      }
+      opts.showMenu(cx, cy, items);
+    };
+
+    const workbenchApi = { applySlotReplacement, resetSlot, pickAndReplace, playAudioFile, showSlotMenu };
 
     const openQuickBindMenu = (clientX, clientY, htmlPath, assetKind, assetPath) => {
       closeWirePopover();
       const normKey = normPathKey(htmlPath);
       const info = htmlInspectCache.get(normKey)?.info;
       const items = [];
-      if (assetKind === 'image') {
+      if (assetKind !== 'audio') {
         const slots = Array.isArray(info?.slots) && info.slots.length
           ? info.slots
           : [{ id: 'bg:main', kind: 'bg', label: '画布 / 页面背景' }];
@@ -5722,6 +5776,8 @@
         if (!ov) continue;
         const drawBindings = (mapObj, nodePrefix, clsKind) => {
           const list = Object.entries(mapObj || {});
+          const htmlPath = cacheRec?.info?.path || entries.get(htmlKey)?.item?.path || '';
+          const slotType = nodePrefix === 'sfx' ? 'audio' : 'visual';
           list.forEach(([slotId, rec], idx) => {
             if (!rec?.assetPath) return;
             const ak = normPathKey(rec.assetPath);
@@ -5741,8 +5797,20 @@
             const y2 = targetEntry.key === exactKey ? (tg.y + th * 0.5) : (tg.y + Math.min(th - 24, 56 + idx * 24));
             const dx = Math.max(44, Math.min(180, Math.abs(x2 - x1) * 0.48));
             const d = `M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}`;
+            const visPath = svg('path', { d, class: `vc-connector is-binding is-${clsKind}`, 'data-vkey': ak, 'data-pkey': targetEntry.key });
+            const hitPath = svg('path', { d, class: 'vc-connector-hit', 'data-vkey': ak, 'data-pkey': targetEntry.key });
+            const onWireMenu = (ev) => {
+              ev.preventDefault();
+              ev.stopPropagation();
+              if (!htmlPath) return;
+              showSlotMenu(ev.clientX, ev.clientY, htmlPath, slotType, slotId, {}, rec);
+            };
+            hitPath.addEventListener('pointerdown', (ev) => { ev.stopPropagation(); });
+            hitPath.addEventListener('contextmenu', onWireMenu);
+            hitPath.addEventListener('click', onWireMenu);
             connLayer.append(
-              svg('path', { d, class: `vc-connector is-binding is-${clsKind}`, 'data-vkey': ak, 'data-pkey': targetEntry.key }),
+              visPath,
+              hitPath,
               svg('circle', { cx: x1, cy: y1, r: 3.5, class: `vc-connector-dot is-binding is-${clsKind}`, 'data-vkey': ak, 'data-pkey': targetEntry.key }),
               svg('circle', { cx: x2, cy: y2, r: 3.5, class: `vc-connector-dot is-binding is-${clsKind}`, 'data-vkey': ak, 'data-pkey': targetEntry.key })
             );
@@ -6183,7 +6251,7 @@
             const dx = Math.max(40, Math.min(180, Math.abs(wp.x - start.x) * 0.5));
             pathEl.setAttribute('d', `M${start.x},${start.y} C${start.x + dx},${start.y} ${wp.x - dx},${wp.y} ${wp.x},${wp.y}`);
             const hit = document.elementFromPoint(me.clientX, me.clientY);
-            const target = hit?.closest?.(`[data-slot-accept="${meta.kind}"], .vc-card.is-html`) || null;
+            const target = hit?.closest?.(`[data-slot-accept="${meta.kind}"], [data-slot-accept="any"], .vc-card.is-html`) || null;
             if (wireState.hoverEl && wireState.hoverEl !== target) wireState.hoverEl.classList.remove('is-wire-hover');
             if (target) target.classList.add('is-wire-hover');
             wireState.hoverEl = target;
@@ -6195,7 +6263,7 @@
             if (st) { st.classList.remove('is-asset-wiring'); delete st.dataset.wireKind; }
             if (wireState?.hoverEl) wireState.hoverEl.classList.remove('is-wire-hover');
             const hit = document.elementFromPoint(ue.clientX, ue.clientY);
-            const slotEl = hit?.closest?.(`[data-slot-accept="${meta.kind}"]`);
+            const slotEl = hit?.closest?.(`[data-slot-accept="${meta.kind}"], [data-slot-accept="any"]`);
             const htmlCard = !slotEl ? hit?.closest?.('.vc-card.is-html') : null;
             pathEl.remove();
             const cur = wireState;
@@ -6244,7 +6312,7 @@
 
       dragHandleEl.addEventListener('pointerdown', ev => {
         if (item.isUserAsset) selectVisualCard(key);
-        if (ev.button !== 0 || ev.target.closest('button, input, label, audio, video, select, textarea, .vc-port-out, .vc-card-resize')) return;
+        if (ev.button !== 0 || ev.target.closest('button, input, label, audio, video, select, textarea, .vc-port-out, .vc-node-port-in, .vc-card-resize')) return;
         ev.preventDefault();
         ev.stopPropagation();
         const g = layout.get(key);
@@ -6503,16 +6571,15 @@
         a.y < b.y + b.h + pad &&
         a.y + a.h + pad > b.y
       );
-      const reserveManualRects = () => {
-        for (const k of manualKeys) {
+      const reserveExistingRects = () => {
+        for (const [k, g] of layout.entries()) {
           if (!byPath.has(k) || hiddenKeys.has(k)) continue;
-          const g = layout.get(k);
           if (!g) continue;
           const h = collapsedKeys.has(k) ? COLLAPSED_H : g.h;
           occupiedRects.push({ x: g.x, y: g.y, w: g.w, h });
         }
       };
-      reserveManualRects();
+      reserveExistingRects();
       const placeShelfRect = (w, h) => {
         let x = curX;
         let y = curY;
@@ -6578,9 +6645,9 @@
       for (const { item: normalized, meta } of topLevelOrdered) {
         const key = normalized.key;
         const prevGeom = layout.get(key);
-        const cardW = prevGeom && manualKeys.has(key) ? prevGeom.w : meta.w;
-        const cardH = prevGeom && manualKeys.has(key) ? prevGeom.h : meta.h;
-        if (!manualKeys.has(key)) {
+        const cardW = prevGeom ? prevGeom.w : meta.w;
+        const cardH = prevGeom ? prevGeom.h : meta.h;
+        if (!prevGeom) {
           const effH = collapsedKeys.has(key) ? COLLAPSED_H : cardH;
           const placed = placeShelfRect(cardW, effH);
           layout.set(key, { x: placed.x, y: placed.y, w: cardW, h: cardH });
@@ -6600,21 +6667,37 @@
         const grpW = Math.max(240, cols * cellW + (cols - 1) * GRP_CELL_GAP + 24);
         const grpH = rows * cellH + (rows - 1) * GRP_CELL_GAP + 44;
         const effGrpH = collapsedGroups.has(gs.id) ? 36 : grpH;
-        const hasAutoMember = members.some(({ item: normalized }) => !manualKeys.has(normalized.key));
-        const placed = hasAutoMember ? placeShelfRect(grpW, effGrpH) : null;
-        const baseX = (placed ? placed.x : curX) + 12;
-        const baseY = (placed ? placed.y : curY) + 32;
+        const unplacedMembers = members.filter(({ item: normalized }) => !layout.has(normalized.key));
+        const existingMembers = members.filter(({ item: normalized }) => layout.has(normalized.key));
+        let baseX = curX + 12;
+        let baseY = curY + 32;
+        let placed = null;
+        if (unplacedMembers.length) {
+          if (!existingMembers.length) {
+            placed = placeShelfRect(grpW, effGrpH);
+            baseX = placed.x + 12;
+            baseY = placed.y + 32;
+          } else {
+            const exRects = existingMembers.map(m => layout.get(m.item.key)).filter(Boolean);
+            baseX = Math.min(...exRects.map(r => r.x));
+            baseY = Math.max(...exRects.map(r => r.y + r.h)) + GRP_CELL_GAP;
+          }
+        }
+        let unplacedIdx = 0;
         members.forEach(({ item: normalized, meta }, idx) => {
           const key = normalized.key;
-          const col = idx % cols;
-          const row = Math.floor(idx / cols);
-          if (!manualKeys.has(key)) {
-            layout.set(key, {
+          if (!layout.has(key)) {
+            const slotIdx = existingMembers.length ? unplacedIdx++ : idx;
+            const col = slotIdx % cols;
+            const row = Math.floor(slotIdx / cols);
+            const g = {
               x: baseX + col * (cellW + GRP_CELL_GAP),
               y: baseY + row * (cellH + GRP_CELL_GAP),
               w: meta.w,
               h: meta.h
-            });
+            };
+            layout.set(key, g);
+            if (existingMembers.length) occupiedRects.push(g);
           }
           ensureCardEntry(normalized, meta);
         });
@@ -6670,6 +6753,7 @@
       },
       resetLayout() {
         manualKeys.clear();
+        layout.clear();
       },
       unhideNode(nodeId) {
         let changed = false;
