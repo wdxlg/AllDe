@@ -5246,6 +5246,7 @@
     const collapsedGroups = new Set();
     const groupLayer = el('div', null, 'vc-group-layer');
     if (layerEl) layerEl.prepend(groupLayer);
+    const invalidKeys = new Map();
     const htmlInspectCache = new Map();
     const importedAssets = new Map();
     const STORAGE_KEY = 'allde:workbench:assets:v1';
@@ -5266,6 +5267,19 @@
     const getStageEl = () => opts.stageEl || layerEl?.parentElement || null;
     const notify = (msg, isErr) => { if (opts.toast) opts.toast(msg, isErr); };
     const normPathKey = (p) => String(p || '').trim().replace(/\\/g, '/').toLowerCase();
+    const isRenderablePath = (p) => {
+      const s = String(p || '').trim();
+      if (!s || /^(?:null|undefined)$/i.test(s)) return false;
+      return /^[a-zA-Z]:[\\/]/.test(s) || /^\/[^/]/.test(s) || /^https?:\/\//i.test(s) || /^data:/i.test(s);
+    };
+    let invalidSyncTimer = 0;
+    const markInvalidArtifact = (key, rev) => {
+      if (!key) return;
+      const nextRev = rev || 1;
+      if (invalidKeys.get(key) === nextRev) return;
+      invalidKeys.set(key, nextRev);
+      if (!invalidSyncTimer) invalidSyncTimer = setTimeout(() => { invalidSyncTimer = 0; sync(lastSyncItems, lastNodePos); }, 0);
+    };
     const selectVisualCard = (key) => {
       if (selectedVisualKey && entries.has(selectedVisualKey)) {
         entries.get(selectedVisualKey).el.classList.remove('is-selected');
@@ -5626,6 +5640,8 @@
                 }
                 g.w = Math.max(96, Math.round(nw * scale));
                 g.h = Math.max(64, Math.round(nh * scale));
+                entry.naturalW = g.w;
+                entry.naturalH = g.h;
                 const rec = importedAssets.get(entry.key);
                 if (rec) { rec.w = g.w; rec.h = g.h; }
                 applyCardGeom(entry);
@@ -5634,6 +5650,10 @@
             }
           };
           img.onerror = () => {
+            if (!entry.item.isUserAsset) {
+              markInvalidArtifact(entry.key, entry.item.updatedAt);
+              return;
+            }
             entry.body.replaceChildren(el('div', '图片无法预览', 'vc-empty'));
           };
           host.resolve(entry.item.path).then((r) => {
@@ -5642,17 +5662,34 @@
             const sep = r.url.includes('?') ? '&' : '?';
             img.src = bust ? `${r.url}${sep}t=${bust}` : r.url;
           }).catch((err) => {
+            if (!entry.item.isUserAsset) {
+              markInvalidArtifact(entry.key, entry.item.updatedAt);
+              return;
+            }
             entry.body.replaceChildren(el('div', '图片加载失败：' + String(err?.message || err), 'vc-empty'));
           });
           return;
         }
         const ref = { path: entry.item.path, updatedAt: bust || entry.item.updatedAt || Date.now() };
-        if (kind === 'html' || kind === 'pdf') {
-          const node = R.render(ref, host, { height: '100%', headless: true, fresh: Boolean(bust) });
-          entry.body.append(node);
-        } else {
-          const node = R.render(ref, host, { headless: true, fresh: Boolean(bust) });
-          entry.body.append(node);
+        const renderOpts = (kind === 'html' || kind === 'pdf')
+          ? { height: '100%', headless: true, fresh: Boolean(bust) }
+          : { headless: true, fresh: Boolean(bust) };
+        const node = R.render(ref, host, renderOpts);
+        if (!node) {
+          if (!entry.item.isUserAsset) {
+            markInvalidArtifact(entry.key, entry.item.updatedAt);
+            return;
+          }
+          entry.body.append(el('div', '暂不支持预览此文件', 'vc-empty'));
+          return;
+        }
+        entry.body.append(node);
+        if (!entry.item.isUserAsset && host?.resolve && entry.item.path) {
+          host.resolve(entry.item.path).then((r) => {
+            if (!r || !r.ok) markInvalidArtifact(entry.key, entry.item.updatedAt);
+          }).catch(() => {
+            markInvalidArtifact(entry.key, entry.item.updatedAt);
+          });
         }
       } catch (err) {
         entry.body.replaceChildren(el('div', '预览加载失败：' + String(err?.message || err), 'vc-empty'));
@@ -5733,19 +5770,32 @@
         const pe = entries.get(grp.parentCardKey);
         const pg = layout.get(grp.parentCardKey);
         if (!pe || !pg || pe.el.hidden) continue;
-        const sx = pg.x + pg.w - 34;
-        const sy = pg.y;
-        const tx = grp.rect.x + grp.rect.w * 0.5;
-        const ty = grp.rect.y;
-        const r = 12;
-        const dir = tx >= sx ? 1 : -1;
-        const midY = Math.min(pg.y, ty) - 20;
-        const d = Math.abs(tx - sx) > r * 2.4
-          ? `M${sx},${sy} L${sx},${midY + r} Q${sx},${midY} ${sx + dir * r},${midY} L${tx - dir * r},${midY} Q${tx},${midY} ${tx},${midY + r} L${tx},${ty}`
-          : `M${sx},${sy} C${sx},${midY} ${tx},${midY} ${tx},${ty}`;
+        const pgH = collapsedKeys.has(grp.parentCardKey) ? COLLAPSED_H : pg.h;
+        let d, dotX, dotY;
+        if (grp.rect.x >= pg.x + pg.w - 4) {
+          const ty = grp.rect.y + Math.min(28, grp.rect.h * 0.5);
+          const sx = pg.x + pg.w;
+          const sy = Math.min(pg.y + pgH - 18, Math.max(pg.y + 18, ty));
+          const tx = grp.rect.x;
+          const dx = Math.max(24, Math.min(90, Math.abs(tx - sx) * 0.48));
+          d = `M${sx},${sy} C${sx + dx},${sy} ${tx - dx},${ty} ${tx},${ty}`;
+          dotX = tx; dotY = ty;
+        } else {
+          const sx = pg.x + pg.w - 34;
+          const sy = pg.y;
+          const tx = grp.rect.x + grp.rect.w * 0.5;
+          const ty = grp.rect.y;
+          const r = 12;
+          const dir = tx >= sx ? 1 : -1;
+          const midY = Math.min(pg.y, ty) - 20;
+          d = Math.abs(tx - sx) > r * 2.4
+            ? `M${sx},${sy} L${sx},${midY + r} Q${sx},${midY} ${sx + dir * r},${midY} L${tx - dir * r},${midY} Q${tx},${midY} ${tx},${midY + r} L${tx},${ty}`
+            : `M${sx},${sy} C${sx},${midY} ${tx},${midY} ${tx},${ty}`;
+          dotX = tx; dotY = ty;
+        }
         connLayer.append(
           svg('path', { d, class: 'vc-connector is-derived', 'data-vkey': grp.id, 'data-pkey': grp.parentCardKey }),
-          svg('circle', { cx: tx, cy: ty, r: 2.5, class: 'vc-connector-dot is-derived', 'data-vkey': grp.id, 'data-pkey': grp.parentCardKey })
+          svg('circle', { cx: dotX, cy: dotY, r: 2.5, class: 'vc-connector-dot is-derived', 'data-vkey': grp.id, 'data-pkey': grp.parentCardKey })
         );
       }
 
@@ -5753,20 +5803,34 @@
         const pg = children[0].pg;
         const topMin = Math.min(pg.y, ...children.map(c => c.g.y));
         const railY = topMin - 20;
+        const pgH = collapsedKeys.has(pKey) ? COLLAPSED_H : pg.h;
         const sx = pg.x + pg.w - 34;
         const sy = pg.y;
         for (const { entry, g } of children) {
-          const tx = g.x + g.w * 0.5;
-          const ty = g.y;
-          const r = 12;
-          const dir = tx >= sx ? 1 : -1;
-          const midY = Math.min(railY, ty - 14);
-          const d = Math.abs(tx - sx) > r * 2.4
-            ? `M${sx},${sy} L${sx},${midY + r} Q${sx},${midY} ${sx + dir * r},${midY} L${tx - dir * r},${midY} Q${tx},${midY} ${tx},${midY + r} L${tx},${ty}`
-            : `M${sx},${sy} C${sx},${midY} ${tx},${midY} ${tx},${ty}`;
+          const gH = collapsedKeys.has(entry.key) ? COLLAPSED_H : g.h;
+          let d, dotX, dotY;
+          if (g.x >= pg.x + pg.w - 4) {
+            const ty = g.y + Math.min(28, gH * 0.5);
+            const rsx = pg.x + pg.w;
+            const rsy = Math.min(pg.y + pgH - 18, Math.max(pg.y + 18, ty));
+            const tx = g.x;
+            const dx = Math.max(24, Math.min(90, Math.abs(tx - rsx) * 0.48));
+            d = `M${rsx},${rsy} C${rsx + dx},${rsy} ${tx - dx},${ty} ${tx},${ty}`;
+            dotX = tx; dotY = ty;
+          } else {
+            const tx = g.x + g.w * 0.5;
+            const ty = g.y;
+            const r = 12;
+            const dir = tx >= sx ? 1 : -1;
+            const midY = Math.min(railY, ty - 14);
+            d = Math.abs(tx - sx) > r * 2.4
+              ? `M${sx},${sy} L${sx},${midY + r} Q${sx},${midY} ${sx + dir * r},${midY} L${tx - dir * r},${midY} Q${tx},${midY} ${tx},${midY + r} L${tx},${ty}`
+              : `M${sx},${sy} C${sx},${midY} ${tx},${midY} ${tx},${ty}`;
+            dotX = tx; dotY = ty;
+          }
           connLayer.append(
             svg('path', { d, class: 'vc-connector is-derived', 'data-vkey': entry.key, 'data-pkey': pKey }),
-            svg('circle', { cx: tx, cy: ty, r: 2.5, class: 'vc-connector-dot is-derived', 'data-vkey': entry.key, 'data-pkey': pKey })
+            svg('circle', { cx: dotX, cy: dotY, r: 2.5, class: 'vc-connector-dot is-derived', 'data-vkey': entry.key, 'data-pkey': pKey })
           );
         }
       }
@@ -6084,8 +6148,8 @@
       const isCol = collapsedGroups.has(gid);
       const rx = Math.round(minX - 12);
       const ry = Math.round(minY - 32);
-      const rw = Math.round(Math.max(196, (maxX - minX) + 24));
-      const rh = isCol ? 32 : Math.round((maxY - minY) + 44);
+      const rw = Math.round(Math.max(220, (maxX - minX) + 24));
+      const rh = isCol ? 34 : Math.round((maxY - minY) + 44);
       grp.rect = { x: rx, y: ry, w: rw, h: rh };
       grp.el.style.left = rx + 'px';
       grp.el.style.top = ry + 'px';
@@ -6391,10 +6455,14 @@
       const byPath = new Map();
       const combinedList = [...list, ...importedAssets.values()];
       for (const item of combinedList) {
+        if (!item || !item.path) continue;
+        if (!item.isUserAsset && !isRenderablePath(item.path)) continue;
         const meta = detectVisualKind(item.path);
         if (!meta) continue;
         const normKey = String(item.path || '').trim().replace(/\\/g, '/').toLowerCase();
         if (!normKey) continue;
+        const itemRev = item.updatedAt || 1;
+        if (!item.isUserAsset && invalidKeys.has(normKey) && invalidKeys.get(normKey) >= itemRev) continue;
         const existing = byPath.get(normKey);
         const itemNodeIds = Array.isArray(item.nodeIds) && item.nodeIds.length ? item.nodeIds : (item.nodeId ? [item.nodeId] : []);
         const itemNodeNames = Array.isArray(item.nodeNames) && item.nodeNames.length ? item.nodeNames : (item.nodeName ? [item.nodeName] : []);
@@ -6403,18 +6471,19 @@
             item: {
               ...item,
               key: normKey,
-              nodeIds: [...new Set(itemNodeIds)],
+              nodeIds: [...new Set(itemNodeIds)].sort(),
               nodeNames: [...new Set(itemNodeNames)]
             },
             meta
           });
         } else {
           for (const nid of itemNodeIds) if (!existing.item.nodeIds.includes(nid)) existing.item.nodeIds.push(nid);
+          existing.item.nodeIds.sort();
           for (const nm of itemNodeNames) if (!existing.item.nodeNames.includes(nm)) existing.item.nodeNames.push(nm);
           if ((item.updatedAt || 0) >= (existing.item.updatedAt || 0)) {
             existing.item.updatedAt = item.updatedAt || existing.item.updatedAt;
-            if (item.nodeId) existing.item.nodeId = item.nodeId;
-            if (item.nodeName) existing.item.nodeName = item.nodeName;
+            if (!existing.item.nodeId && item.nodeId) existing.item.nodeId = item.nodeId;
+            if (!existing.item.nodeName && item.nodeName) existing.item.nodeName = item.nodeName;
           }
         }
       }
@@ -6442,17 +6511,14 @@
         if (!info) continue;
         const baseName = basenameOf(rec.item.path);
         const levels = Array.isArray(info.levels) ? info.levels : [];
-        const visuals = Array.isArray(info.visuals) ? info.visuals : [];
-        const hasCanvas = visuals.some(v => v.kind === 'canvas');
-        const hasSvgs = visuals.some(v => v.kind === 'svg' && v.snippet);
-        // 1. 实际需要渲染的视觉/关卡预览卡
-        if (levels.length || hasCanvas || hasSvgs) {
+        // 1. 仅当检测到明确关卡结构时才展示关卡预览卡，不再为普通 <canvas>/<svg> 自动生成多余的「画布与图形」空卡
+        if (levels.length) {
           derivedList.push({
             item: {
               key: `${normKey}::visuals`,
               path: rec.item.path,
-              title: info.levels?.length ? '视觉与关卡' : '画布与图形',
-              countTag: levels.length ? `${levels.length} 关` : `${visuals.length} 项`,
+              title: '视觉与关卡',
+              countTag: `${levels.length} 关`,
               nodeId: rec.item.nodeId,
               parentCardKey: normKey,
               updatedAt: rev,
@@ -6488,11 +6554,13 @@
           }
           groupSpecs.push({ id: gid, title: `音效 · ${baseName}`, color: '#10b981', groupKind: 'audio', parentCardKey: normKey, memberKeys, cols: 2 });
         }
-        // 3. 视觉素材槽：用分组功能归组，每个素材槽独立为一个节点
-        if (Array.isArray(info.slots) && info.slots.length) {
+        // 3. 视觉素材槽：仅在存在真实图片/SVG素材槽或已绑定替换时才自动生成分组，避免每个页面都生成仅含默认背景槽的空分组
+        const rawSlots = Array.isArray(info.slots) ? info.slots : [];
+        const hasRealSlots = rawSlots.some(s => s && (s.id !== 'bg:main' || s.override));
+        if (hasRealSlots) {
           const gid = `${normKey}::grp-slots`;
           const memberKeys = [];
-          for (const s of info.slots) {
+          for (const s of rawSlots) {
             const nk = `${normKey}::slot::${s.id}`;
             memberKeys.push(nk);
             derivedList.push({
@@ -6547,14 +6615,17 @@
       }
       const shelfLeft = Math.round(minNodeX);
       const shelfTop = Math.round(maxNodeBottom + 88);
-      const GAP_X = 20;
+      const GAP_X = 24;
       const GAP_Y = 20;
-      const BAND_GAP = 32;
+      const SIDE_GAP = 28;
+      const BAND_GAP = 36;
       const MAX_ROW_W = 1560;
       const GRP_CELL_GAP = 10;
       const GRP_PAD_X = 12;
       const GRP_PAD_TOP = 32;
       const GRP_PAD_BOT = 12;
+      const GRP_MIN_W = 220;
+      const GRP_COLLAPSED_H = 34;
 
       const groupedMemberSet = new Set();
       for (const gs of groupSpecs) for (const mk of gs.memberKeys) groupedMemberSet.add(mk);
@@ -6620,9 +6691,9 @@
         const cellW = members[0].meta.w;
         const cellH = members[0].meta.h;
         const rows = Math.ceil(members.length / cols);
-        const grpW = Math.max(240, cols * cellW + (cols - 1) * GRP_CELL_GAP + GRP_PAD_X * 2);
+        const grpW = Math.max(GRP_MIN_W, cols * cellW + (cols - 1) * GRP_CELL_GAP + GRP_PAD_X * 2);
         const grpH = rows * cellH + (rows - 1) * GRP_CELL_GAP + GRP_PAD_TOP + GRP_PAD_BOT;
-        const effGrpH = collapsedGroups.has(gs.id) ? 36 : grpH;
+        const effGrpH = collapsedGroups.has(gs.id) ? GRP_COLLAPSED_H : grpH;
         const pack = { gs, members, cols, cellW, cellH, grpW, grpH, effGrpH };
         if (gs.parentCardKey && byPath.has(gs.parentCardKey)) {
           if (!groupsByParent.has(gs.parentCardKey)) groupsByParent.set(gs.parentCardKey, []);
@@ -6636,12 +6707,8 @@
       }
 
       const topLevelAll = [...byPath.values()].filter(x => !groupedMemberSet.has(x.item.key));
-      const htmlRoots = topLevelAll.filter(x => x.meta.kind === 'html').sort((a, b) => {
-        const ax = lastNodePos[a.item.nodeId]?.x ?? shelfLeft;
-        const bx = lastNodePos[b.item.nodeId]?.x ?? shelfLeft;
-        if (ax !== bx) return ax - bx;
-        return a.item.key.localeCompare(b.item.key);
-      });
+      // 使用稳定规范 key 排序，避免随节点活动顺序抖动导致卡片反复重排
+      const htmlRoots = topLevelAll.filter(x => x.meta.kind === 'html').sort((a, b) => a.item.key.localeCompare(b.item.key));
       const bundledKeys = new Set();
       const bands = [];
       for (const root of htmlRoots) {
@@ -6658,12 +6725,10 @@
         }
         bands.push({ id: pKey, blocks });
       }
-      const standaloneCards = topLevelAll.filter(x => !bundledKeys.has(x.item.key)).sort((a, b) => {
-        const ax = lastNodePos[a.item.nodeId]?.x ?? shelfLeft;
-        const bx = lastNodePos[b.item.nodeId]?.x ?? shelfLeft;
-        if (ax !== bx) return ax - bx;
-        return (KIND_RANK[a.meta.kind] ?? 9) - (KIND_RANK[b.meta.kind] ?? 9);
-      });
+      const standaloneCards = topLevelAll.filter(x => !bundledKeys.has(x.item.key)).sort((a, b) => (
+        ((KIND_RANK[a.meta.kind] ?? 9) - (KIND_RANK[b.meta.kind] ?? 9)) ||
+        a.item.key.localeCompare(b.item.key)
+      ));
       if (standaloneCards.length || orphanGroups.length) {
         bands.push({
           id: '__standalone__',
@@ -6686,187 +6751,236 @@
           maxY = Math.max(maxY, g.y + (collapsedKeys.has(m.item.key) ? COLLAPSED_H : g.h));
         }
         if (!Number.isFinite(minX)) return null;
-        const w = Math.max(240, maxX - minX + GRP_PAD_X * 2);
-        const h = collapsedGroups.has(pack.gs.id) ? 36 : (maxY - minY + GRP_PAD_TOP + GRP_PAD_BOT);
+        const w = Math.max(GRP_MIN_W, maxX - minX + GRP_PAD_X * 2);
+        const h = collapsedGroups.has(pack.gs.id) ? GRP_COLLAPSED_H : (maxY - minY + GRP_PAD_TOP + GRP_PAD_BOT);
         return { x: minX - GRP_PAD_X, y: minY - GRP_PAD_TOP, w, h };
       };
 
-      // 计算自动排布结构指纹：仅在产物集合/分组结构变化、存在未定位项、或自动卡片与节点/其它卡片重叠时重排，保留用户手动拖拽位置
-      const sigParts = [];
-      let hasUnplacedAuto = false;
-      const currentAutoRects = [];
-      const currentAllBlockRects = [];
+      // 稳定增量排布：已放好且不与节点/其它块冲突的卡片与分组保持原位不跳动，仅对新增项或真正发生碰撞的项进行整齐排布
+      const occupiedRects = [...nodeRects];
+      const lockedBlocks = new Set();
+
+      // 1) 先锁定所有用户手动拖拽过的卡片与分组
       for (const band of bands) {
         for (const blk of band.blocks) {
           if (blk.type === 'card') {
             const k = blk.rec.item.key;
             if (hiddenKeys.has(k)) continue;
-            const isMan = manualKeys.has(k) && layout.has(k);
-            const g = layout.get(k);
-            if (!isMan) {
-              sigParts.push(`c:${k}:${collapsedKeys.has(k) ? 1 : 0}`);
-              if (!g) hasUnplacedAuto = true;
-              else currentAutoRects.push({ x: g.x, y: g.y, w: g.w, h: collapsedKeys.has(k) ? COLLAPSED_H : g.h });
+            if (manualKeys.has(k) && layout.has(k)) {
+              const g = layout.get(k);
+              occupiedRects.push({ x: g.x, y: g.y, w: g.w, h: collapsedKeys.has(k) ? COLLAPSED_H : g.h });
+              lockedBlocks.add(blk);
             }
-            if (g) currentAllBlockRects.push({ x: g.x, y: g.y, w: g.w, h: collapsedKeys.has(k) ? COLLAPSED_H : g.h, auto: !isMan });
           } else {
             const pk = blk.pack;
-            const isMan = isGroupManual(pk);
-            const gr = getGroupRectFromLayout(pk);
-            if (!isMan) {
-              sigParts.push(`g:${pk.gs.id}:${pk.members.length}:${collapsedGroups.has(pk.gs.id) ? 1 : 0}`);
-              if (pk.members.some(m => !layout.has(m.item.key))) hasUnplacedAuto = true;
-              else if (gr) currentAutoRects.push(gr);
+            if (isGroupManual(pk)) {
+              const unplaced = pk.members.filter(m => !layout.has(m.item.key));
+              if (unplaced.length) {
+                const exRects = pk.members.map(m => layout.get(m.item.key)).filter(Boolean);
+                const baseX = Math.min(...exRects.map(r => r.x));
+                const baseY = Math.max(...exRects.map(r => r.y + r.h)) + GRP_CELL_GAP;
+                unplaced.forEach(({ item: normalized, meta }, idx) => {
+                  const col = idx % pk.cols;
+                  const row = Math.floor(idx / pk.cols);
+                  layout.set(normalized.key, {
+                    x: baseX + col * (pk.cellW + GRP_CELL_GAP),
+                    y: baseY + row * (pk.cellH + GRP_CELL_GAP),
+                    w: meta.w,
+                    h: meta.h
+                  });
+                });
+              }
+              const gr = getGroupRectFromLayout(pk);
+              if (gr) occupiedRects.push(gr);
+              lockedBlocks.add(blk);
             }
-            if (gr) currentAllBlockRects.push({ ...gr, auto: !isMan });
           }
         }
       }
-      const autoLayoutSig = sigParts.join('|');
-      let hasOverlap = false;
-      if (!hasUnplacedAuto && autoLayoutSig === lastAutoLayoutSig) {
-        for (const ar of currentAutoRects) {
-          if (nodeRects.some(nr => rectsOverlap(ar, nr, 6))) { hasOverlap = true; break; }
-        }
-        if (!hasOverlap) {
-          for (let i = 0; i < currentAllBlockRects.length && !hasOverlap; i++) {
-            for (let j = i + 1; j < currentAllBlockRects.length; j++) {
-              if (!currentAllBlockRects[i].auto && !currentAllBlockRects[j].auto) continue;
-              if (rectsOverlap(currentAllBlockRects[i], currentAllBlockRects[j], 4)) {
-                hasOverlap = true;
-                break;
+
+      // 2) 再保留已自动定位且无碰撞的卡片与分组，彻底杜绝周期刷新导致位置乱跳
+      for (const band of bands) {
+        for (const blk of band.blocks) {
+          if (lockedBlocks.has(blk)) continue;
+          if (blk.type === 'card') {
+            const k = blk.rec.item.key;
+            if (hiddenKeys.has(k)) continue;
+            const g = layout.get(k);
+            if (g) {
+              const curRect = { x: g.x, y: g.y, w: g.w, h: collapsedKeys.has(k) ? COLLAPSED_H : g.h };
+              if (!occupiedRects.some(r => rectsOverlap(curRect, r, 6))) {
+                occupiedRects.push(curRect);
+                lockedBlocks.add(blk);
+              }
+            }
+          } else {
+            const pk = blk.pack;
+            if (pk.members.every(m => layout.has(m.item.key))) {
+              const gr = getGroupRectFromLayout(pk);
+              if (gr && !occupiedRects.some(r => rectsOverlap(gr, r, 6))) {
+                occupiedRects.push(gr);
+                lockedBlocks.add(blk);
               }
             }
           }
         }
       }
 
-      if (hasUnplacedAuto || autoLayoutSig !== lastAutoLayoutSig || hasOverlap) {
-        lastAutoLayoutSig = autoLayoutSig;
-        const occupiedRects = [...nodeRects];
-        // 先锁定所有用户手动拖拽过的卡片与分组外框
-        for (const band of bands) {
-          for (const blk of band.blocks) {
+      // 在指定起点寻找不与 occupiedRects 冲突的干净槽位（整行推进，不产生阶梯错落）
+      const findCleanSlot = (w, h, startX, startY, minX = shelfLeft, maxW = MAX_ROW_W) => {
+        let x = Math.round(startX);
+        let y = Math.round(startY);
+        for (let guard = 0; guard < 160; guard++) {
+          if (x > minX && (x - minX) + w > maxW) {
+            let nextRowY = y + h + GAP_Y;
+            for (const r of occupiedRects) {
+              if (r.x < minX + maxW && r.x + r.w > minX && r.y < y + h + GAP_Y && r.y + r.h > y) {
+                nextRowY = Math.max(nextRowY, Math.round(r.y + r.h + GAP_Y));
+              }
+            }
+            y = nextRowY;
+            x = Math.round(minX);
+            continue;
+          }
+          const cand = { x, y, w, h };
+          let hit = null;
+          for (const r of occupiedRects) {
+            if (rectsOverlap(cand, r, 12)) {
+              if (!hit || (r.x + r.w) > (hit.x + hit.w)) hit = r;
+            }
+          }
+          if (!hit) {
+            occupiedRects.push(cand);
+            return cand;
+          }
+          x = Math.round(hit.x + hit.w + GAP_X);
+        }
+        const maxBottom = occupiedRects.reduce((m, r) => Math.max(m, r.y + r.h), y);
+        const safe = { x: Math.round(minX), y: Math.round(maxBottom + GAP_Y), w, h };
+        occupiedRects.push(safe);
+        return safe;
+      };
+
+      const placeGroupAt = (pk, placed) => {
+        const baseX = placed.x + GRP_PAD_X;
+        const baseY = placed.y + GRP_PAD_TOP;
+        pk.members.forEach(({ item: normalized, meta }, idx) => {
+          const col = idx % pk.cols;
+          const row = Math.floor(idx / pk.cols);
+          layout.set(normalized.key, {
+            x: baseX + col * (pk.cellW + GRP_CELL_GAP),
+            y: baseY + row * (pk.cellH + GRP_CELL_GAP),
+            w: meta.w,
+            h: meta.h
+          });
+        });
+      };
+
+      // 3) 仅对尚未定位或发生碰撞的块进行结构化排布：HTML 主卡居左，派生分组整齐列在主卡右侧，独立素材整行对齐
+      let bandY = shelfTop;
+      for (const band of bands) {
+        const isHtmlBand = band.id !== '__standalone__' && band.blocks.length > 0 && band.blocks[0].type === 'card' && band.blocks[0].rec.meta.kind === 'html';
+        if (isHtmlBand) {
+          const rootBlk = band.blocks[0];
+          const rootKey = rootBlk.rec.item.key;
+          let rootRect = null;
+          if (!hiddenKeys.has(rootKey)) {
+            if (lockedBlocks.has(rootBlk)) {
+              const g = layout.get(rootKey);
+              rootRect = g ? { x: g.x, y: g.y, w: g.w, h: collapsedKeys.has(rootKey) ? COLLAPSED_H : g.h } : null;
+            } else {
+              const cardW = rootBlk.rec.meta.w;
+              const cardH = rootBlk.rec.meta.h;
+              const effH = collapsedKeys.has(rootKey) ? COLLAPSED_H : cardH;
+              rootRect = findCleanSlot(cardW, effH, shelfLeft, bandY);
+              layout.set(rootKey, { x: rootRect.x, y: rootRect.y, w: cardW, h: cardH });
+            }
+          }
+          const anchorX = rootRect ? rootRect.x + rootRect.w + SIDE_GAP : shelfLeft;
+          const anchorY = rootRect ? rootRect.y : bandY;
+          const maxColH = Math.max((rootRect?.h || 316) + 48, 400);
+          let colX = anchorX;
+          let colY = anchorY;
+          let colMaxRight = anchorX;
+          let bandMaxBottom = rootRect ? (rootRect.y + rootRect.h) : bandY;
+          for (let i = 1; i < band.blocks.length; i++) {
+            const blk = band.blocks[i];
+            if (lockedBlocks.has(blk)) {
+              const r = blk.type === 'card' ? layout.get(blk.rec.item.key) : getGroupRectFromLayout(blk.pack);
+              if (r) bandMaxBottom = Math.max(bandMaxBottom, r.y + r.h);
+              continue;
+            }
             if (blk.type === 'card') {
               const k = blk.rec.item.key;
               if (hiddenKeys.has(k)) continue;
-              if (manualKeys.has(k) && layout.has(k)) {
-                const g = layout.get(k);
-                occupiedRects.push({ x: g.x, y: g.y, w: g.w, h: collapsedKeys.has(k) ? COLLAPSED_H : g.h });
-              } else {
-                layout.delete(k);
+              const w = blk.rec.meta.w;
+              const h = collapsedKeys.has(k) ? COLLAPSED_H : blk.rec.meta.h;
+              if (colY > anchorY && (colY - anchorY) + h > maxColH) {
+                colX = colMaxRight + GAP_X;
+                colY = anchorY;
               }
+              const placed = findCleanSlot(w, h, colX, colY, anchorX, MAX_ROW_W);
+              layout.set(k, { x: placed.x, y: placed.y, w: blk.rec.meta.w, h: blk.rec.meta.h });
+              colY = placed.y + placed.h + 16;
+              colMaxRight = Math.max(colMaxRight, placed.x + placed.w);
+              bandMaxBottom = Math.max(bandMaxBottom, placed.y + placed.h);
             } else {
               const pk = blk.pack;
-              if (isGroupManual(pk)) {
-                const gr = getGroupRectFromLayout(pk);
-                if (gr) occupiedRects.push(gr);
-              } else {
-                for (const m of pk.members) layout.delete(m.item.key);
+              if (colY > anchorY && (colY - anchorY) + pk.effGrpH > maxColH) {
+                colX = colMaxRight + GAP_X;
+                colY = anchorY;
               }
+              const placed = findCleanSlot(pk.grpW, pk.effGrpH, colX, colY, anchorX, MAX_ROW_W);
+              placeGroupAt(pk, placed);
+              colY = placed.y + placed.h + 16;
+              colMaxRight = Math.max(colMaxRight, placed.x + placed.w);
+              bandMaxBottom = Math.max(bandMaxBottom, placed.y + placed.h);
             }
           }
-        }
-
-        const placeBlock = (w, h, startX, startY) => {
-          let x = Math.round(startX);
-          let y = Math.round(startY);
-          for (let guard = 0; guard < 200; guard++) {
-            if (x > shelfLeft && (x - shelfLeft) + w > MAX_ROW_W) {
-              let minBlockingBottom = Infinity;
-              for (const r of occupiedRects) {
-                if (r.y < y + h + GAP_Y && r.y + r.h + GAP_Y > y) {
-                  const b = Math.round(r.y + r.h + GAP_Y);
-                  if (b > y && b < minBlockingBottom) minBlockingBottom = b;
-                }
-              }
-              y = Number.isFinite(minBlockingBottom) ? minBlockingBottom : Math.round(y + Math.max(48, h) + GAP_Y);
-              x = shelfLeft;
+          if (bandMaxBottom > bandY) bandY = Math.round(bandMaxBottom + BAND_GAP);
+        } else {
+          let curX = shelfLeft;
+          let rowY = bandY;
+          let rowMaxH = 0;
+          for (const blk of band.blocks) {
+            if (lockedBlocks.has(blk)) {
+              const r = blk.type === 'card' ? layout.get(blk.rec.item.key) : getGroupRectFromLayout(blk.pack);
+              if (r) bandY = Math.max(bandY, Math.round(r.y + r.h + BAND_GAP));
               continue;
             }
-            const cand = { x, y, w, h };
-            let hit = null;
-            for (const r of occupiedRects) {
-              if (rectsOverlap(cand, r, 14)) {
-                if (!hit || (r.x + r.w) > (hit.x + hit.w)) hit = r;
-              }
-            }
-            if (!hit) {
-              occupiedRects.push(cand);
-              return cand;
-            }
-            x = Math.round(hit.x + hit.w + GAP_X);
-          }
-          const maxBottom = occupiedRects.reduce((m, r) => Math.max(m, r.y + r.h), y);
-          const safe = { x: shelfLeft, y: Math.round(maxBottom + GAP_Y), w, h };
-          occupiedRects.push(safe);
-          return safe;
-        };
-
-        let bandY = shelfTop;
-        for (const band of bands) {
-          let curX = shelfLeft;
-          let curY = bandY;
-          let bandMaxBottom = bandY;
-          let placedInBand = false;
-          for (const blk of band.blocks) {
             if (blk.type === 'card') {
               const { item: normalized, meta } = blk.rec;
               const key = normalized.key;
-              if (hiddenKeys.has(key) || (manualKeys.has(key) && layout.has(key))) continue;
-              const cardW = meta.w;
-              const cardH = meta.h;
+              if (hiddenKeys.has(key)) continue;
+              const prevEntry = entries.get(key);
+              const cardW = prevEntry?.naturalW || meta.w;
+              const cardH = prevEntry?.naturalH || meta.h;
               const effH = collapsedKeys.has(key) ? COLLAPSED_H : cardH;
-              const placed = placeBlock(cardW, effH, curX, curY);
+              if (curX > shelfLeft && (curX - shelfLeft) + cardW > MAX_ROW_W) {
+                rowY = Math.round(rowY + Math.max(rowMaxH, effH) + GAP_Y);
+                curX = shelfLeft;
+                rowMaxH = 0;
+              }
+              const placed = findCleanSlot(cardW, effH, curX, rowY);
               layout.set(key, { x: placed.x, y: placed.y, w: cardW, h: cardH });
               curX = placed.x + placed.w + GAP_X;
-              curY = placed.y;
-              bandMaxBottom = Math.max(bandMaxBottom, placed.y + placed.h);
-              placedInBand = true;
+              rowY = placed.y;
+              rowMaxH = Math.max(rowMaxH, placed.h);
             } else {
               const pk = blk.pack;
-              if (isGroupManual(pk)) {
-                // 手动分组若新增了未定位成员，追加到该分组底部
-                const unplaced = pk.members.filter(m => !layout.has(m.item.key));
-                if (unplaced.length) {
-                  const exRects = pk.members.map(m => layout.get(m.item.key)).filter(Boolean);
-                  const baseX = Math.min(...exRects.map(r => r.x));
-                  const baseY = Math.max(...exRects.map(r => r.y + r.h)) + GRP_CELL_GAP;
-                  unplaced.forEach(({ item: normalized, meta }, idx) => {
-                    const col = idx % pk.cols;
-                    const row = Math.floor(idx / pk.cols);
-                    const g = {
-                      x: baseX + col * (pk.cellW + GRP_CELL_GAP),
-                      y: baseY + row * (pk.cellH + GRP_CELL_GAP),
-                      w: meta.w,
-                      h: meta.h
-                    };
-                    layout.set(normalized.key, g);
-                    occupiedRects.push(g);
-                  });
-                }
-                continue;
+              if (curX > shelfLeft && (curX - shelfLeft) + pk.grpW > MAX_ROW_W) {
+                rowY = Math.round(rowY + Math.max(rowMaxH, pk.effGrpH) + GAP_Y);
+                curX = shelfLeft;
+                rowMaxH = 0;
               }
-              const placed = placeBlock(pk.grpW, pk.effGrpH, curX, curY);
-              const baseX = placed.x + GRP_PAD_X;
-              const baseY = placed.y + GRP_PAD_TOP;
-              pk.members.forEach(({ item: normalized, meta }, idx) => {
-                const col = idx % pk.cols;
-                const row = Math.floor(idx / pk.cols);
-                layout.set(normalized.key, {
-                  x: baseX + col * (pk.cellW + GRP_CELL_GAP),
-                  y: baseY + row * (pk.cellH + GRP_CELL_GAP),
-                  w: meta.w,
-                  h: meta.h
-                });
-              });
+              const placed = findCleanSlot(pk.grpW, pk.effGrpH, curX, rowY);
+              placeGroupAt(pk, placed);
               curX = placed.x + placed.w + GAP_X;
-              curY = placed.y;
-              bandMaxBottom = Math.max(bandMaxBottom, placed.y + placed.h);
-              placedInBand = true;
+              rowY = placed.y;
+              rowMaxH = Math.max(rowMaxH, placed.h);
             }
           }
-          if (placedInBand) bandY = Math.round(bandMaxBottom + BAND_GAP);
+          if (rowMaxH > 0) bandY = Math.round(rowY + rowMaxH + BAND_GAP);
         }
       }
 
@@ -6931,6 +7045,7 @@
       resetLayout() {
         manualKeys.clear();
         layout.clear();
+        invalidKeys.clear();
         lastAutoLayoutSig = '';
       },
       unhideNode(nodeId) {

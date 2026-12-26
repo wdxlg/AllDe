@@ -542,6 +542,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     // 成员节点在画布坐标里的位置（在线 AI 的连线、侧栏定位用）
     memberBox(id){const ps=positions(canvasNodes()),p=ps[id]||ps[Object.keys(ps).find(k=>baseOf(k)===id)];return p?{x:p.x,y:p.y,w:NODE_W,h:p.h}:null;},
     memberBounds(){const ps=Object.values(positions(canvasNodes()));if(!ps.length)return null;return {x1:Math.min(...ps.map(p=>p.x)),y1:Math.min(...ps.map(p=>p.y)),x2:Math.max(...ps.map(p=>p.x+NODE_W)),y2:Math.max(...ps.map(p=>p.y+p.h))};},
+    allNodeRects(){return allNodeRects();},
     centerOn(x,y){view.x=stageEl.clientWidth/2-x*view.k;view.y=stageEl.clientHeight/2-y*view.k;applyView();saveView();},
     selectMember(id){if(!onCanvas(id))return false;selection=new Set([id]);selectedEdge=null;drawCanvas();const b=window.__ocCanvas.memberBox(id);if(b)window.__ocCanvas.centerOn(b.x+b.w/2,b.y+b.h/2);return true;},
     fit:()=>fitView(),
@@ -2486,6 +2487,16 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
       return byKey.get(k);
     };
     const aiNameOf = k => aiByKey(k)?.name || '';
+    const wsRoot = ((state?.teams || []).find((x) => x.id === state?.workspaceId)?.root || '').trim();
+    const resolveArtifactPath = (rawPath, projRoot) => {
+      const s = String(rawPath || '').trim();
+      if (!s || /^(?:null|undefined)$/i.test(s)) return '';
+      if (/^[a-zA-Z]:[\\/]/.test(s) || /^\/[^/]/.test(s) || /^https?:\/\//i.test(s) || /^data:/i.test(s)) return s;
+      const root = String(projRoot || wsRoot || '').trim().replace(/[\\/]+$/, '');
+      if (!root) return '';
+      const sep = root.includes('\\') ? '\\' : '/';
+      return root + sep + s.replace(/^[.\\/]+/, '').replace(/[\\/]+/g, sep);
+    };
     for (const a of snap?.ais || []) {
       const keys = [a.key, String(a.key || '').replace(/^member:/, ''), norm(a.name)].filter(Boolean);
       const txt = a.activity || a.statusText || (a.status === 'working' ? '工作中…' : '');
@@ -2510,37 +2521,39 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
         if (ev.status === 'error' || ev.status === 'failed') b.error = true;
         if (UC?.detectVisualKind) {
           for (const p of paths) {
-            if (!p || b.seenPaths.has(p) || !UC.detectVisualKind(p)) continue;
-            b.seenPaths.add(p);
-            b.artifacts.push({ path: p, updatedAt: ev.at || 0, title: String(p).replace(/\\/g, '/').split('/').pop() || p });
+            const rp = resolveArtifactPath(p, ev.project);
+            if (!rp || b.seenPaths.has(rp.toLowerCase()) || !UC.detectVisualKind(rp)) continue;
+            b.seenPaths.add(rp.toLowerCase());
+            b.artifacts.push({ path: rp, updatedAt: ev.at || 0, title: rp.replace(/\\/g, '/').split('/').pop() || rp });
           }
         }
       }
     }
     if (UC?.detectVisualKind) {
       for (const chg of snap?.changes || []) {
-        const p = String(chg?.path || '').trim();
-        if (!p || !UC.detectVisualKind(p)) continue;
+        const rp = resolveArtifactPath(chg?.path, chg?.project);
+        if (!rp || !UC.detectVisualKind(rp)) continue;
         for (const rawAi of chg.ais || []) {
           const sAi = String(rawAi || '');
           const keys = [sAi, sAi.replace(/^member:/, ''), norm(aiNameOf(sAi))].filter(Boolean);
           for (const k of keys) {
             const b = ensureBucket(k);
-            if (b.seenPaths.has(p)) continue;
-            b.seenPaths.add(p);
-            b.artifacts.push({ path: p, updatedAt: chg.at || 0, title: p.replace(/\\/g, '/').split('/').pop() || p });
+            if (b.seenPaths.has(rp.toLowerCase())) continue;
+            b.seenPaths.add(rp.toLowerCase());
+            b.artifacts.push({ path: rp, updatedAt: chg.at || 0, title: rp.replace(/\\/g, '/').split('/').pop() || rp });
           }
         }
       }
     }
     const visualItems = [];
-    const nodePosMap = {};
+    // 传入画布上全部成员节点与接口节点矩形，确保产物预览卡始终排布在全部节点下方且永不遮挡
+    const nodePosMap = { ...(CV.allNodeRects?.() || {}) };
     const seenVisual = new Set();
     for (const [k, b] of byKey.entries()) {
       if (!b.artifacts.length) continue;
       const box = CV.memberBox?.(k);
       if (!box) continue;
-      nodePosMap[k] = box;
+      if (!nodePosMap[k]) nodePosMap[k] = box;
       for (const art of b.artifacts) {
         const vkey = `${k}::${art.path}`;
         if (seenVisual.has(vkey)) continue;
@@ -2633,7 +2646,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     renderCanvas();
   }
   // canvas-toolbar-edit: 自动排列＝成员按上下级排好 + AI 分组回默认位置；居中＝选中的 AI / 成员，没选时当前项目
-  $('cv-autolayout').onclick = async () => { const placed = snap?.layout?.groups || {}, drop = Object.fromEntries(Object.keys(placed).map((k) => [k, null])); if (snap?.layout) snap.layout.groups = {}; try { await CV.autoArrange(); } catch {} if (Object.keys(drop).length) { try { await call('layout', { groups: drop }); } catch {} } renderCanvas(); CV.animView(() => CV.fit()); refresh(true); };
+  $('cv-autolayout').onclick = async () => { const placed = snap?.layout?.groups || {}, drop = Object.fromEntries(Object.keys(placed).map((k) => [k, null])); if (snap?.layout) snap.layout.groups = {}; try { await CV.autoArrange(); } catch {} if (Object.keys(drop).length) { try { await call('layout', { groups: drop }); } catch {} } collabVisualMgr?.resetLayout?.(); renderCanvas(); CV.animView(() => CV.fit()); refresh(true); };
   $('cv-focus').onclick = () => CV.animView(() => focusNow());
   const focusNow = () => { if (selected) { select(selected, true); return; } if (CV.focusMember()) return; CV.fit(); };
   // fit / minimap / free-spot search on the shared canvas see the live-AI groups and previews
