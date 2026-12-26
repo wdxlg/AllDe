@@ -793,7 +793,7 @@ CommandsRegistry.registerCommand("allde.chat.blueprintNodeSession", async (acces
       ...(modelId ? { userSelectedModelId: modelId } : {}),
       ...(modelConfig ? { userSelectedModelConfiguration: modelConfig } : {}),
       ...(attachedContext.length ? { attachedContext } : {}),
-      isSystemInitiated: true,
+      ...(spec.isSystemInitiated ? { isSystemInitiated: true } : {}),
       location: "panel",
       modeInfo: { isBuiltin: true, telemetryModeId: "agent", kind: "agent" },
       parserContext: { mode: "agent" }

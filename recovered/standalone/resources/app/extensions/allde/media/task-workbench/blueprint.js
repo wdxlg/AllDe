@@ -36,8 +36,6 @@ window.mountBlueprint = function (api) {
   let nodeMap = new Map();
   let proposalMap = new Map();
   let detailWidth = Number(api.canvasViews?.__detailWidth) || 0;
-  let selectedVisualByNode = new Map();
-  let lastVisualSig = '';
 
   const nodes = () => project?.nodes || [];
   const find = id => nodeMap.get(id);
@@ -95,7 +93,11 @@ window.mountBlueprint = function (api) {
       error: s === 'error',
       artifactCount: viz.length,
       tip: `${displayNameOf(n)}：${text}`,
-      onOpenVisual: () => inspect(n.id, 'visual')
+      onOpenVisual: () => {
+        const first = viz[0];
+        if (first && stage?.focusVisualArtifact) stage.focusVisualArtifact(`${n.id}::${first.path}`);
+        else inspect(n.id, 'files');
+      }
     };
   }
 
@@ -1481,7 +1483,7 @@ window.mountBlueprint = function (api) {
     if (ui('resizer')) ui('resizer').hidden = !n;
     if (!n) { syncInput(); return; }
 
-    if (tab !== 'chat' && tab !== 'visual' && tab !== 'files' && tab !== 'tools') tab = 'chat';
+    if (tab !== 'chat' && tab !== 'files' && tab !== 'tools') tab = 'chat';
 
     const vState = visual(n);
     ui('name').dataset.state = vState;
@@ -1502,11 +1504,6 @@ window.mountBlueprint = function (api) {
 
     const activeTab = ui(tab + '-tab') || ui('chat-tab');
     selectTab(activeTab);
-    const vizFiles = visualFilesOf(n);
-    if (ui('visual-count')) {
-      ui('visual-count').hidden = !vizFiles.length;
-      set('visual-count', String(vizFiles.length));
-    }
     ui('file-count').hidden = !n.files.length;
     set('file-count', String(n.files.length));
     const activityCount = (n.tools?.length || 0) + (n.notes?.length || 0);
@@ -1523,76 +1520,6 @@ window.mountBlueprint = function (api) {
       const log = detailLog, key = n.id + tab;
       const scroll = key === lastLog ? log.scrollTop : 0;
       log.setAttribute('aria-labelledby', activeTab.id);
-      if (tab === 'visual') {
-        const chosenPath = selectedVisualByNode.get(n.id);
-        const current = vizFiles.find(f => f.path === chosenPath) || vizFiles[0] || null;
-        if (current) selectedVisualByNode.set(n.id, current.path);
-        const sig = `${n.id}|${current?.path || ''}|${current?.updatedAt || 0}|${vizFiles.map(f => f.path).join(',')}|${isBusy ? 1 : 0}|${n.currentActivity || ''}`;
-        if (sig === lastVisualSig && lastLog === key) {
-          syncInput();
-          return;
-        }
-        lastVisualSig = sig;
-        const pane = el('div', 'vc-pane');
-        if (!vizFiles.length) {
-          const empty = el('div', 'vc-empty');
-          empty.append(
-            el('div', 'vc-empty-title', isBusy ? '正在生成可视化产物…' : '本节点暂无可视化产物'),
-            el('div', 'vc-empty-sub', isBusy
-              ? (n.currentActivity || '节点生成 HTML 游戏、音效、图片或视频后，会自动在此处和画布上实时预览')
-              : '当节点产出 HTML 网页/游戏、音频/音效、图片/SVG、视频或 PDF 时，可直接在画布和此面板交互预览与试玩')
-          );
-          pane.append(empty);
-        } else {
-          const bar = el('div', 'vc-tabs');
-          for (const f of vizFiles) {
-            const active = current && f.path === current.path;
-            const chip = el('button', 'vc-tab' + (active ? ' is-active' : ''));
-            chip.type = 'button';
-            chip.title = f.path;
-            chip.append(
-              el('span', 'vc-card-badge is-' + f.meta.kind, f.meta.badge),
-              el('span', 'vc-tab-name', baseName(f.relPath || f.path))
-            );
-            chip.onclick = () => {
-              selectedVisualByNode.set(n.id, f.path);
-              lastVisualSig = '';
-              detail();
-            };
-            bar.append(chip);
-          }
-          const actions = el('div', 'vc-pane-actions');
-          const locateBtn = button('画布定位', () => {
-            if (current) stage.focusVisualArtifact(`${n.id}::${current.path}`);
-          }, 'wk-btn ghost sm');
-          const modalBtn = button('大屏预览', () => {
-            if (current) UC.openVisualModal({ path: current.path, title: baseName(current.relPath || current.path), nodeName: displayNameOf(n), updatedAt: current.updatedAt }, richHost);
-          }, 'wk-btn ghost sm');
-          const refreshBtn = button('刷新', () => {
-            lastVisualSig = '';
-            if (current) current.updatedAt = Date.now();
-            detail();
-          }, 'wk-btn ghost sm');
-          const openBtn = button('打开源文件', () => {
-            if (current) openFile(current.path);
-          }, 'wk-btn ghost sm');
-          actions.append(locateBtn, modalBtn, refreshBtn, openBtn);
-          const stageBox = el('div', 'vc-stage');
-          if (current && window.AllDeRich && richHost) {
-            const rendered = window.AllDeRich.render({ path: current.path, updatedAt: current.updatedAt || Date.now() }, richHost, { height: '100%', headless: true });
-            if (rendered) stageBox.append(rendered);
-            else stageBox.append(el('div', 'vc-empty', '暂不支持内嵌预览此文件，可点上方「打开源文件」查看'));
-          } else {
-            stageBox.append(el('div', 'vc-empty', '预览通道未就绪'));
-          }
-          pane.append(bar, actions, stageBox);
-        }
-        log.replaceChildren(pane);
-        lastLog = key;
-        syncInput();
-        return;
-      }
-      lastVisualSig = '';
       const content = document.createDocumentFragment();
       if (tab === 'files') {
         if (project.root) {

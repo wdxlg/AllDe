@@ -2487,7 +2487,7 @@ var ChatListItemRenderer = class extends Disposable {
     return codeBlocks ?? [];
   }
   getStickyScrollSourceRange(element, defaultRange) {
-    if (!isRequestVM(element) || element.isSystemInitiated || !!element.confirmation || !this.requestHasStickyScrollContent(element)) {
+    if (!isRequestVM(element) || this.isSystemInitiatedRequestVM(element) || !!element.confirmation || !this.requestHasStickyScrollContent(element)) {
       return void 0;
     }
     const sourceRange = this.stickyScrollSourceRangesByRequestId.get(element.id);
@@ -3031,6 +3031,9 @@ var ChatListItemRenderer = class extends Disposable {
   isBlueprintSession(sessionResource) {
     return !!(sessionResource && this.chatService?.getSession?.(sessionResource)?._ocTemporaryState?.blueprint);
   }
+  isSystemInitiatedRequestVM(element) {
+    return !!(isRequestVM(element) && element.isSystemInitiated && !(this.isBlueprintSession(element.sessionResource) && element.systemInitiatedLabel === void 0));
+  }
   updateAllDeReplyTaskBar(element, templateData) {
     const slot = templateData?.allDeReplyTaskSlot;
     if (!slot) return;
@@ -3349,7 +3352,7 @@ var ChatListItemRenderer = class extends Disposable {
     if (!this.rendererOptions.noHeader) {
       this.renderAvatar(element, templateData);
     }
-    const isSystemInitiatedRequest = isRequestVM(element) && !!element.isSystemInitiated;
+    const isSystemInitiatedRequest = this.isSystemInitiatedRequestVM(element);
     templateData.username.textContent = element.username;
     const hideChatUserIdentity = shouldHideChatUserIdentity(element.username, element.sessionResource, isResponseVM(element), this.environmentService.isSessionsWindow, isSystemInitiatedRequest);
     templateData.username.classList.toggle("hidden", hideChatUserIdentity);
@@ -3859,9 +3862,10 @@ var ChatListItemRenderer = class extends Disposable {
     templateData.stickyScrollSource = void 0;
     templateData.rowContainer.classList.toggle("chat-response-loading", false);
     templateData.rowContainer.classList.toggle("pending-request", !!element.pendingKind);
-    templateData.rowContainer.classList.toggle("system-initiated-request", !!element.isSystemInitiated);
-    templateData.rowContainer.classList.toggle("terminal-command-request", !element.isSystemInitiated && element.isTerminalCommand);
-    if (element.isSystemInitiated) {
+    const isSystemInitiated = this.isSystemInitiatedRequestVM(element);
+    templateData.rowContainer.classList.toggle("system-initiated-request", isSystemInitiated);
+    templateData.rowContainer.classList.toggle("terminal-command-request", !isSystemInitiated && element.isTerminalCommand);
+    if (isSystemInitiated) {
       this.renderSystemInitiatedRequest(element, templateData);
       return;
     }
