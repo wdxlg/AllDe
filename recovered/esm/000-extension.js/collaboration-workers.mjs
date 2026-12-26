@@ -11,6 +11,7 @@ import { isActiveSingleWriter } from './collaboration-runtime.mjs';
 import { claimFiles, releaseFiles } from './collab-ports.mjs';
 import { collabToolSummary } from './collab-agent-engine.mjs';
 import { memberPromptLayer, memberAllowsTool, memberWantsMcp, memberWriteViolation, memberConfirmKind, memberRequestOptions, withFallbackModel, toolError, patchTargets, MEMBER_CONFIRM_KINDS } from './member-custom.mjs';
+import { MEMBER_MEMORY_TOOL_NAME, MEMBER_MEMORY_TOOL_DEFINITION, readMemberMemory, executeMemberMemoryTool, formatMemberMemoryPromptBlock } from './member-memory.mjs';
 
 const MUTATING_TOOLS = new Set(['apply_patch', 'write_files', 'run_command', 'send_command_input']);
 const FATAL_TOOL_ERROR_RE = /RULES_|ROLE_|POLICY_|COLLABORATION_|TASK_OUTCOME_UNKNOWN|STAFF_AUTHORIZATION|STAFF_OUTCOME_UNKNOWN|STAFF_CONFIG_CHANGED|STAFF_SCHEMA|STAFF_DATA/;
@@ -302,7 +303,8 @@ export class NativeTaskWorkers {
       let useEngine = !payload && Boolean(engine?.available?.()) && chatEngineEnabled();
       if (!payload) {
         const skills = await this.skillInstructions(entry.route, owner, lease, task);
-        const taskBrief = `协作任务：${task.title}\n目标：${task.goal}\n执行目录：${claimed.attempt.workspace.root}（源工作区：${wsRoot}｜隔离：${claimed.attempt.workspace.mode} · ${claimed.attempt.workspace.reason}）\n边界：仅在执行目录内写入，严禁修改源目录或借 cd/绝对路径/子进程逃逸范围（Shell 非 OS 沙箱）。\n前置交接：${task.output || '无'}\n执行规则：维护本会话任务卡（ID ${chatTask.id}，修订 ${chatTask.revision}）；收到成员消息真正处理后再 bridge_ack_message；普通补丁或命令报错可根据错误信息修正后重试，但副作用未知时须先核实，勿盲目重放。${skills}${service.workerInstructions?.(task, owner) || ''}\n\n${RESULT_INSTRUCTIONS}`;
+        const memberMemBlock = member?.longTermMemory === true && this.memberMemoryDir ? '\n\n' + formatMemberMemoryPromptBlock(member.name, readMemberMemory(this.memberMemoryDir, member).content) : '';
+        const taskBrief = `协作任务：${task.title}\n目标：${task.goal}\n执行目录：${claimed.attempt.workspace.root}（源工作区：${wsRoot}｜隔离：${claimed.attempt.workspace.mode} · ${claimed.attempt.workspace.reason}）\n边界：仅在执行目录内写入，严禁修改源目录或借 cd/绝对路径/子进程逃逸范围（Shell 非 OS 沙箱）。\n前置交接：${task.output || '无'}\n执行规则：维护本会话任务卡（ID ${chatTask.id}，修订 ${chatTask.revision}）；收到成员消息真正处理后再 bridge_ack_message；普通补丁或命令报错可根据错误信息修正后重试，但副作用未知时须先核实，勿盲目重放。${skills}${service.workerInstructions?.(task, owner) || ''}${memberMemBlock}\n\n${RESULT_INSTRUCTIONS}`;
         payload = useEngine ? { format: ENGINE_FORMAT, prompt: taskBrief, calls: [], callSeq: 0, turns: 0, inboxSequence: 0, resumeNotes: [] } : { format: 'native-worker-v1', messages: [userText(`${scopedRules}${memberLayer}\n\n` + taskBrief)], pendingCalls: [], nextCall: 0, turns: 0, inboxSequence: 0 };
         await runtime.saveCheckpoint(id, owner, lease, payload);
       } else {
@@ -317,6 +319,9 @@ export class NativeTaskWorkers {
       liveRec = liveRecorder(live => { try { this.onLive?.(id, live); } catch {} }); this.live.set(id, liveRec.live); this.lastLive.delete(id); try { this.onLive?.(id, liveRec.live); } catch {}
       const definitions = await this.bridge.nativeWorkerToolDefinitions();
       const tools = definitions.filter(tool => (service.isStaffService || !STAFF_TOOL_NAMES.has(tool.name)) && (service.allowNativeTool?.(tool.name, task) !== false) && !['bridge_claim_task', 'bridge_update_task', 'bridge_join_collaboration', 'bridge_leave_collaboration', 'bridge_checkpoint_task', 'bridge_resume_task', 'configure_mcp'].includes(tool.name) && (tool.name !== 'bridge_create_task' || rules.role.allowedTools.includes('bridge_create_task')) && service.allows(rules.role, tool.name) && (!tool.name.startsWith('ext__') || memberWantsMcp(member, tool.name)) && memberAllowsTool(member, tool.name) && (service.readOnlyOperation(tool.name, {}) || tool.name === 'lsp' || MUTATING_TOOLS.has(tool.name) && !rules.role.readOnly || tool.name === 'cancel_command' || tool.name.startsWith('bridge_') || CONTROL_TOOLS.has(tool.name) || memberWantsMcp(member, tool.name) && !rules.role.readOnly) && !(claimed.attempt.workspace.mode === 'worktree' && ['get_diagnostics', 'lsp'].includes(tool.name))).map(tool => service.nativeToolDefinition?.(tool, task) || tool).map(tool => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema }));
+      if (member?.longTermMemory === true && this.memberMemoryDir && !tools.some(t => t.name === MEMBER_MEMORY_TOOL_NAME)) {
+        tools.push({ name: MEMBER_MEMORY_TOOL_DEFINITION.name, description: MEMBER_MEMORY_TOOL_DEFINITION.description, inputSchema: MEMBER_MEMORY_TOOL_DEFINITION.inputSchema });
+      }
       if (useEngine) {
         // collab-on-chat-engine: 同一个 runAgent 引擎跑成员；每个工具调用仍按下面原有的协作规则执行（租约、规则哈希、写入范围、确认、回执）。
         const attemptId = claimed.attempt.id, root = claimed.attempt.workspace.root, offered = new Set(tools.map(tool => tool.name));
@@ -343,6 +348,9 @@ export class NativeTaskWorkers {
           let result;
           try {
             result = await runtime.recoveredToolResult(service.task(service.read(), id), callId, args);
+            if (!result && name === MEMBER_MEMORY_TOOL_NAME && member?.longTermMemory === true && this.memberMemoryDir) {
+              result = executeMemberMemoryTool(this.memberMemoryDir, member, member.name, input);
+            }
             if (!result) result = await this.memberGate(member, name, args, root, owner, task.workspaceId, claimed.attempt.workspace.mode === 'parallel');
             if (!result) if (name === 'bridge_wait_team' && service.waitForTeam) {
               result = await this.bridge.dispatcher.handleExecutionToolCall(name, args, { commandOwnerId: owner, taskOwnerId: owner, executionLease: lease, workerCallId: callId, signal: controller.signal });
@@ -412,6 +420,9 @@ export class NativeTaskWorkers {
             const args = service.collaboration.executionArguments(call.name, input, owner, lease);
             if (['bridge_create_task', 'bridge_send_message'].includes(call.name) && !args.client_request_id) args.client_request_id = 'native-' + claimed.attempt.id + '-' + call.callId;
             let result = await runtime.recoveredToolResult(service.task(service.read(), id), call.callId, args);
+            if (!result && call.name === MEMBER_MEMORY_TOOL_NAME && member?.longTermMemory === true && this.memberMemoryDir) {
+              result = executeMemberMemoryTool(this.memberMemoryDir, member, member.name, input);
+            }
             if (!result) result = await this.memberGate(member, call.name, args, claimed.attempt.workspace.root, owner, task.workspaceId, claimed.attempt.workspace.mode === 'parallel');
             if (!result) if (call.name === 'bridge_wait_team' && service.waitForTeam) {
                 result = await this.bridge.dispatcher.handleExecutionToolCall(call.name, args, { commandOwnerId: owner, taskOwnerId: owner, executionLease: lease, workerCallId: call.callId, signal: controller.signal });

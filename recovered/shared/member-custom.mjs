@@ -16,7 +16,7 @@
 import path from 'node:path';
 import { fail, modelReference } from './collaboration-contracts.mjs';
 
-export const MEMBER_CUSTOM_KEYS = ['personaId', 'goal', 'backstory', 'tools', 'writeScope', 'confirm', 'reasoningEffort', 'temperature', 'maxOutputTokens', 'fallbackModel', 'maxParallel', 'modelConfig', 'modelConfigSummary'];
+export const MEMBER_CUSTOM_KEYS = ['personaId', 'goal', 'backstory', 'tools', 'writeScope', 'confirm', 'reasoningEffort', 'temperature', 'maxOutputTokens', 'fallbackModel', 'maxParallel', 'modelConfig', 'modelConfigSummary', 'longTermMemory'];
 export const MEMBER_TOOL_CATEGORIES = [
   { id: 'read', label: '读取文件', hint: 'read_files、search_files、find_files、list_directory、lsp、诊断' },
   { id: 'write', label: '写入文件', hint: 'apply_patch（新增 / 修改 / 删除 / 移动文件）' },
@@ -93,6 +93,7 @@ export function memberCustomInput(input = {}) {
   if (has(input, 'modelConfig')) { const v = input.modelConfig; if (v === null || v === '') out.modelConfig = null; else { if (typeof v !== 'object' || Array.isArray(v)) fail('MEMBER_PARAM_INVALID', '模型参数格式不对。'); const o = {}; for (const [k, x] of Object.entries(v).slice(0, 40)) { const key = String(k).slice(0, 80), val = typeof x === 'number' || typeof x === 'boolean' ? x : String(x ?? '').slice(0, 4000); if (key && val !== '') o[key] = val; } out.modelConfig = Object.keys(o).length ? o : null; } }
   if (has(input, 'modelConfigSummary')) out.modelConfigSummary = text(input.modelConfigSummary, 160);
   if (has(input, 'fallbackModel')) out.fallbackModel = input.fallbackModel ? modelReference(input.fallbackModel) : null;
+  if (has(input, 'longTermMemory')) out.longTermMemory = input.longTermMemory === true;
   return out;
 }
 /** null = 无限 (unlimited). Kept for old callers; never a number again. */
@@ -203,7 +204,7 @@ export async function runWithMemberLimit(model, member, run, mark = () => {}, { 
   }
 }
 
-export function publicMemberCustom(value = {}) { const out = {}; for (const key of MEMBER_CUSTOM_KEYS) out[key] = value[key] ?? null; return out; }
+export function publicMemberCustom(value = {}) { const out = {}; for (const key of MEMBER_CUSTOM_KEYS) out[key] = key === 'longTermMemory' ? value[key] === true : (value[key] ?? null); return out; }
 
 // ---------------------------------------------------------------- prompt
 /** Text appended after the role instructions. Empty when the member has no personal prompt and no limits. */

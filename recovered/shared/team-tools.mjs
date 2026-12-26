@@ -10,7 +10,7 @@ export const TEAM_TOOL_DEFINITIONS = [
   {
     name: "team_assign",
     title: "给团队成员派任务",
-    description: "向团队成员派发异步任务卡（API 成员后台执行完转待验收，MCP 成员客户端领取）。goal 须写明目标、路径、约束与验收标准；depends_on 指定前置任务 ID/标题。",
+    description: "向团队成员派发需要产出文件/修改代码的异步任务卡（API 成员在群聊并行执行或在私聊后台执行，MCP 成员客户端领取）。注意：单纯给其他成员发消息、传话、提醒、反馈或沟通请用 allde_ai_chat，不要用 team_assign。goal 须写明目标、路径、约束与验收标准；depends_on 指定前置任务 ID/标题。",
     inputSchema: { type: "object", additionalProperties: false, required: ["member", "title", "goal"], properties: { project: projectProp, member: { type: "string", minLength: 1, maxLength: 80, description: "成员名字（免 @）。" }, title: { type: "string", minLength: 1, maxLength: 200 }, goal: { type: "string", minLength: 1, maxLength: 12000 }, depends_on: { type: "array", items: { type: "string", maxLength: 200 }, maxItems: 12, description: "前置 task_id 或完整标题，全部验收后自动启动。" } } }
   },
   {

@@ -93,9 +93,14 @@
 </div>
 <div class="tc-field" id="tc-prompt-row">
 <div class="tc-field-head"><span>职责与提示词 <small class="tc-opt-tag">可选</small></span><input type="hidden" id="tc-persona"><button type="button" id="tc-persona-btn" class="tc-persona-pill" aria-haspopup="menu" aria-expanded="false" title="为该成员指定独立人设（默认跟随协作人设）"><span class="tc-chip-ico ci-account" aria-hidden="true"></span><span id="tc-persona-label">人设：跟随默认</span><span class="tc-mpick-caret">▾</span></button></div>
-<textarea id="tc-prompt" rows="4" spellcheck="false" placeholder="补充这位成员的职责边界、技术偏好、验收标准或注意事项（留空则直接按岗位职责工作）"></textarea>
+<textarea id="tc-prompt" rows="3" spellcheck="false" placeholder="补充职责边界、技术偏好或注意事项（留空则按岗位职责工作）"></textarea>
 </div>
-<label class="tc-check tc-readonly-row"><span class="tc-readonly-copy"><strong>仅只读模式</strong><small>仅允许阅读代码、分析与规划，禁止修改文件或运行终端命令</small></span><input id="tc-readonly" class="wk-switch" type="checkbox" role="switch"></label>
+<div class="tc-opt-grid">
+<label class="tc-check tc-opt-tile" title="仅允许阅读代码、分析与规划，禁止修改文件或运行终端命令"><span class="tc-opt-copy"><strong>仅只读</strong><small>禁止改文件与跑命令</small></span><input id="tc-readonly" class="wk-switch" type="checkbox" role="switch"></label>
+<label class="tc-check tc-opt-tile" title="开启后作为独立个体运行：在私聊、群聊、话题、跨 AI 对话与后台任务中共享同一份持久长期记忆并自行维护"><span class="tc-opt-copy"><strong>长期记忆</strong><small>跨会话统一记忆并自维护</small></span><input id="tc-long-memory" class="wk-switch" type="checkbox" role="switch"></label>
+</div>
+<div id="tc-memory-bar" class="tc-memory-bar" hidden><span id="tc-memory-status" class="tc-memory-status">长期记忆已开启 · 暂无记录</span><button id="tc-memory-view" type="button" class="tc-link-btn" hidden>查看</button><button id="tc-memory-clear" type="button" class="tc-link-btn tc-link-danger" hidden>清空</button></div>
+<pre id="tc-memory-preview" class="tc-memory-preview" hidden></pre>
 </section>
 </div>
 </div>

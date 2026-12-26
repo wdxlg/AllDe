@@ -312,6 +312,8 @@ export function createAllDeAiBus(deps = {}) {
         isHumanUser: false,
         surface: "collab",
         surfaceLabel: "团队协作",
+        teamId: collabMember.teamId || "",
+        memberId: collabMember.memberId || "",
         name: `${teamName} · ${memberLabel}`,
         sessionId: `collab:${collabMember.teamId}:${ch}`,
         model: String(callCtx.model || collabMember.model || ""),
@@ -535,9 +537,9 @@ export function createAllDeAiBus(deps = {}) {
     }
 
     // 若传了 target_surface="collab" 且未传 target：默认发到指定团队（或当前团队）的群聊或指定 member 私聊
-    if (!rawTarget && wantSurface === "collab") {
+    if (!rawTarget && (wantSurface === "collab" || args.member)) {
       const collabApi = globalThis.__ocCollabBusApi;
-      const teamId = args.team_id || collabApi?.selectedTeamId?.() || "global";
+      const teamId = args.team_id || caller?.teamId || collabApi?.selectedTeamId?.() || "global";
       const channel = args.member ? `dm:${args.member}` : "group";
       return { id: `collab:${teamId}:${channel}`, surface: "collab", teamId, channel };
     }
@@ -552,6 +554,30 @@ export function createAllDeAiBus(deps = {}) {
     }
 
     // 按标题或名称在全端会话列表中查找（优先排除自己）
+    if (rawTarget && (!wantSurface || wantSurface === "collab")) {
+      const collabApi = globalThis.__ocCollabBusApi;
+      const preferTid = args.team_id || caller?.teamId || collabApi?.selectedTeamId?.() || "";
+      const cleanNeedle = rawTarget.replace(/^@/, "").trim().toLowerCase();
+      if (collabApi?.inspectTeam && preferTid && cleanNeedle) {
+        try {
+          const info = collabApi.inspectTeam(preferTid);
+          const hit = (info?.members || []).find((m) =>
+            m.enabled && m.kind === "api" && (
+              String(m.id || "").toLowerCase() === cleanNeedle ||
+              String(m.memberId || "").toLowerCase() === cleanNeedle ||
+              String(m.name || "").toLowerCase() === cleanNeedle ||
+              String(m.name || "").toLowerCase().includes(cleanNeedle)
+            )
+          );
+          if (hit) {
+            const dmId = `collab:${preferTid}:dm:${hit.id}`;
+            if (dmId !== caller?.sessionId) {
+              return { id: dmId, surface: "collab", teamId: preferTid, channel: `dm:${hit.id}` };
+            }
+          }
+        } catch {}
+      }
+    }
     const all = await listAllSessions(wantSurface, caller);
     const needle = rawTarget.toLowerCase();
     if (needle) {

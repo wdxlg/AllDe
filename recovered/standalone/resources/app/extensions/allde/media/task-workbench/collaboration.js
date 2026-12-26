@@ -9,8 +9,8 @@
   (()=>{try{if(document.getElementById('oc-native-css')){document.body.classList.add('oc-rd');return;}const base=document.querySelector('link[rel="stylesheet"][href*="automation.css"]');if(!base)return;const l=document.createElement('link');l.id='oc-native-css';l.rel='stylesheet';l.href=base.href.replace(/automation\.css(?=$|[?#])/,'collaboration-native.css');const n=document.querySelector('script[nonce]')?.nonce;if(n)l.nonce=n;const de=document.documentElement;/* collab-redesign-20261125: 新版布局（标题栏分段标签、居中对话列、任务卡等）只在样式表加载后生效 */document.body.classList.add('oc-rd');de.style.visibility='hidden';const show=()=>{de.style.visibility='';};l.onload=show;l.onerror=show;setTimeout(show,1000);document.head.append(l);}catch{}})();
   const NODE_W=224,NODE_H=116,GAP_X=44,GAP_Y=76,PAD=40,TOP=84,PILL_H=24,PILL_GAP=6,TITLE_H=30,SLOT1=47,SLOT2=72,WID1=37,WID2=62,COL_GAP=120,ROW_GAP=36;
   // member-custom：与成员页统一的轻量配置项（人设 / 职责与提示词 / 只读模式 / 模型额外配置）
-  const CUSTOM_KEYS=['personaId','goal','backstory','tools','modelConfig','modelConfigSummary'];
-  const customOf=m=>Object.fromEntries(CUSTOM_KEYS.map(k=>[k,m?.[k]??null])),customized=m=>Boolean(m?.personaId||String(m?.goal||'').trim()||String(m?.backstory||'').trim()||isMemberReadOnly(m)||(m?.modelConfig&&Object.keys(m.modelConfig).length));
+  const CUSTOM_KEYS=['personaId','goal','backstory','tools','modelConfig','modelConfigSummary','longTermMemory'];
+  const customOf=m=>Object.fromEntries(CUSTOM_KEYS.map(k=>[k,m?.[k]??null])),customized=m=>Boolean(m?.personaId||String(m?.goal||'').trim()||String(m?.backstory||'').trim()||isMemberReadOnly(m)||m?.longTermMemory===true||(m?.modelConfig&&Object.keys(m.modelConfig).length));
   const stateLabels={queued:'待开始',running:'进行中',blocked:'受阻',review:'待验收',completed:'已完成',cancelled:'已取消'};
   const subLabels={queued:'排队',running:'工作中',idle:'空闲',error:'出错'};
   const PALETTE=['#4f8cff','#22b8a6','#f0a030','#e0607e','#9b7bf2','#4cbb5e','#e07a3c','#3fa7d6'];
@@ -1639,9 +1639,64 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     paintEditorPersona(member?.personaId||'');
     $('tc-prompt').value=[member?.goal,member?.backstory].map(s=>String(s||'').trim()).filter(Boolean).join('\n\n');
     $('tc-readonly').checked=isMemberReadOnly(member);
+    if($('tc-long-memory'))$('tc-long-memory').checked=member?.longTermMemory===true;
+    refreshMemberMemoryBar(member?.id||'',member?.longTermMemory===true);
     syncKind();drawSubList();pendingAvatar=undefined;syncEditorAvatar();syncEditorHeader();
     const bodyEl=$('tc-form')?.querySelector('.tc-form-body');if(bodyEl)bodyEl.scrollTop=0;
     if(opts.focus!==false)setTimeout(()=>$('tc-name').focus(),0);
+  }
+  let memoryClearArmed=false,memoryPreviewContent='';
+  async function refreshMemberMemoryBar(memberId,enabled){
+    memoryClearArmed=false;memoryPreviewContent='';
+    const bar=$('tc-memory-bar'),st=$('tc-memory-status'),vBtn=$('tc-memory-view'),cBtn=$('tc-memory-clear'),pre=$('tc-memory-preview');
+    if(!bar)return;
+    if(pre){pre.hidden=true;pre.textContent='';}
+    if(vBtn){vBtn.hidden=true;vBtn.textContent='查看';}
+    if(cBtn){cBtn.hidden=true;cBtn.textContent='清空';}
+    if(!enabled){bar.hidden=true;return;}
+    bar.hidden=false;
+    if(!memberId){if(st)st.textContent='保存后生效：该成员将在所有对话与任务中共享并自维护长期记忆';return;}
+    if(st)st.textContent='正在读取长期记忆…';
+    try{
+      const res=await api('teamMemberMemory',{memberId,op:'get'});
+      if(editing?.id!==memberId||!$('tc-long-memory')?.checked)return;
+      const txt=String(res?.content||'').trim();
+      memoryPreviewContent=txt;
+      if(txt){
+        if(st)st.textContent=`长期记忆 · 已记录 ${txt.length} 字（跨会话自动同步与维护）`;
+        if(vBtn)vBtn.hidden=false;
+        if(cBtn)cBtn.hidden=false;
+      }else{
+        if(st)st.textContent='长期记忆已开启 · 暂无记录（对话或任务中会自动沉淀）';
+      }
+    }catch{
+      if(st)st.textContent='长期记忆已开启（暂未读取到记录）';
+    }
+  }
+  {
+    const lm=$('tc-long-memory');
+    if(lm)lm.onchange=()=>refreshMemberMemoryBar(editing?.id||'',lm.checked);
+    const vBtn=$('tc-memory-view');
+    if(vBtn)vBtn.onclick=()=>{
+      const pre=$('tc-memory-preview');
+      if(!pre)return;
+      const show=pre.hidden;
+      pre.hidden=!show;
+      pre.textContent=show?(memoryPreviewContent||'（暂无内容）'):'';
+      vBtn.textContent=show?'收起':'查看';
+    };
+    const cBtn=$('tc-memory-clear');
+    if(cBtn)cBtn.onclick=async()=>{
+      if(!editing?.id)return;
+      if(!memoryClearArmed){memoryClearArmed=true;cBtn.textContent='再点确认清空';return;}
+      memoryClearArmed=false;cBtn.disabled=true;
+      try{
+        await api('teamMemberMemory',{memberId:editing.id,op:'clear'});
+        notice('已清空该成员的长期记忆');
+        await refreshMemberMemoryBar(editing.id,Boolean($('tc-long-memory')?.checked));
+      }catch(err){notice(err?.message||'清空失败',true);}
+      finally{cBtn.disabled=false;cBtn.textContent='清空';}
+    };
   }
   function closeEditor(byUser=true){if(byUser)editorClosedByUser=true;editing=null;deleteArmed=false;$('tc-delete').classList.remove('armed');$('tc-form').hidden=true;$('tc-editor-empty').hidden=false;$('tc-editor')?.setAttribute('data-mobile-open','false');if(page==='members')drawMembers();}
   function editMember(member,place){if(standalone){if(member?.id)openMorePanel(member.id);return;}if(member&&member.memberId)member=members().find(x=>x.id===member.memberId)||member;if(member?.temporary){notice('临时成员是正在连接的 MCP 对话，断开后自动消失，不能编辑或删除。');return;}showPage('members');openEditor(member);placeAfterSave=!member&&!!place;drawMembers();}
@@ -1690,7 +1745,8 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
         fallbackModel:editing?.fallbackModel??null,
         maxParallel:editing?.maxParallel??null,
         modelConfig:hasMc?mc:null,
-        modelConfigSummary:hasMc?(editorModelCfgSummary||null):null
+        modelConfigSummary:hasMc?(editorModelCfgSummary||null):null,
+        longTermMemory:Boolean($('tc-long-memory')?.checked)
       });
       const memberId=savedMember?.id||editing?.id;const place=placeAfterSave&&!editing&&memberId;
       if(memberId){
@@ -1777,7 +1833,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
   const enterMembers=makeEnter();
   function drawMembers(){
     if(!data||page!=='members')return;
-    {const busy=data.team?.busy,sig=JSON.stringify([members().map(m=>[m.id,m.name,m.enabled,m.kind,m.temporary,m.roleId,m.model,m.model?modelName(m.model):'',onCanvas(m.id),nodeKeysOf(m.id).length,avatarUrl(m.id).length,avatarUrl(m.id).slice(-32)]),memberFilter,memberScopeFilter,editing?.id||null,$('tc-form')?.hidden,busy?[busy.memberId,busy.subId,busy.memberIds||null]:null,(data.tasks||[]).filter(t=>t.status==='running'||t.status==='blocked').map(t=>[t.id,t.status,chatTaskOwner(t.id)]),team().edges,team().settings,subs().map(s=>[s.id,s.parentId,s.status]),(data.roles||[]).map(r=>[r.id,r.name]),catalogModels().map(x=>x.id)]);if(sig===lastMembersSig&&$('tc-mlist').childNodes.length)return;lastMembersSig=sig;}
+    {const busy=data.team?.busy,sig=JSON.stringify([members().map(m=>[m.id,m.name,m.enabled,m.kind,m.temporary,m.roleId,m.model,m.model?modelName(m.model):'',Boolean(m.longTermMemory),onCanvas(m.id),nodeKeysOf(m.id).length,avatarUrl(m.id).length,avatarUrl(m.id).slice(-32)]),memberFilter,memberScopeFilter,editing?.id||null,$('tc-form')?.hidden,busy?[busy.memberId,busy.subId,busy.memberIds||null]:null,(data.tasks||[]).filter(t=>t.status==='running'||t.status==='blocked').map(t=>[t.id,t.status,chatTaskOwner(t.id)]),team().edges,team().settings,subs().map(s=>[s.id,s.parentId,s.status]),(data.roles||[]).map(r=>[r.id,r.name]),catalogModels().map(x=>x.id)]);if(sig===lastMembersSig&&$('tc-mlist').childNodes.length)return;lastMembersSig=sig;}
     const all=members(),q=memberFilter.trim().toLowerCase(),box=$('tc-mlist');
     const enabledCount=all.filter(m=>m.enabled).length,canvasCount=all.filter(m=>onCanvas(m.id)).length,disabledCount=all.length-enabledCount;
     if(memberScopeFilter==='disabled'&&!disabledCount)memberScopeFilter='all';
@@ -1818,6 +1874,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
       else if(stInfo.k==='speaking'||stInfo.k==='working')top.append(el('span',stInfo.k==='speaking'?'发言中':stInfo.t==='子代理工作中'?'子代理中':'工作中','tc-pill s-running'));
       else if(stInfo.k==='blocked')top.append(el('span','待处理','tc-pill s-blocked'));
       if(isMemberReadOnly(m))top.append(el('span','只读','tc-pill tc-pill-off'));
+      if(m.longTermMemory===true)top.append(el('span','长期记忆','tc-pill s-mem'));
       if(!onCanvas(m.id)){const p=el('span','未上画布','tc-pill tc-pill-off');p.title='尚未放入当前团队画布';top.append(p);}
       else{const nn=nodeKeysOf(m.id).length,cap=parallelCap(m.id),pill=el('span',nn>1?`画布 ×${nn}`:'已在画布','tc-pill s-canvas');pill.title=`已在画布（${nn} 个节点，并行上限 ${capText(cap)}）`;top.append(pill);}
       main.append(top);

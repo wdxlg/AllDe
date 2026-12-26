@@ -2027,6 +2027,7 @@ export function createAllDeSelfControlHost(deps = {}) {
             : (snap.employees || []).find((e) => e.name === (args.name || p.name));
           const readOnlyFlag = typeof args.readOnly === "boolean" ? args.readOnly : (typeof args.read_only === "boolean" ? args.read_only : (typeof p.readOnly === "boolean" ? p.readOnly : existing?.readOnly));
           const allowSubagentsFlag = typeof args.allowSubagents === "boolean" ? args.allowSubagents : (typeof args.allow_subagents === "boolean" ? args.allow_subagents : (typeof p.allowSubagents === "boolean" ? p.allowSubagents : existing?.allowSubagents));
+          const longTermMemoryFlag = typeof args.longTermMemory === "boolean" ? args.longTermMemory : (typeof args.long_term_memory === "boolean" ? args.long_term_memory : (typeof p.longTermMemory === "boolean" ? p.longTermMemory : existing?.longTermMemory));
           const personaIdVal = args.personaId ?? args.persona_id ?? p.personaId ?? p.persona_id;
           const kindVal = String(args.kind || p.kind || existing?.kind || "api");
           const rawModelArg = args.model ?? args.model_id ?? p.model ?? p.model_id;
@@ -2064,6 +2065,7 @@ export function createAllDeSelfControlHost(deps = {}) {
             ...(Array.isArray(args.tools ?? p.tools) ? { tools: args.tools ?? p.tools } : {}),
             ...(typeof readOnlyFlag === "boolean" ? { readOnly: readOnlyFlag } : {}),
             ...(typeof allowSubagentsFlag === "boolean" ? { allowSubagents: allowSubagentsFlag } : {}),
+            ...(typeof longTermMemoryFlag === "boolean" ? { longTermMemory: longTermMemoryFlag } : {}),
             ...(args.modelConfig || p.modelConfig ? { modelConfig: args.modelConfig || p.modelConfig } : {}),
             ...(kindVal === "api" && resolvedMemberModel ? { model: resolvedMemberModel } : {})
           };
@@ -2071,7 +2073,7 @@ export function createAllDeSelfControlHost(deps = {}) {
           const fmtEmp = (e) => [
             `名称：${e.name}`,
             `岗位：${e.roleId || "developer"}`,
-            `类型：${e.kind || "api"} · 启用：${e.enabled !== false ? "是" : "否"} · 只读：${e.readOnly ? "是" : "否"}`,
+            `类型：${e.kind || "api"} · 启用：${e.enabled !== false ? "是" : "否"} · 只读：${e.readOnly ? "是" : "否"} · 长期记忆：${e.longTermMemory ? "开" : "关"}`,
             `模型：${typeof e.model === "string" ? e.model : (e.model?.vendor === FOLLOW_CHAT_MODEL_REF.vendor ? FOLLOW_CHAT_MODEL_REF.name : (e.model?.vendor && e.model?.id ? `${e.model.vendor}/${e.model.id}` : (e.model?.id || e.model?.name || "默认")))}`,
             ...(e.personaId ? [`人设 ID：${e.personaId}`] : []),
             ...(e.goal ? [`职责与提示词：\n${e.goal}`] : []),
