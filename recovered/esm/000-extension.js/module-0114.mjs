@@ -2723,6 +2723,48 @@ ${error2.message}`;
       this.startPromise = void 0;
     }
   }
+  // update-lossless-20261226: when primary tunnel was OFF before source update while one or more extra exits were running,
+  // start the local MCP server with ocPrimaryOff=true and restart those exact extra exits without mutating tunnelProvider setting.
+  async startWithExtrasOnly(extraProviders = []) {
+    if (this.stopPromise || this.disposed) return this.getStatus();
+    if (this.state === "running" && this.mcpTransport.isListening()) {
+      for (const p of extraProviders) {
+        if (p && p !== this.tunnelProvider) void this.ocExtraExitStart(p).catch(() => void 0);
+      }
+      return this.getStatus();
+    }
+    await this.initialize();
+    this.tunnelProvider = this.readTunnelProvider();
+    this.state = "starting";
+    this.lastError = void 0;
+    this.ocPrimaryOff = true;
+    try {
+      await this.tunnelProxy?.ensureForTunnels?.().catch(() => void 0);
+      await this.routeIdentity.initialize();
+      await this.mcpTransport.start({
+        provider: this.tunnelProvider,
+        routeToken: this.routeToken,
+        namedTunnelLocalPort: this.namedTunnelLocalPort
+      });
+      await this.verifyLocalHealth();
+      this.state = "running";
+      this.domain = "";
+      this.revision += 1;
+      void this.refreshExternalMcp().catch(() => this.output.appendLine("[external-mcp] startup refresh unavailable"));
+      for (const p of extraProviders) {
+        if (p && p !== this.tunnelProvider) {
+          void this.ocExtraExitStart(p).catch(() => void 0);
+        }
+      }
+      return this.getStatus();
+    } catch (error2) {
+      this.ocPrimaryOff = false;
+      this.lastError = error2 instanceof Error ? error2.message : String(error2);
+      this.state = "error";
+      await this.stopResources(false);
+      throw error2;
+    }
+  }
   /**
    * Reserve this window's tunnel endpoint across AllDe windows/instances.
    * ngrok is singleton per machine and a fixed domain/named credential cannot

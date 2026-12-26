@@ -453,11 +453,24 @@ export class NativeTaskWorkers {
       }
     } catch (error) {
       liveNote = String(error?.message || error);
+      const isUpdateShutdown = globalThis.__ocUpdatingShutdown === true || globalThis.__ocSourceUpdateDraining === true;
       if (lease) {
+        if (isUpdateShutdown) {
+          if (payload) {
+            await runtime.saveCheckpoint(id, owner, lease, payload).catch(checkpointError => this.output.appendLine('[automation] 更新前检查点未更新：' + checkpointError.message));
+          }
+          try {
+            const task = service.task(service.read(), id);
+            await service.updateTask({ task_id: id, expected_revision: task.revision, lease, status: 'queued', output: (`已因 AllDe 源码更新暂停，重启后自动续接。\n\n` + fullOutput).slice(0, 32000) }, owner);
+          } catch (storeError) {
+            this.output.appendLine('[automation] 更新暂停保留任务状态失败：' + storeError.message);
+          }
+          return;
+        }
         if (payload) { const blockNote = '执行器阻塞记录：' + error.message + '\n恢复时先处理这个问题，不要重复未知副作用。'; if (payload.format === ENGINE_FORMAT) (payload.resumeNotes ??= []).push(blockNote); else payload.messages.push(userText(blockNote)); await runtime.saveCheckpoint(id, owner, lease, payload).catch(checkpointError => this.output.appendLine('[automation] 检查点未更新：' + checkpointError.message)); }
         try { const task = service.task(service.read(), id); await service.updateTask({ task_id: id, expected_revision: task.revision, lease, status: 'blocked', ...(error?.details?.block_reason ? { block_reason: error.details.block_reason } : {}), output: (`阻塞：${error.message}\n本次已知模型请求：${requests}；上下文与真实回执已按成功写入范围保留。未知命令结果不能自动重放。\n\n` + fullOutput).slice(0, 32000) }, owner); } catch (storeError) { this.output.appendLine('[automation] 保留任务所有权：' + storeError.message); }
       }
-      if (chatTask) this.bridge.finishNativeChatTask(owner, chatTask.id, chatTask.revision, false);
+      if (chatTask && !isUpdateShutdown) this.bridge.finishNativeChatTask(owner, chatTask.id, chatTask.revision, false);
       throw error;
     } finally { try { if (member) releaseFiles(member.nodeId || member.id); } catch {} try { dutyUse?.dispose?.(); } catch {} if (liveRec) { try { const l = liveRec.live; this.live.delete(id); this.lastLive.delete(id); this.lastLive.set(id, l); while (this.lastLive.size > LIVE_KEEP) this.lastLive.delete(this.lastLive.keys().next().value); liveRec.finish(liveOk, liveOk ? '' : liveNote); } catch {} } clearInterval(heartbeat); subscription.dispose(); releaseAttempt?.(); releaseSlot?.(); release?.(); service.connections.delete(owner); service.nativeAssignments.delete(owner); service.afterNativeRun?.(owner, id); if (ownerSandbox?.get(owner)?.taskId === id) ownerSandbox.delete(owner); }
   }

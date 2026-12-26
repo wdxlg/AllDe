@@ -27,7 +27,7 @@ test("module-0177 preserves lastSaved across resumed turns, never clears checkpo
   // 4. prepareForUpdate drains writes, waits for checkpointStore idle, re-collects, and syncs newer disk checkpoints
   const prepStart = src.indexOf("async prepareForUpdate(opts = {}) {");
   assert.ok(prepStart > 0);
-  const prepBlock = src.slice(prepStart, prepStart + 3400);
+  const prepBlock = src.slice(prepStart, prepStart + 4200);
   assert.match(prepBlock, /checkpointStore\.waitIdle\?\.\(\)/);
   assert.match(prepBlock, /verifyOrSync/);
   assert.match(prepBlock, /cp\.checkpoint\.nextStep >= turn\.nextStep/);
@@ -195,4 +195,215 @@ test("yellow replying state stays visible across background tabs, selected sessi
 
   // 6. Agent Host tool catalog always permits tool_search execution even when all tools are core-loaded
   assert.match(catalogSrc, /\n\s*availableToolNames\.add\(TOOL_SEARCH_TOOL_NAME\);/);
+});
+
+test("lossless update preserves Team Collaboration native turns, UI sub-tab/channel, pinned targets, and background workers", () => {
+  const m177 = read("recovered/esm/000-extension.js/module-0177.mjs");
+  const aw = read("recovered/shared/automation-workbench.mjs");
+  const collabJs = read("recovered/standalone/resources/app/extensions/allde/media/task-workbench/collaboration.js");
+  const workers = read("recovered/shared/collaboration-workers.mjs");
+  const m2565 = read("recovered/esm/027-workbench.desktop.main.js/module-2565.mjs");
+  const m2592 = read("recovered/esm/027-workbench.desktop.main.js/module-2592.mjs");
+  const m23 = read("recovered/esm/000-extension.js/module-0023.mjs");
+
+  // 1. Embedded temporary collab & blueprint sessions are flushed synchronously before quit
+  assert.match(m2565, /if \(spec\.op === "flushAll"\)/);
+  assert.match(m2565, /if \(spec\.op === "captureSlots"\)/);
+  assert.match(m2565, /if \(spec\.op === "restoreSlotUi"\)/);
+  assert.match(m2592, /commands\.executeCommand\("allde\.chat\.blueprintNodeSession",\s*\{\s*op:\s*"flushAll"\s*\}\)/);
+
+  // 2. handleCollabTurn suspends cleanly without calling onFinish or losing remaining/parallel speakers
+  assert.match(m177, /const recordCollabSuspend = \(suspendedItems\) => \{/);
+  assert.match(m177, /collabResume:\s*true/);
+  assert.match(m177, /alldeUpdateCollab:\s*collabKey/);
+  assert.match(m177, /globalThis\.__ocInstallCollabHooks\?\.\(\)/);
+
+  // 3. collabTurnHooks.planTurn restores speakers without duplicating user message and installs hooks synchronously
+  assert.match(aw, /const updateTicket=ctx\?\.updateTicket&&ctx\.updateTicket\.surface==='collab'\?ctx\.updateTicket:null;/);
+  assert.match(aw, /if\(text&&!updateTicket\)\{/);
+  assert.match(aw, /async ensureCollabSession\(collabKey\)/);
+  assert.match(aw, /installCollabHooks\(\);/);
+  assert.match(aw, /initialView:\s*item\.collabView/);
+  assert.match(aw, /pinnedTargets/);
+  assert.match(aw, /activeWorkerTasks/);
+
+  // 4. collaboration.js restores exact page & channel from boot.initialView and restoreView message
+  assert.match(collabJs, /window\.__ALLDE_BOOT__\?\.initialView/);
+  assert.match(collabJs, /message\.type==='restoreView'/);
+
+  // 5. NativeTaskWorkers preserves active tasks cleanly during update shutdown instead of marking them blocked
+  assert.match(workers, /const isUpdateShutdown = globalThis\.__ocUpdatingShutdown === true \|\| globalThis\.__ocSourceUpdateDraining === true;/);
+  assert.match(workers, /status:\s*'queued'/);
+
+  // 6. module-0023 ensures collab & blueprint sessions on restart and wires live resource into ticket & resumeAfterUpdate
+  assert.match(m23, /ensureCollabSession\?\.\(turn\.surfaceKey\)/);
+  assert.match(m23, /ensureBlueprintSession\?\.\(turn\.surfaceKey\)/);
+  assert.match(m2592, /a\.surface === "collab" \|\| a\.surface === "blueprint"/);
+});
+
+test("lossless update preserves Blueprint, Workflows, queued follow-up messages, early pre-step-1 turns, /goal, and MCP multi-tunnel without mutating settings", () => {
+  const bp = read("recovered/shared/blueprint.mjs");
+  const wa = read("recovered/shared/work-automation.mjs");
+  const bpJs = read("recovered/standalone/resources/app/extensions/allde/media/task-workbench/blueprint.js");
+  const wfJs = read("recovered/standalone/resources/app/extensions/allde/media/task-workbench/workflows.js");
+  const m177 = read("recovered/esm/000-extension.js/module-0177.mjs");
+  const m2592 = read("recovered/esm/027-workbench.desktop.main.js/module-2592.mjs");
+  const m23 = read("recovered/esm/000-extension.js/module-0023.mjs");
+  const m114 = read("recovered/esm/000-extension.js/module-0114.mjs");
+
+  // 1. Blueprint preserves running state & queued notes on update suspend and skips pause() during update dispose
+  assert.match(bp, /const isUpdateResume = Boolean\(updateTicket && updateTicket\.surface === 'blueprint'\);/);
+  assert.match(bp, /if \(updateSuspended\) \{[\s\S]*?n\.state = 'running';/);
+  assert.match(bp, /captureUpdateState\(\)/);
+  assert.match(bp, /ensureNodeSession\(bpNodeKey\)/);
+  assert.match(bp, /if \(!isUpdateShutdown\) pause\(\);/);
+
+  // 2. Work/Automations/Workflows preserve view state and auto-resume active flows & automations
+  assert.match(wa, /ensureBlueprintSession\(bpNodeKey\)/);
+  assert.match(wa, /activeFlowRuns/);
+  assert.match(wa, /activeAutoRuns/);
+  assert.match(wa, /blueprintViewState/);
+  assert.match(bpJs, /boot\.initialView/);
+  assert.match(wfJs, /postMessage:\s*msg => vscode\.postMessage\(msg\)/);
+
+  // 3. Normal Chat preserves early pre-step-1 turns (freshRestart), queued messages, /goal round, and Antigravity turns
+  assert.match(m177, /earlyActiveTurns/);
+  assert.match(m177, /freshRestart:\s*true/);
+  assert.match(m177, /antigravityResume:\s*true/);
+  assert.match(m177, /const isGoalPrompt = request\.command === 'goal'/);
+  assert.match(m177, /goalState:\s*\{/);
+  assert.match(m2592, /allde\.chat\.capturePendingRequests/);
+  assert.match(m2592, /allde\.chat\.restorePendingRequests/);
+  assert.match(m23, /allde\.chat\.capturePendingRequests/);
+  assert.match(m23, /allde\.chat\.restorePendingRequests/);
+
+  // 4. MCP Bridge drains in-flight external work and preserves primary=OFF + extraExits without mutating tunnelProvider
+  assert.match(m23, /bridge\.mcpTransport\.hasUpdateWork\(\)/);
+  assert.match(m23, /bridge\.startWithExtrasOnly\(savedExtras\)/);
+  assert.match(m114, /async startWithExtrasOnly\(extraProviders = \[\]\)/);
+});
+
+test("E2E behavioral verification: Blueprint update suspend preserves running state, queued notes, and skips user-message duplication on resume", async () => {
+  const { default: Module, createRequire } = await import("node:module");
+  const realRequire = createRequire(import.meta.url);
+  const vscodeMock = {
+    workspace: { isTrusted: true, workspaceFolders: [], getConfiguration: () => ({ get: (_k, d) => d }), onDidChangeConfiguration: () => ({ dispose() {} }) },
+    window: { state: { focused: true }, showInformationMessage: async () => void 0, showWarningMessage: async () => void 0, showErrorMessage: async () => void 0, onDidChangeWindowState: () => ({ dispose() {} }) },
+    commands: { registerCommand: () => ({ dispose() {} }), executeCommand: async () => void 0 },
+    Uri: { file: (p) => ({ fsPath: p, scheme: "file", path: p.replace(/\\/g, "/"), toString: () => `file://${p}` }), parse: (s) => ({ fsPath: s, toString: () => s }) }
+  };
+  const origLoad = Module._load;
+  Module._load = function (req, parent, isMain) {
+    if (req === "vscode") return vscodeMock;
+    return origLoad.call(this, req, parent, isMain);
+  };
+  const prevRequire = globalThis.require;
+  globalThis.require = (id) => (id === "vscode" ? vscodeMock : realRequire(id));
+  try {
+  const { createBlueprint } = await import("../recovered/shared/blueprint.mjs");
+  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "allde-bp-update-e2e-"));
+  try {
+    const rootDir = path.join(dir, "proj");
+    await fsp.mkdir(rootDir, { recursive: true });
+    vscodeMock.workspace.workspaceFolders = [{ uri: { fsPath: rootDir } }];
+    const stateMap = new Map();
+    const savedProj = {
+      id: "bp_test_lossless",
+      title: "测试蓝图",
+      goal: "做个小游戏",
+      root: rootDir,
+      nextSeq: 1,
+      structSeq: 1,
+      nextProposalSeq: 1,
+      model: { vendor: "allde", id: "gpt-6.3-astra", name: "gpt-6.3-astra" },
+      readOnly: false,
+      proposals: [],
+      nodes: [{
+        id: "n0",
+        number: "N0",
+        name: "主节点",
+        task: "做个小游戏",
+        readOnly: false,
+        state: "ready",
+        requestCount: 0,
+        messages: [],
+        files: [],
+        tools: []
+      }]
+    };
+    stateMap.set("allde.blueprint.projects.v1", [savedProj]);
+    let hooks = null;
+    const makeBp = (resId) => createBlueprint({
+      context: {
+        storageUri: { fsPath: path.join(dir, "storage") },
+        globalStorageUri: { fsPath: path.join(dir, "global") },
+        workspaceState: {
+          get: (k, d) => (stateMap.has(k) ? stateMap.get(k) : d),
+          update: async (k, v) => { stateMap.set(k, v); }
+        }
+      },
+      service: { read: () => ({ personaLibrary: [], personaSelection: {} }) },
+      notify: () => {},
+      log: () => {},
+      workspaceRootPath: () => rootDir,
+      bridge: {
+        blueprintChat: {
+          setNodeTurnHooks(h) { hooks = h; },
+          async nodeSession(spec) {
+            if (spec.op === "ensure") return { resource: resId };
+            return { ok: true };
+          }
+        }
+      }
+    });
+    const bp = makeBp("vscode-chat-session://local/bp-live-1");
+    await bp.handle({ op: "open", id: "bp_test_lossless" });
+    assert.ok(hooks?.beginTurn);
+
+    // 1. Start normal turn -> user message recorded once, state becomes running
+    const turn1 = hooks.beginTurn("bp_test_lossless:n0", { request: { prompt: "你做个游戏，别参考乙游的" } });
+    const snap1 = bp.snapshotFor("bp_test_lossless");
+    assert.equal(snap1.current.nodes[0].state, "running");
+    assert.equal(snap1.current.nodes[0].messages.length, 1);
+
+    // 2. Simulate source update suspend -> state MUST remain 'running', NOT 'paused'
+    globalThis.__ocUpdatingShutdown = true;
+    try {
+      await turn1.onFinish({ canceled: false, updateSuspended: true, error: "", answer: "", model: null });
+      const snapSuspended = bp.snapshotFor("bp_test_lossless");
+      assert.equal(snapSuspended.current.nodes[0].state, "running");
+      const captured = bp.captureUpdateState();
+      assert.equal(captured.currentProjectId, "bp_test_lossless");
+      bp.dispose();
+      // dispose() during update shutdown must NOT flip state to stopping/paused
+      assert.equal(stateMap.get("allde.blueprint.projects.v1")[0].nodes[0].state, "running");
+
+      // 3. Simulate post-restart resume with updateTicket -> must NOT duplicate user message
+      globalThis.__ocUpdatingShutdown = false;
+      const bp2 = makeBp("vscode-chat-session://local/bp-live-2");
+      bp2.restoreUpdateState(captured);
+      const ensured = await bp2.ensureNodeSession("bp_test_lossless:n0");
+      assert.equal(ensured.resource, "vscode-chat-session://local/bp-live-2");
+      const turn2 = hooks.beginTurn("bp_test_lossless:n0", {
+        request: { prompt: "你做个游戏，别参考乙游的" },
+        updateTicket: { surface: "blueprint", surfaceKey: "bp_test_lossless:n0", bpResume: true }
+      });
+      const snapResumed = bp2.snapshotFor("bp_test_lossless");
+      assert.equal(snapResumed.current.nodes[0].state, "running");
+      assert.equal(snapResumed.current.nodes[0].messages.length, 1, "resumed turn must not duplicate user message");
+      await turn2.onFinish({ canceled: false, error: "", answer: "已完成太空射击游戏原型。", model: null });
+      const snapDone = bp2.snapshotFor("bp_test_lossless");
+      assert.equal(snapDone.current.nodes[0].state, "done");
+      assert.equal(snapDone.current.nodes[0].messages.length, 2);
+      bp2.dispose();
+    } finally {
+      globalThis.__ocUpdatingShutdown = false;
+    }
+  } finally {
+    await fsp.rm(dir, { recursive: true, force: true });
+  }
+  } finally {
+    Module._load = origLoad;
+    globalThis.require = prevRequire;
+  }
 });

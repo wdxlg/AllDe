@@ -4247,6 +4247,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
   ocCostEnsureCommand(context); // 恢复历史对话时无需先发出新请求才能读取已保存的单轮消耗
   const checkpointStore = new AgentCheckpointStore(context, output2);
   const ocActiveTurns = /* @__PURE__ */ new Map();
+  const earlyActiveTurns = /* @__PURE__ */ new Map();
   const updateStops = new Map();
   const dutyUpdateMap = new Map();
   let draining = false, handlers = 0;
@@ -4283,6 +4284,36 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       if (lease && entry?.manualLease === lease && (!entry.claimed || entry.finished)) pending.delete(key);
     })
   );
+  const syncCollabUpdateTurn = async (turn) => {
+    const rawSpeakers = Array.isArray(turn.collabState?.speakers) ? turn.collabState.speakers : [];
+    const syncedSpeakers = [];
+    for (const sp of rawSpeakers) {
+      if (!sp || !sp.memberId) continue;
+      if (sp.freshRestart || sp.dutyTaskId || sp.antigravityResume || !sp.checkpointId) {
+        syncedSpeakers.push(sp);
+        continue;
+      }
+      const cp = await checkpointStore.load(sp.checkpointId, sp.modelId, sp.workspaceRoot);
+      if (cp && (!sp.nextStep || cp.checkpoint.nextStep >= sp.nextStep)) {
+        syncedSpeakers.push({ ...sp, nextStep: cp.checkpoint.nextStep, createdAt: cp.checkpoint.createdAt, pendingQuestionCount: cp.checkpoint.pendingQuestions?.length ?? 0 });
+      } else if (sp.freshRestartAllowed) {
+        syncedSpeakers.push({ ...sp, freshRestart: true, checkpointId: void 0 });
+      } else {
+        syncedSpeakers.push(sp);
+      }
+    }
+    return { ...turn, collabState: { ...(turn.collabState || {}), speakers: syncedSpeakers }, savedAt: Date.now() };
+  };
+  const buildEarlyFallbackTurn = (entry) => ({
+    requestId: entry.requestId,
+    sessionResource: entry.sessionResource,
+    ...(entry.surface && entry.surface !== "chat" ? { surface: entry.surface, surfaceKey: entry.surfaceKey } : {}),
+    ...(entry.surface === "collab" ? { collabResume: true, collabState: { earlySuspend: true, speakers: [] } } : {}),
+    ...(entry.surface === "blueprint" ? { bpResume: true } : {}),
+    ...(entry.antigravity ? { antigravityResume: true } : { freshRestart: true }),
+    vendor: entry.vendor || "", modelId: entry.modelId || "", providerModelId: entry.providerModelId || "",
+    workspaceRoot: entry.workspaceRoot || "", savedAt: Date.now()
+  });
   globalThis.__ocChatUpdateBridge = {
     beginDrain() { updateStops.clear(); dutyUpdateMap.clear(); draining = true; globalThis.__ocSourceUpdateDraining = true; },
     async suspendForUpdate(preservedDuty = []) {
@@ -4303,7 +4334,21 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     },
     async verify(turn) {
       if (!turn || !turn.requestId) return false;
-      if (turn.dutyTaskId) return Boolean(turn.sessionResource && typeof turn.dutyTaskId === 'string');
+      if (turn.dutyTaskId) return Boolean((turn.sessionResource || turn.surfaceKey) && typeof turn.dutyTaskId === 'string');
+      if (turn.freshRestart === true || turn.antigravityResume === true) {
+        return Boolean(turn.sessionResource || turn.surfaceKey);
+      }
+      if (turn.surface === "collab" && turn.collabResume === true) {
+        if (!turn.surfaceKey) return false;
+        const speakers = Array.isArray(turn.collabState?.speakers) ? turn.collabState.speakers : [];
+        for (const sp of speakers) {
+          if (sp?.checkpointId && !sp.freshRestart && !sp.dutyTaskId && !sp.antigravityResume) {
+            const cp = await checkpointStore.load(sp.checkpointId, sp.modelId, sp.workspaceRoot);
+            if (!cp || cp.checkpoint.nextStep !== sp.nextStep || cp.checkpoint.createdAt !== sp.createdAt) return false;
+          }
+        }
+        return true;
+      }
       if (!turn.checkpointId || !turn.createdAt) return false;
       const cp = await checkpointStore.load(turn.checkpointId, turn.modelId, turn.workspaceRoot);
       return !!cp && cp.checkpoint.nextStep === turn.nextStep && cp.checkpoint.createdAt === turn.createdAt &&
@@ -4323,6 +4368,10 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       if (this.activeCount() && !opts?.allowFallback) throw new Error('仍有对话正在运行，已推迟更新。');
       const verifyOrSync = async (turn) => {
         if (!turn || !turn.requestId) return null;
+        if (turn.surface === "collab" && turn.collabResume === true) {
+          const syncedCollab = await syncCollabUpdateTurn(turn);
+          if (await this.verify(syncedCollab)) return syncedCollab;
+        }
         if (await this.verify(turn)) return turn;
         if (!turn.dutyTaskId && turn.checkpointId && turn.modelId && turn.workspaceRoot) {
           const cp = await checkpointStore.load(turn.checkpointId, turn.modelId, turn.workspaceRoot);
@@ -4340,6 +4389,10 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
             }
           }
         }
+        if (turn.freshRestartAllowed === true && (turn.sessionResource || turn.surfaceKey)) {
+          const fresh = { ...turn, freshRestart: true, checkpointId: void 0, savedAt: Date.now() };
+          if (await this.verify(fresh)) return fresh;
+        }
         output2.appendLine(`[extension] update handoff skipped unverified turn session=${turn.sessionResource || 'unknown'} cp=${turn.checkpointId || 'none'} step=${turn.nextStep ?? 'none'}`);
         return null;
       };
@@ -4347,14 +4400,17 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       const collect = async () => {
         const candidates = new Map();
         for (const [sr, turn] of updateStops.entries()) {
-          if (sr && turn?.requestId) candidates.set(sr, turn);
+          if ((sr || turn?.surfaceKey) && turn?.requestId) candidates.set(turn.surfaceKey || sr, turn);
         }
         if (opts?.allowFallback) {
           for (const entry of ocActiveTurns.values()) {
             const snap = entry?.getSnapshot?.();
-            if (snap?.sessionResource && snap?.requestId && !candidates.has(snap.sessionResource)) {
-              candidates.set(snap.sessionResource, snap);
-            }
+            const k = snap?.surfaceKey || snap?.sessionResource;
+            if (k && snap?.requestId && !candidates.has(k)) candidates.set(k, snap);
+          }
+          for (const entry of earlyActiveTurns.values()) {
+            const k = entry?.surfaceKey || entry?.sessionResource;
+            if (k && entry?.requestId && !candidates.has(k)) candidates.set(k, buildEarlyFallbackTurn(entry));
           }
         }
         for (const [sr, turn] of candidates.entries()) {
@@ -4659,12 +4715,22 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     }
     const textMerge = branchPlan?.kind === "merge" && !codeMergeRound;
     const ocThisSessionRes = ocSessionResourceString(request?.sessionResource);
+    const turnSurface = bpTurn ? "blueprint" : collabTurn ? "collab" : "chat";
+    const turnSurfaceKey = bpTurn
+      ? String(bpTurn.nodeKey || parallelScope?.bpNodeKey || blueprintNodeResources.get(ocThisSessionRes) || "")
+      : collabTurn
+        ? String(collabTurn.collabKey || collabChatResources.get(ocThisSessionRes) || "")
+        : "";
     const ticket = parallelScope?.updateTicket;
-    const pendingUpdateCpId = ticket?.checkpointId;
-    if (ticket && (branchPlan || ticket.sessionResource !== ocThisSessionRes || request.id !== ticket.requestId || ocNormDir(ticket.workspaceRoot) !== ocNormDir(workspaceRoot3) || ticket.modelId !== effectiveModel || ticket.providerModelId !== (selectedProviderModelId || '') || ticket.vendor !== (selectedVendor || ''))) {
+    const isFreshRestartTicket = Boolean(ticket?.freshRestart === true);
+    const pendingUpdateCpId = isFreshRestartTicket ? void 0 : ticket?.checkpointId;
+    if (ticket && !isFreshRestartTicket && (branchPlan || (!ticket.collabSpeaker && ticket.sessionResource !== ocThisSessionRes) || request.id !== ticket.requestId || ocNormDir(ticket.workspaceRoot) !== ocNormDir(workspaceRoot3) || ticket.modelId !== effectiveModel || ticket.providerModelId !== (selectedProviderModelId || '') || ticket.vendor !== (selectedVendor || ''))) {
       return { errorDetails: { message: '原请求、模型或工作目录已变化，已停止自动恢复，未重放任务。' } };
     }
-    const resumeRequested = !branchPlan && (Boolean(pendingUpdateCpId) || isCheckpointResumePrompt(prompt));
+    if (ticket && isFreshRestartTicket && (branchPlan || (!ticket.collabSpeaker && ticket.sessionResource !== ocThisSessionRes) || request.id !== ticket.requestId)) {
+      return { errorDetails: { message: '原请求已变化，已停止自动恢复，未重放任务。' } };
+    }
+    const resumeRequested = !branchPlan && !isFreshRestartTicket && (Boolean(pendingUpdateCpId) || isCheckpointResumePrompt(prompt));
     const historyCheckpointId = pendingUpdateCpId || (resumeRequested ? checkpointIdFromHistory(chatContext) : void 0);
     const loadedCheckpoint = historyCheckpointId ? await checkpointStore.load(historyCheckpointId, effectiveModel, workspaceRoot3) : void 0;
     // checkpoint-fallback-20261218: 自动更新恢复（ticket）仍严格校验，失效就停下，绝不自动重放原请求；
@@ -4672,10 +4738,13 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     if (historyCheckpointId && ticket && (!loadedCheckpoint || ticket.createdAt !== loadedCheckpoint.checkpoint.createdAt || ticket.nextStep !== loadedCheckpoint.checkpoint.nextStep)) {
       return { errorDetails: { message: '检查点缺失、过期或与当前环境不符，未从头执行。请核对文件和命令结果后再决定是否重新开始。' } };
     }
-    if (ticket && !ticket.dutyTaskId && (!loadedCheckpoint ||
+    if (ticket && !ticket.dutyTaskId && !isFreshRestartTicket && (!loadedCheckpoint ||
       (ticket.residentProof && (!ticket.validated || !ticket.residentNonce || loadedCheckpoint.checkpoint.residentNonce !== ticket.residentNonce)) ||
       (ticket.pendingQuestionCount ?? 0) !== (loadedCheckpoint.checkpoint.pendingQuestions?.length ?? 0))) {
       return { errorDetails: { message: '检查点缺失、过期或与当前环境不符，未从头执行。请核对文件和命令结果后再决定是否重新开始。' } };
+    }
+    if (ticket && isFreshRestartTicket) {
+      ticket.accepted = true;
     }
     if (historyCheckpointId && !loadedCheckpoint) {
       output2.appendLine(`[native-chat] checkpoint=${historyCheckpointId} missing/expired/mismatched; resume prompt handled as a normal message`);
@@ -4964,9 +5033,25 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         if (checkpointWrite === pendingWrite) break;
       }
     };
+    let ocToolsExecutedCount = 0;
+    let ocGoalStateRef = null;
+    const buildStopDescriptor = (extra = {}) => ({
+      requestId: request.id,
+      sessionResource: ocThisSessionRes,
+      ...(turnSurface !== "chat" ? { surface: turnSurface, surfaceKey: turnSurfaceKey } : {}),
+      ...(turnSurface === "blueprint" ? { bpResume: true } : {}),
+      ...(collabTurn?.memberId ? { collabMemberId: collabTurn.memberId, collabSpeaker: true } : {}),
+      vendor: selectedVendor || '',
+      modelId: effectiveModel,
+      providerModelId: selectedProviderModelId || '',
+      workspaceRoot: workspaceRoot3,
+      ...(ocGoalStateRef ? { goalState: { ...ocGoalStateRef } } : {}),
+      savedAt: Date.now(),
+      ...extra
+    });
     const recordUpdateStopFallback = async () => {
       if (!ocThisSessionRes || !request?.id) return false;
-      if (updateStops.get(ocThisSessionRes)?.requestId) return true;
+      if (!collabTurn && updateStops.get(ocThisSessionRes)?.requestId) return true;
       let meta = checkpointPersisted && lastSaved ? lastSaved : void 0;
       if (!meta) {
         const diskCp = await checkpointStore.load(checkpointId, effectiveModel, workspaceRoot3).catch(() => void 0);
@@ -4980,12 +5065,18 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           checkpointPersisted = true;
         }
       }
-      if (!meta) return false;
-      updateStops.set(ocThisSessionRes, {
-        requestId: request.id, sessionResource: ocThisSessionRes, checkpointId,
-        vendor: selectedVendor || '', modelId: effectiveModel, providerModelId: selectedProviderModelId || '',
-        workspaceRoot: workspaceRoot3, ...meta, savedAt: Date.now()
-      });
+      if (!meta) {
+        if (ocToolsExecutedCount === 0 && toolHistory.entries.length === 0) {
+          const freshStop = buildStopDescriptor({ freshRestart: true });
+          if (collabTurn) return freshStop;
+          updateStops.set(ocThisSessionRes, freshStop);
+          return true;
+        }
+        return false;
+      }
+      const stop = buildStopDescriptor({ checkpointId, ...meta });
+      if (collabTurn) return stop;
+      updateStops.set(ocThisSessionRes, stop);
       return true;
     };
     const recovery = !ocIsFloatBallTemp && !backgroundRun && !branchPlan && !request.command && !pastedImages.length && !ticket && ocThisSessionRes && request.id &&
@@ -5004,6 +5095,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           const mergedUsage = ocMergeTurnUsageStats(ocPriorTurnUsage, collectTurnUsageStats(ocLiveRef?.items));
           return mergedUsage ? { turnUsage: mergedUsage } : {};
         })() : {}),
+        ...(ocGoalStateRef ? { goalState: { ...ocGoalStateRef } } : {}),
         ...(!codeWorktree && !backgroundRun && !ocIsFloatBallTemp ? { turnChanges: ocTurnChanges.exportSnapshot() } : {})
       };
       const version = ++checkpointVersion;
@@ -5034,25 +5126,25 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     if (ocActiveTurnKey) {
       ocActiveTurns.set(ocActiveTurnKey, {
         sessionResource: ocThisSessionRes,
+        surface: turnSurface,
+        surfaceKey: turnSurfaceKey,
         getCheckpointWrite: () => checkpointWrite,
         getSnapshot: () => {
+          if (collabTurn) return null;
           if (ocDutyTurn && request?.id) {
             const d = dutyUpdateMap.get(ocThisSessionRes);
             if (d?.taskId) {
-              return { requestId: request.id, sessionResource: ocThisSessionRes, dutyTaskId: d.taskId, dutyName: d.dutyName || '',
-                vendor: selectedVendor || '', modelId: effectiveModel, providerModelId: selectedProviderModelId || '',
-                workspaceRoot: workspaceRoot3, savedAt: Date.now() };
+              return buildStopDescriptor({ dutyTaskId: d.taskId, dutyName: d.dutyName || '' });
             }
           }
           if (!request?.id) return null;
           if (!checkpointPersisted || !lastSaved) {
-            return { requestId: request.id, sessionResource: ocThisSessionRes, checkpointId,
-              vendor: selectedVendor || '', modelId: effectiveModel, providerModelId: selectedProviderModelId || '',
-              workspaceRoot: workspaceRoot3, savedAt: Date.now() };
+            return buildStopDescriptor({
+              checkpointId,
+              ...(ocToolsExecutedCount === 0 && toolHistory.entries.length === 0 ? { freshRestartAllowed: true } : {})
+            });
           }
-          return { requestId: request.id, sessionResource: ocThisSessionRes, checkpointId,
-            vendor: selectedVendor || '', modelId: effectiveModel, providerModelId: selectedProviderModelId || '',
-            workspaceRoot: workspaceRoot3, ...lastSaved, savedAt: Date.now() };
+          return buildStopDescriptor({ checkpointId, ...lastSaved });
         }
       });
     }
@@ -5303,9 +5395,12 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       }
       const ocGoalConfig = vscode19.workspace.getConfiguration("allde.goal");
       const ocGoalMax = ocGoal ? goalMaxRounds(ocGoal, ocGoalConfig.get("maxRounds")) : 0;
-      let ocRoundPrompt = ocGoal ? goalRoundPrompt(ocGoal, 1, ocGoalMax) : void 0;
+      const ocResumedGoalState = ocGoal ? (resumedCheckpoint?.checkpoint?.goalState || ticket?.goalState || null) : null;
+      const ocGoalStartRound = ocGoal && Number.isInteger(ocResumedGoalState?.round) && ocResumedGoalState.round >= 1 ? ocResumedGoalState.round : 1;
+      if (ocGoal) ocGoalStateRef = { round: ocGoalStartRound, max: ocGoalMax, check: ocGoal.check || "", goal: ocGoal.goal };
+      let ocRoundPrompt = ocGoal ? goalRoundPrompt(ocGoal, ocGoalStartRound, ocGoalMax) : void 0;
       let ocRoundHistory;
-      if (ocGoal) stream.progress(`目标循环：${Number.isFinite(ocGoalMax) ? `最多 ${ocGoalMax} 轮` : "不限轮数，直到完成或你停止"}${ocGoal.check ? `，每轮后运行验收 ${ocGoal.check}` : "，由模型以 GOAL_DONE 确认完成"}`);
+      if (ocGoal && !ocResumedGoalState) stream.progress(`目标循环：${Number.isFinite(ocGoalMax) ? `最多 ${ocGoalMax} 轮` : "不限轮数，直到完成或你停止"}${ocGoal.check ? `，每轮后运行验收 ${ocGoal.check}` : "，由模型以 GOAL_DONE 确认完成"}`);
       const ocDutyModelTurn = ocDutyTurn || effectiveRuntimeModel?.providerKey === "oc-duty";
       if (ocDutyModelTurn && ocCompactOnly) {
         stream.markdown("当前使用的是值守模型（外部持久会话，自动按增量续接对话），无需也不会触发上下文压缩。");
@@ -5836,6 +5931,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         }
         ocLiveTurnTrack(ocLive, item);
         try { surfaceTurn?.onTrace?.(item); } catch {}
+        if (item.type === "tool_call" || item.type === "tool_result") ocToolsExecutedCount += 1;
         if (item.type === "model_delta" || item.type === "tool_call_delta" || item.type === "tool_call" || item.type === "model_thinking_delta") ocGroupOutputStarted = true;
         if (item.type === "model_delta") {
           if (token.isCancellationRequested) return;
@@ -6002,7 +6098,8 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         restoringQuestions: new Set(resumedCheckpoint?.checkpoint.pendingQuestions?.map(q => q.callId)),
         shouldParkUpdateQuestions: () => draining && updateYield && !token.isCancellationRequested,
         isYieldRequested: () => {
-          if (!draining || !ocActiveTurnKey || !request.id || request.command || /^\s*\//.test(prompt)) return chatContext?.yieldRequested === true;
+          const isGoalCmd = Boolean(ocGoal || request?.command === "goal" || /^\s*\/goal\b/i.test(prompt));
+          if (!draining || !ocActiveTurnKey || !request.id || (!isGoalCmd && (request.command || /^\s*\//.test(prompt)))) return chatContext?.yieldRequested === true;
           updateYield = true;
           return true;
         },
@@ -6028,13 +6125,12 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           if ((updateYield || draining || globalThis.__ocUpdatingShutdown) && ocDutyTurn && ocThisSessionRes && request?.id && (!token.isCancellationRequested || draining || globalThis.__ocUpdatingShutdown)) {
             const dStop = dutyUpdateMap.get(ocThisSessionRes);
             if (dStop?.taskId) {
-              const stop = { requestId: request.id, sessionResource: ocThisSessionRes, dutyTaskId: dStop.taskId, dutyName: dStop.dutyName || '',
-                vendor: selectedVendor || '', modelId: effectiveModel, providerModelId: selectedProviderModelId || '',
-                workspaceRoot: workspaceRoot3, savedAt: Date.now() };
-              updateStops.set(ocThisSessionRes, stop);
+              const stop = buildStopDescriptor({ dutyTaskId: dStop.taskId, dutyName: dStop.dutyName || '' });
+              if (!collabTurn) updateStops.set(ocThisSessionRes, stop);
               // update-lossless-20261226: keep task card alive across update_restart instead of marking it interrupted.
               stream.progress('已保留值守 AI 执行任务，正在切换新版并自动续接。');
               return { metadata: { allde: true, [CHAT_TASK_OWNER_METADATA_KEY]: chatTaskOwnerId, ...branchMetadata(), ...serializedToolHistory(),
+                ...(collabTurn ? { __ocCollabSpeakerStop: stop } : {}),
                 alldeUpdateDutyTask: dStop.taskId, [ALLDE_CHECKPOINT_REASON_METADATA_KEY]: 'update_restart' } };
             }
           }
@@ -6043,20 +6139,24 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
               persistCheckpoint(result.checkpoint);
             }
             await drainCheckpointWrites();
-            const stop = { requestId: request.id, sessionResource: ocThisSessionRes, checkpointId,
-              vendor: selectedVendor || '', modelId: effectiveModel, providerModelId: selectedProviderModelId || '',
-              workspaceRoot: workspaceRoot3, ...lastSaved, savedAt: Date.now() };
+            const stop = buildStopDescriptor({ checkpointId, ...lastSaved });
             const verifiedStop = checkpointPersisted && lastSaved && await globalThis.__ocChatUpdateBridge.verify(stop);
             const safe = Boolean(verifiedStop && stop.nextStep === boundaryStep);
+            let speakerStopOut = verifiedStop ? stop : null;
             if ((draining || globalThis.__ocUpdatingShutdown) && ocThisSessionRes && request?.id) {
-              if (verifiedStop) updateStops.set(ocThisSessionRes, stop);
-              else await recordUpdateStopFallback();
+              if (verifiedStop) {
+                if (!collabTurn) updateStops.set(ocThisSessionRes, stop);
+              } else {
+                const fb = await recordUpdateStopFallback();
+                if (collabTurn && fb && typeof fb === "object") speakerStopOut = fb;
+              }
             }
-            const resumable = Boolean(verifiedStop || (ocThisSessionRes && updateStops.get(ocThisSessionRes)?.requestId));
+            const resumable = Boolean(verifiedStop || speakerStopOut || (ocThisSessionRes && updateStops.get(ocThisSessionRes)?.requestId));
             if (!safe && !resumable) finishChatPlaceholder(false);
             if (safe || resumable) stream.progress(stop.pendingQuestionCount ? '已保存待答问题，更新后在本对话继续提问。若更新取消，请发送“继续”。' : '已保存执行进度，正在切换新版并自动续接。');
             return { ...(!safe && !resumable ? { errorDetails: { message: '无法验证最新检查点。已暂停，请先核对最后一次操作。' } } : {}),
               metadata: { allde: true, [CHAT_TASK_OWNER_METADATA_KEY]: chatTaskOwnerId, ...branchMetadata(), ...serializedToolHistory(),
+                ...(collabTurn && speakerStopOut ? { __ocCollabSpeakerStop: speakerStopOut } : {}),
                 ...result?.contextCheckpoint ? { alldeContextCheckpoint: result.contextCheckpoint } : {},
                 ...(safe || resumable ? { alldeUpdateCheckpoint: checkpointId, [ALLDE_CHECKPOINT_ID_METADATA_KEY]: checkpointId,
                   [ALLDE_CHECKPOINT_RECOVERABLE_METADATA_KEY]: true, [ALLDE_CHECKPOINT_REASON_METADATA_KEY]: 'update_restart' } : {}) } };
@@ -6094,8 +6194,9 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       if (ocGoal) {
         const ocGoalHistory = Array.isArray(history) ? [...history] : [];
         const ocCheckTimeoutMs = Math.max(10, Number(ocGoalConfig.get("checkTimeoutSeconds", 600)) || 600) * 1e3;
-        for (let ocRound = 1; ; ocRound += 1) {
-          if (token.isCancellationRequested || result?.status !== "completed") break;
+        for (let ocRound = ocGoalStartRound; ; ocRound += 1) {
+          ocGoalStateRef = { round: ocRound, max: ocGoalMax, check: ocGoal.check || "", goal: ocGoal.goal };
+          if (token.isCancellationRequested || result?.status !== "completed" || draining || globalThis.__ocUpdatingShutdown) break;
           let ocVerdict;
           if (ocGoal.check) {
             stream.progress(`第 ${ocRound} 轮结束，运行验收：${ocGoal.check}`);
@@ -6104,7 +6205,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
             ocVerdict = goalSelfVerdict(result?.answer);
           }
           output2.appendLine(`[goal] round=${ocRound}/${ocGoalMax} ok=${ocVerdict.ok} ${ocVerdict.summary}`);
-          if (ocVerdict.canceled || token.isCancellationRequested) break;
+          if (ocVerdict.canceled || token.isCancellationRequested || draining || globalThis.__ocUpdatingShutdown) break;
           if (ocVerdict.ok) {
             stream.markdown(`\n\n> 目标完成：第 ${ocRound} 轮，${ocVerdict.summary}。`);
             break;
@@ -6118,7 +6219,19 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           ocGoalHistory.push({ role: "user", content: ocRoundPrompt }, { role: "assistant", content: String(result?.answer ?? "") });
           ocRoundHistory = ocGoalHistory.slice();
           ocRoundPrompt = goalRoundPrompt(ocGoal, ocRound + 1, ocGoalMax, ocVerdict);
+          ocGoalStateRef = { round: ocRound + 1, max: ocGoalMax, check: ocGoal.check || "", goal: ocGoal.goal };
           result = await ocRunAgentOnce();
+          if ((updateYield || ((draining || globalThis.__ocUpdatingShutdown) && result?.yielded)) && boundaryStep) {
+            if (result?.checkpoint && typeof result.checkpoint === "object") persistCheckpoint(result.checkpoint);
+            await drainCheckpointWrites();
+            const stop = buildStopDescriptor({ checkpointId, ...lastSaved });
+            if (checkpointPersisted && lastSaved && await globalThis.__ocChatUpdateBridge.verify(stop)) updateStops.set(ocThisSessionRes, stop);
+            else await recordUpdateStopFallback();
+            stream.progress("已保存目标循环执行进度，正在切换新版并自动续接。");
+            return { metadata: { allde: true, [CHAT_TASK_OWNER_METADATA_KEY]: chatTaskOwnerId, ...branchMetadata(), ...serializedToolHistory(),
+              alldeUpdateCheckpoint: checkpointId, [ALLDE_CHECKPOINT_ID_METADATA_KEY]: checkpointId,
+              [ALLDE_CHECKPOINT_RECOVERABLE_METADATA_KEY]: true, [ALLDE_CHECKPOINT_REASON_METADATA_KEY]: "update_restart" } };
+          }
         }
       }
       } finally {
@@ -6180,6 +6293,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       if (token.isCancellationRequested) {
         if (globalThis.__ocUpdatingShutdown === true || draining) {
           const recorded = await recordUpdateStopFallback();
+          const speakerStop = collabTurn && recorded && typeof recorded === "object" ? recorded : null;
           output2.appendLine(`[native-chat] paused for source update restart; preserving checkpoint=${checkpointPersisted ? checkpointId : "none"} recorded=${recorded}`);
           return {
             metadata: {
@@ -6187,10 +6301,13 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
               [CHAT_TASK_OWNER_METADATA_KEY]: chatTaskOwnerId,
               ...branchMetadata(),
               ...autoBranchMetadata(),
+              ...(speakerStop ? { __ocCollabSpeakerStop: speakerStop } : {}),
               ...checkpointPersisted ? {
                 alldeUpdateCheckpoint: checkpointId,
                 [ALLDE_CHECKPOINT_ID_METADATA_KEY]: checkpointId,
                 [ALLDE_CHECKPOINT_RECOVERABLE_METADATA_KEY]: true,
+                [ALLDE_CHECKPOINT_REASON_METADATA_KEY]: "update_restart"
+              } : recorded ? {
                 [ALLDE_CHECKPOINT_REASON_METADATA_KEY]: "update_restart"
               } : {},
               ...result?.contextCheckpoint ? { alldeContextCheckpoint: result.contextCheckpoint } : {},
@@ -6335,15 +6452,16 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         if (globalThis.__ocUpdatingShutdown === true || draining || isUpdateSuspendErr) {
           const dStop = ocDutyTurn ? dutyUpdateMap.get(ocThisSessionRes) : null;
           let recorded = false;
+          let speakerStopOut = null;
           if (dStop?.taskId && ocThisSessionRes && request?.id) {
-            updateStops.set(ocThisSessionRes, {
-              requestId: request.id, sessionResource: ocThisSessionRes, dutyTaskId: dStop.taskId, dutyName: dStop.dutyName || '',
-              vendor: selectedVendor || '', modelId: effectiveModel, providerModelId: selectedProviderModelId || '',
-              workspaceRoot: workspaceRoot3, savedAt: Date.now()
-            });
+            const dutyStopObj = buildStopDescriptor({ dutyTaskId: dStop.taskId, dutyName: dStop.dutyName || '' });
+            if (collabTurn) speakerStopOut = dutyStopObj;
+            else updateStops.set(ocThisSessionRes, dutyStopObj);
             recorded = true;
           } else {
-            recorded = await recordUpdateStopFallback();
+            const fb = await recordUpdateStopFallback();
+            if (collabTurn && fb && typeof fb === "object") { speakerStopOut = fb; recorded = true; }
+            else recorded = Boolean(fb);
           }
           output2.appendLine(`[native-chat] interrupted by source update restart; preserving checkpoint=${checkpointPersisted ? checkpointId : (dStop?.taskId || "none")} recorded=${recorded}`);
           return {
@@ -6352,6 +6470,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
               [CHAT_TASK_OWNER_METADATA_KEY]: chatTaskOwnerId,
               ...branchMetadata(),
               ...autoBranchMetadata(),
+              ...(collabTurn && speakerStopOut ? { __ocCollabSpeakerStop: speakerStopOut } : {}),
               ...dStop?.taskId ? {
                 alldeUpdateDutyTask: dStop.taskId,
                 [ALLDE_CHECKPOINT_REASON_METADATA_KEY]: "update_restart"
@@ -6359,6 +6478,8 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
                 alldeUpdateCheckpoint: checkpointId,
                 [ALLDE_CHECKPOINT_ID_METADATA_KEY]: checkpointId,
                 [ALLDE_CHECKPOINT_RECOVERABLE_METADATA_KEY]: true,
+                [ALLDE_CHECKPOINT_REASON_METADATA_KEY]: "update_restart"
+              } : recorded ? {
                 [ALLDE_CHECKPOINT_REASON_METADATA_KEY]: "update_restart"
               } : {},
               ...(result?.contextCheckpoint || error2?.contextCheckpoint) ? { alldeContextCheckpoint: result?.contextCheckpoint ?? error2.contextCheckpoint } : {},
@@ -6649,6 +6770,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       collabStateHandler = typeof onStateChange === 'function' ? onStateChange : null;
     }
   };
+  try { globalThis.__ocInstallCollabHooks?.(); } catch {}
   context.subscriptions.push(
     vscode19.commands.registerCommand('allde.collab.bindSessionResource', info => {
       if (info?.resource && info?.key) {
@@ -6735,18 +6857,41 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     if (sr && blueprintInputs.has(sr)) return submitBlueprint(request, stream, token, blueprintInputs.get(sr));
     if (ticket) {
       if (ticket.residentProof && !ticket.validated) return { errorDetails: { message: '常驻恢复尚未通过原会话校验，未执行请求。' } };
-      if (ticket.claimed || ticket.expires <= Date.now() || !vscode19.workspace.isTrusted || request.command || /^\s*\//.test(request.prompt || '') || request.model?.vendor === ANTIGRAVITY_VENDOR) {
+      const isGoalPrompt = request.command === 'goal' || /^\s*\/goal\b/i.test(request.prompt || '');
+      const isCollabOrBpTicket = ticket.surface === 'collab' || ticket.surface === 'blueprint';
+      const allowCmd = isGoalPrompt || isCollabOrBpTicket;
+      const allowAntigravity = ticket.antigravityResume === true || ticket.surface === 'collab';
+      if (ticket.claimed || ticket.expires <= Date.now() || !vscode19.workspace.isTrusted || (!allowCmd && (request.command || /^\s*\//.test(request.prompt || ''))) || (!allowAntigravity && request.model?.vendor === ANTIGRAVITY_VENDOR)) {
         return { errorDetails: { message: '恢复凭据已使用、已过期或会话发生变化，已停止自动执行。' } };
       }
       ticket.claimed = true;
     }
     updateStops.delete(sr);
+    const earlyCollabKey = !bpNodeKey && sr ? collabChatResources.get(sr) : void 0;
+    const earlySurface = bpNodeKey ? "blueprint" : earlyCollabKey ? "collab" : "chat";
+    const earlySurfaceKey = bpNodeKey || earlyCollabKey || "";
+    const earlyKey = sr && request?.id ? `${sr}::${request.id}` : "";
+    if (earlyKey && !globalThis.__ocFloatBallTemporaryResources?.has?.(sr)) {
+      earlyActiveTurns.set(earlyKey, {
+        sessionResource: sr,
+        requestId: request.id,
+        surface: earlySurface,
+        surfaceKey: earlySurfaceKey,
+        vendor: typeof request?.model?.vendor === "string" ? request.model.vendor : "",
+        modelId: typeof request?.model?.id === "string" ? request.model.id : "",
+        providerModelId: typeof request?.model?.id === "string" ? request.model.id : "",
+        workspaceRoot: "",
+        antigravity: request?.model?.vendor === ANTIGRAVITY_VENDOR,
+        startedAt: Date.now()
+      });
+    }
     handlers++;
     try { globalThis.__ocUpdatePerformanceStatusBar?.(); } catch {}
     try {
       return await handleTurn(request, chatContext, stream, token, ticket, bpNodeKey);
     }
     finally {
+      if (earlyKey) earlyActiveTurns.delete(earlyKey);
       handlers--;
       try { globalThis.__ocUpdatePerformanceStatusBar?.(); } catch {}
       if (ticket) {
@@ -6820,17 +6965,49 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     return fallbackModel;
   };
   const handleCollabTurn = async (collabKey, request, chatContext, stream, token, ticket) => {
+    const collabSr = ocSessionResourceString(request?.sessionResource);
+    const isUpdatingNow = () => Boolean(draining || globalThis.__ocUpdatingShutdown === true);
     let plan = null;
     try {
       plan = await collabTurnPlanner(collabKey, {
-        sessionResource: ocSessionResourceString(request?.sessionResource),
+        sessionResource: collabSr,
         request,
         chatContext,
         stream,
-        token
+        token,
+        updateTicket: ticket
       });
     } catch (err) {
+      if (isUpdatingNow() && collabSr && request?.id) {
+        updateStops.set(collabSr, {
+          requestId: request.id,
+          sessionResource: collabSr,
+          surface: "collab",
+          surfaceKey: collabKey,
+          collabResume: true,
+          freshRestart: true,
+          collabState: { earlySuspend: true, speakers: [] },
+          savedAt: Date.now()
+        });
+        return { metadata: { allde: true, collab: true, [ALLDE_CHECKPOINT_REASON_METADATA_KEY]: "update_restart", alldeUpdateCollab: collabKey } };
+      }
       return { errorDetails: { message: err instanceof Error ? err.message : String(err) }, metadata: { allde: true, collab: true } };
+    }
+    if (isUpdatingNow() && collabSr && request?.id && (!plan || token.isCancellationRequested)) {
+      updateStops.set(collabSr, {
+        requestId: request.id,
+        sessionResource: collabSr,
+        surface: "collab",
+        surfaceKey: collabKey,
+        collabResume: true,
+        freshRestart: true,
+        collabState: { earlySuspend: true, speakers: [] },
+        savedAt: Date.now()
+      });
+      return { metadata: { allde: true, collab: true, [ALLDE_CHECKPOINT_REASON_METADATA_KEY]: "update_restart", alldeUpdateCollab: collabKey } };
+    }
+    if (ticket && ticket.surface === "collab") {
+      ticket.accepted = true;
     }
     if (!plan) return runRequest(request, chatContext, stream, token, { updateTicket: ticket, rawStream: stream });
     if (plan.error) return { errorDetails: { message: String(plan.error) }, metadata: { allde: true, collab: true } };
@@ -6839,6 +7016,70 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       return { metadata: { allde: true, collab: true } };
     }
     const queue = Array.isArray(plan.speakers) ? [...plan.speakers] : [];
+    const speakerTicketByMember = new Map();
+    if (ticket?.surface === "collab" && Array.isArray(ticket.collabState?.speakers)) {
+      for (const s of ticket.collabState.speakers) {
+        if (s?.memberId) {
+          speakerTicketByMember.set(String(s.memberId), {
+            ...s,
+            sessionResource: collabSr,
+            requestId: request.id,
+            collabSpeaker: true,
+            claimed: true,
+            expires: Date.now() + 60000
+          });
+        }
+      }
+    }
+    let collabUpdateSuspended = false;
+    const serializeRemainingSpeaker = (s, stopMeta = null) => ({
+      memberId: String(s?.memberId || ""),
+      isLeader: Boolean(s?.isLeader),
+      parallel: Boolean(s?.parallel),
+      isDelegatedWorker: Boolean(s?.isDelegatedWorker),
+      coordinatorId: typeof s?.coordinatorId === "string" ? s.coordinatorId : "",
+      relayDepth: Number.isInteger(s?.relayDepth) ? s.relayDepth : 0,
+      assignedTask: s?.assignedTask && typeof s.assignedTask === "object" ? { title: String(s.assignedTask.title || ""), goal: String(s.assignedTask.goal || ""), by: String(s.assignedTask.by || "") } : null,
+      callback: Boolean(s?.callback),
+      ...(stopMeta && typeof stopMeta === "object" ? {
+        checkpointId: stopMeta.checkpointId,
+        nextStep: stopMeta.nextStep,
+        createdAt: stopMeta.createdAt,
+        pendingQuestionCount: stopMeta.pendingQuestionCount,
+        dutyTaskId: stopMeta.dutyTaskId,
+        dutyName: stopMeta.dutyName,
+        freshRestart: stopMeta.freshRestart === true,
+        antigravityResume: stopMeta.antigravityResume === true,
+        vendor: stopMeta.vendor || "",
+        modelId: stopMeta.modelId || "",
+        providerModelId: stopMeta.providerModelId || "",
+        workspaceRoot: stopMeta.workspaceRoot || ""
+      } : { freshRestart: true })
+    });
+    const recordCollabSuspend = (suspendedItems) => {
+      if (!collabSr || !request?.id) return;
+      collabUpdateSuspended = true;
+      const remainingList = [
+        ...suspendedItems,
+        ...queue.filter((q) => q && !q.noteMessage && q.memberId).map((q) => serializeRemainingSpeaker(q, null))
+      ];
+      updateStops.set(collabSr, {
+        requestId: request.id,
+        sessionResource: collabSr,
+        surface: "collab",
+        surfaceKey: collabKey,
+        collabResume: true,
+        vendor: typeof request?.model?.vendor === "string" ? request.model.vendor : "",
+        modelId: typeof request?.model?.id === "string" ? request.model.id : "",
+        providerModelId: typeof request?.model?.id === "string" ? request.model.id : "",
+        collabState: {
+          isDm: Boolean(plan.isDm),
+          speakers: remainingList,
+          ...(plan.updateMeta && typeof plan.updateMeta === "object" ? plan.updateMeta : {})
+        },
+        savedAt: Date.now()
+      });
+    };
     const usages = [];
     const editStatsList = [];
     let anyEditStatsUnavailable = false;
@@ -7131,18 +7372,26 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
             try {
               const m = await resolveCollabSpeakerModel(b.modelRef, request.model);
               const rq = m === request.model ? request : { ...request, model: m };
+              const spTicket = speakerTicketByMember.get(String(b.memberId || ""));
+              if (spTicket) speakerTicketByMember.delete(String(b.memberId || ""));
+              const bWithKey = { ...b, collabKey };
               if (rq?.model?.vendor === ANTIGRAVITY_VENDOR) {
                 const cwd = b.effectiveRoot || await resolveConversationWorkspace(request?.sessionResource) || b.root || (globalThis.__ocActiveFolder?.() ?? vscode19.workspace.workspaceFolders?.[0])?.uri.fsPath || process.cwd();
                 res = await runAntigravityTurn({ request: rq, stream: s, token, cwd, persona: typeof b.personaOverride === "string" ? b.personaOverride : "" });
               } else {
-                res = await runRequest(rq, chatContext, s, token, { updateTicket: ticket, collabTurn: b, rawStream: s });
+                res = await runRequest(rq, chatContext, s, token, { updateTicket: spTicket, collabTurn: bWithKey, rawStream: s });
               }
               if (res?.errorDetails?.message) { err = String(res.errorDetails.message); }
             } catch (e) {
               err = e instanceof Error ? e.message : String(e);
             }
+            const spUpdateSuspended = Boolean(isUpdatingNow() || res?.metadata?.[ALLDE_CHECKPOINT_REASON_METADATA_KEY] === "update_restart" || res?.metadata?.__ocCollabSpeakerStop);
             const run = memberRuns[i];
             closeOpenThinking(run);
+            if (spUpdateSuspended) {
+              if (run.timer) { clearTimeout(run.timer); run.timer = void 0; }
+              return { res, err: "", suspended: true };
+            }
             for (const item of run.timeline) {
               if (item.kind === "tool" && item.status === "running") item.status = err ? "error" : "completed";
             }
@@ -7159,6 +7408,19 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
             return { res, err };
           });
           const outs = await Promise.all(runs.map((p) => p.catch((e) => ({ err: String(e) }))));
+          const anyBatchSuspended = isUpdatingNow() || outs.some((o) => o?.suspended || o?.res?.metadata?.[ALLDE_CHECKPOINT_REASON_METADATA_KEY] === "update_restart");
+          if (anyBatchSuspended) {
+            const suspendedSpeakers = [];
+            for (let i = 0; i < batch.length; i++) {
+              const b = batch[i], o = outs[i] || {};
+              const stopMeta = o.res?.metadata?.__ocCollabSpeakerStop || null;
+              if (o.suspended || stopMeta || (!memberRuns[i].answer.trim() && !o.err)) {
+                suspendedSpeakers.push(serializeRemainingSpeaker(b, stopMeta));
+              }
+            }
+            recordCollabSuspend(suspendedSpeakers);
+            break;
+          }
           for (let i = 0; i < batch.length; i++) {
             const b = batch[i], o = outs[i] || {};
             if (o.err) lastError = o.err;
@@ -7216,17 +7478,32 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         let spRes;
         let spErr = "";
         try {
+          const spTicket = speakerTicketByMember.get(String(sp.memberId || ""));
+          if (spTicket) speakerTicketByMember.delete(String(sp.memberId || ""));
+          const spWithKey = { ...sp, collabKey };
           if (speakerRequest?.model?.vendor === ANTIGRAVITY_VENDOR) {
             const agyCwd = sp.effectiveRoot || await resolveConversationWorkspace(request?.sessionResource) || sp.root || (globalThis.__ocActiveFolder?.() ?? vscode19.workspace.workspaceFolders?.[0])?.uri.fsPath || require("node:os").homedir();
             spRes = await runAntigravityTurn({ request: speakerRequest, stream: captureStream, token, cwd: agyCwd, persona: typeof sp.personaOverride === "string" ? sp.personaOverride : "" });
+            if (isUpdatingNow()) {
+              recordCollabSuspend([serializeRemainingSpeaker(sp, { antigravityResume: true, vendor: ANTIGRAVITY_VENDOR, modelId: speakerRequest.model.id, providerModelId: speakerRequest.model.id, workspaceRoot: agyCwd })]);
+              break;
+            }
           } else {
-            spRes = await runRequest(speakerRequest, chatContext, captureStream, token, { updateTicket: ticket, collabTurn: sp, rawStream: baseStream });
+            spRes = await runRequest(speakerRequest, chatContext, captureStream, token, { updateTicket: spTicket, collabTurn: spWithKey, rawStream: baseStream });
+          }
+          if (isUpdatingNow() || spRes?.metadata?.[ALLDE_CHECKPOINT_REASON_METADATA_KEY] === "update_restart" || spRes?.metadata?.__ocCollabSpeakerStop) {
+            recordCollabSuspend([serializeRemainingSpeaker(sp, spRes?.metadata?.__ocCollabSpeakerStop || null)]);
+            break;
           }
           if (spRes?.errorDetails?.message) spErr = String(spRes.errorDetails.message);
           if (spRes?.metadata?.[ALLDE_TURN_USAGE_METADATA_KEY]) usages.push(spRes.metadata[ALLDE_TURN_USAGE_METADATA_KEY]);
           noteCollabEditMeta(spRes?.metadata);
           lastResult = spRes || lastResult;
         } catch (err) {
+          if (isUpdatingNow()) {
+            recordCollabSuspend([serializeRemainingSpeaker(sp, null)]);
+            break;
+          }
           spErr = err instanceof Error ? err.message : String(err);
           lastError = spErr;
           if (!headerEmitted) {
@@ -7252,6 +7529,17 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           output2.appendLine(`[collab] speaker onFinish failed: ${errFin instanceof Error ? errFin.message : String(errFin)}`);
         }
       }
+      if (collabUpdateSuspended) {
+        try { await ocImg.drain(); } catch {}
+        return {
+          metadata: {
+            allde: true,
+            collab: true,
+            alldeUpdateCollab: collabKey,
+            [ALLDE_CHECKPOINT_REASON_METADATA_KEY]: "update_restart"
+          }
+        };
+      }
       if (!hasExternalOutput && !token.isCancellationRequested && lastDelegatedReplies.length) {
         for (const item of lastDelegatedReplies) {
           emitExternalHeader(item.sp);
@@ -7275,7 +7563,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         }
       };
     } finally {
-      try { await plan.onTurnComplete?.({ canceled: token.isCancellationRequested, error: lastError, ran }); } catch {}
+      try { await plan.onTurnComplete?.({ canceled: token.isCancellationRequested && !collabUpdateSuspended, updateSuspended: collabUpdateSuspended, error: lastError, ran }); } catch {}
     }
   };
   const handleTurn = async (request, chatContext, stream, token, ticket, bpNodeKey) => {
@@ -7292,7 +7580,8 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         bpTurn = chatTaskBridge?.blueprintChat?.beginNodeTurn?.(bpNodeKey, {
           sessionResource: ocSessionResourceString(request?.sessionResource),
           request,
-          token
+          token,
+          updateTicket: ticket
         }) ?? null;
       } catch (errBp) {
         const msgBp = errBp instanceof Error ? errBp.message : String(errBp);
@@ -7336,6 +7625,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       }
     }
     const parallelScope = { updateTicket: ticket, bpTurn, rawStream };
+    if (bpNodeKey) parallelScope.bpNodeKey = bpNodeKey;
     const child = runtime.agentChats?.forResource(ocSessionResourceString(request?.sessionResource));
     if (ticket && child) return { errorDetails: { message: '无法将主对话检查点交给子代理。' } };
     if (child && (child.runId || child.team)) {
@@ -7381,7 +7671,26 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         {
           const ocImgA = ocLocalizeRemoteImages(stream);
           try {
+            if (ticket?.antigravityResume) ticket.accepted = true;
             bpFinalResult = await runAntigravityTurn({ request, stream: ocImgA.stream, token, cwd: agyCwd, persona: agyPersona });
+            if ((draining || globalThis.__ocUpdatingShutdown === true) && ocTurnSr && request?.id) {
+              updateStops.set(ocTurnSr, {
+                requestId: request.id,
+                sessionResource: ocTurnSr,
+                ...(bpNodeKey ? { surface: "blueprint", surfaceKey: bpNodeKey, bpResume: true } : {}),
+                antigravityResume: true,
+                vendor: ANTIGRAVITY_VENDOR,
+                modelId: String(request.model.id || ""),
+                providerModelId: String(request.model.id || ""),
+                workspaceRoot: agyCwd,
+                savedAt: Date.now()
+              });
+              bpFinalResult = {
+                ...(bpFinalResult && typeof bpFinalResult === "object" ? bpFinalResult : {}),
+                metadata: { ...(bpFinalResult?.metadata || {}), allde: true, [ALLDE_CHECKPOINT_REASON_METADATA_KEY]: "update_restart" }
+              };
+              return bpFinalResult;
+            }
             if (bpTurn?.expectPlanJson && bpEmittedMarkdown.trim()) {
               const planOut = bpTurn.transformPlanOutput?.(bpEmittedMarkdown, {
                 canceled: token.isCancellationRequested,
@@ -7454,9 +7763,11 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       finally { if (ocMirrorBuf) { try { ocMirror.done(ocMirrorBuf.join('')); } catch {} } }
     } finally {
       if (bpTurn) {
+        const bpUpdateSuspended = Boolean(draining || globalThis.__ocUpdatingShutdown === true || bpFinalResult?.metadata?.[ALLDE_CHECKPOINT_REASON_METADATA_KEY] === "update_restart");
         try {
           await bpTurn.onFinish?.({
-            canceled: token.isCancellationRequested,
+            canceled: token.isCancellationRequested && !bpUpdateSuspended,
+            updateSuspended: bpUpdateSuspended,
             error: bpFinalResult?.errorDetails?.message || bpThrownError || "",
             answer: bpEmittedMarkdown,
             prompt: String(request?.prompt ?? ""),

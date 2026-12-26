@@ -5,6 +5,7 @@ window.mountBlueprint = function (api) {
   const { $, el, icon, call, toast, openFile, selectTab } = api;
   const boot = api.boot || (typeof window !== 'undefined' && window.__ALLDE_BOOT_BP__) || {};
   const standalone = boot.standalone && typeof boot.standalone === 'object' ? boot.standalone : null;
+  const initialView = !standalone && boot.initialView && typeof boot.initialView === 'object' ? boot.initialView : null;
   const panelKey = typeof boot.panelKey === 'string' && boot.panelKey ? boot.panelKey : 'allde.workflows';
   const isStandaloneNode = standalone?.mode === 'node';
   const isStandaloneProject = standalone?.mode === 'project';
@@ -29,7 +30,16 @@ window.mountBlueprint = function (api) {
   summaryState.setAttribute('role', 'status');
   ui('info').replaceChildren(summaryState, summaryInfo);
 
-  let state, project, selected = isStandaloneNode ? (standalone.nodeId || null) : null, mode = 'plan', tab = 'chat', creating = false, sending = false;
+  let state, project, selected = isStandaloneNode ? (standalone.nodeId || null) : (initialView?.nodeId || null), mode = initialView?.mode || 'plan', tab = initialView?.tab || 'chat', creating = Boolean(initialView?.creating), sending = false;
+  let lastBpUpdateViewSig = '';
+  const reportBlueprintView = () => {
+    if (standalone || !api.postMessage) return;
+    const payload = { type: 'blueprintViewState', projectId: project?.id || initialView?.projectId || '', nodeId: selected || '', mode, tab, creating: !!creating };
+    const sig = JSON.stringify(payload);
+    if (sig === lastBpUpdateViewSig) return;
+    lastBpUpdateViewSig = sig;
+    try { api.postMessage(payload); } catch {}
+  };
   let panelVisible = true;
   let modalAction = null, lastRequest = '', lastLog = null, clip = null;
   let persistTimer, fitFrame;
@@ -1962,6 +1972,7 @@ window.mountBlueprint = function (api) {
       ui('recent').title = label;
       ui('recent').setAttribute('aria-label', home ? label : `切换蓝图：${label}`);
     }
+    reportBlueprintView();
 
     const shapeKey = JSON.stringify([
       nodes().map(n => n.id),

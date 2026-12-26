@@ -1675,6 +1675,7 @@ $('bp-replay').onclick = () => {
 const board = window.mountBlueprint?.({
   openBlueprint, enterMotion,
   boot: window.__ALLDE_BOOT_BP__ || {},
+  postMessage: msg => vscode.postMessage(msg),
   $, el, svg, icon, call, toast, openFile, copy, dur, selectTab, zoomControls, taskProgress, pickHistory, canvasViews, persist,
   // Reading a reply must not fetch model-supplied image URLs or local files.
   markdown: text => RX?.markdown(text, { host: rxHost, inlineImages: false }) || el('p', 'bp-text', text),

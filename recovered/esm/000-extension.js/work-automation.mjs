@@ -710,11 +710,17 @@ export function registerWorkAndAutomations(context, bridge, output) {
       await ensureTask();
     } catch (error) { log('调度出错：' + (error?.message || error)); }
   }
+  let updateResumedFlowIds = new Set();
+  let latestBlueprintView = null;
   async function startup() {
     const info = installInfo();
     if (info && process.platform === 'win32') { try { scheduler.writePointer(info); } catch (error) { log('pointer.json 写入失败：' + error.message); } }
     heartbeatInstance();
-    try { const n = flows.recoverInterrupted(r => activeFlows.has(r.id) || instanceStillAlive(r.instanceId, r.pid, r.startedAt)); if (n > 0 && !headless) void vscode.window.showInformationMessage(`有 ${n} 个工作流运行因 AllDe 关闭而中断，可以从中断的步骤续跑。`, '续跑…').then(a => { if (a) void pickResume(true); }); } catch (error) { log('工作流中断恢复失败：' + error.message); }
+    try {
+      const n = flows.recoverInterrupted(r => activeFlows.has(r.id) || instanceStillAlive(r.instanceId, r.pid, r.startedAt));
+      const remainingManual = Math.max(0, n - updateResumedFlowIds.size);
+      if (remainingManual > 0 && !headless) void vscode.window.showInformationMessage(`有 ${remainingManual} 个工作流运行因 AllDe 关闭而中断，可以从中断的步骤续跑。`, '续跑…').then(a => { if (a) void pickResume(true); });
+    } catch (error) { log('工作流中断恢复失败：' + error.message); }
     holder = store.acquireLock(instanceId, { headless, version: vscode.version });
     if (holder) {
       store.recoverInterrupted(r => activeRuns.has(r.id) || (instanceStillAlive(r.instanceId, r.pid, r.startedAt) && Date.now() - Date.parse(r.startedAt) < ((r.timeoutMinutes || 20) + 10) * 60000));
@@ -1236,6 +1242,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
     }
     mountWorkbenchPanel(panel, page, {
       panelKey: page === 'workflows' ? 'allde.workflows' : undefined,
+      ...(page === 'workflows' && opts.initialBlueprintView ? { initialBlueprintView: opts.initialBlueprintView } : {}),
       onDispose() {
         if (panels.get(page) !== panel) return;
         panels.delete(page);
@@ -1277,7 +1284,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
       ? `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${rc.img}; ${rc.media}; style-src ${panel.webview.cspSource} 'nonce-${nonce}'; font-src ${panel.webview.cspSource}; script-src 'nonce-${nonce}' ${rc.script}; ${rc.worker}; ${rc.frame}; ${rc.connect}; object-src 'none'; base-uri 'none'">`
       : `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${panel.webview.cspSource} data:; style-src ${panel.webview.cspSource} 'nonce-${nonce}'; font-src ${panel.webview.cspSource}; script-src 'nonce-${nonce}'; connect-src 'none'; object-src 'none'; base-uri 'none'">`;
     const fontFace = font ? `<style nonce="${nonce}">@font-face{font-family:"codicon";font-display:block;src:url("${font}") format("truetype")}</style>` : '';
-    const bpBootPayload = page === 'workflows' ? { panelKey: opts.panelKey || 'allde.workflows', ...(opts.standalone ? { standalone: opts.standalone } : {}) } : null;
+    const bpBootPayload = page === 'workflows' ? { panelKey: opts.panelKey || 'allde.workflows', ...(opts.standalone ? { standalone: opts.standalone } : {}), ...(opts.initialBlueprintView ? { initialView: opts.initialBlueprintView } : {}) } : null;
     const bootScript = (page === 'work' || page === 'automations')
       ? `<script nonce="${nonce}">window.__ALLDE_BOOT__=${safeBootJson(snapshot(page))};</script>`
       : bpBootPayload
@@ -1302,6 +1309,16 @@ export function registerWorkAndAutomations(context, bridge, output) {
     panel.onDidDispose(() => { opts.onDispose?.(); });
     panel.webview.onDidReceiveMessage(async message => {
       if (!message || typeof message !== 'object') return;
+      if (message.type === 'blueprintViewState' && page === 'workflows' && !opts.standalone) {
+        latestBlueprintView = {
+          projectId: typeof message.projectId === 'string' ? message.projectId : '',
+          nodeId: typeof message.nodeId === 'string' ? message.nodeId : '',
+          mode: typeof message.mode === 'string' ? message.mode : 'plan',
+          tab: typeof message.tab === 'string' ? message.tab : 'chat',
+          creating: Boolean(message.creating)
+        };
+        return;
+      }
       if (message.type === 'ready') {
         // 先把页面数据发过去，模型和工具列表（外部 MCP 可能较慢）随后补上，避免页面一直空白。
         if (!opts.standalone) post(page);
@@ -1446,6 +1463,13 @@ export function registerWorkAndAutomations(context, bridge, output) {
     }
   };
   const workAutoUpdateState = {
+    async ensureBlueprintSession(bpNodeKey) {
+      try {
+        return await blueprintHost().ensureNodeSession?.(bpNodeKey) || null;
+      } catch {
+        return null;
+      }
+    },
     capture() {
       const openPages = [];
       for (const [page, p] of panels.entries()) {
@@ -1458,19 +1482,93 @@ export function registerWorkAndAutomations(context, bridge, output) {
           viewColumn: entry.panel?.viewColumn, active: entry.panel?.active === true, visible: entry.panel?.visible === true
         });
       }
-      return { openPages, standalone };
+      const activeFlowRuns = [];
+      for (const [runId, r] of activeFlows.entries()) {
+        if (runId) activeFlowRuns.push({ runId, workflowId: String(r?.workflowId || r?.run?.workflowId || '') });
+      }
+      const activeAutoRuns = [];
+      for (const [runId, r] of activeRuns.entries()) {
+        if (runId && r?.automationId) activeAutoRuns.push({ runId, automationId: String(r.automationId) });
+      }
+      let blueprintState = null;
+      try { blueprintState = blueprint?.captureUpdateState?.() || null; } catch {}
+      return {
+        openPages,
+        standalone,
+        rgFocus: rgFocus ? { ...rgFocus } : null,
+        blueprintView: latestBlueprintView ? { ...latestBlueprintView } : null,
+        blueprintState,
+        activeFlowRuns,
+        activeAutoRuns
+      };
     },
     async restore(saved) {
       if (!saved || typeof saved !== "object") return;
+      if (saved.rgFocus && typeof saved.rgFocus === 'object') {
+        rgFocus = { ...saved.rgFocus, at: Date.now() };
+      }
+      if (saved.blueprintView && typeof saved.blueprintView === 'object') {
+        latestBlueprintView = { ...saved.blueprintView };
+      }
+      if (saved.blueprintState && typeof saved.blueprintState === 'object') {
+        try { blueprintHost().restoreUpdateState?.(saved.blueprintState); } catch {}
+      }
       for (const item of Array.isArray(saved.openPages) ? saved.openPages : []) {
         if (item?.page && screens[item.page]) {
-          try { await open(item.page, { viewColumn: item.viewColumn, preserveFocus: !item.active }); } catch {}
+          try {
+            await open(item.page, {
+              viewColumn: item.viewColumn,
+              preserveFocus: !item.active,
+              ...(item.page === 'workflows' && saved.blueprintView ? { initialBlueprintView: saved.blueprintView } : {})
+            });
+          } catch {}
         }
       }
       for (const item of Array.isArray(saved.standalone) ? saved.standalone : []) {
         if (item?.projectId) {
           try { openStandaloneBlueprint({ mode: item.mode, projectId: item.projectId, nodeId: item.nodeId, title: item.title, viewColumn: item.viewColumn, preserveFocus: !item.active }); } catch {}
         }
+      }
+      const savedFlows = Array.isArray(saved.activeFlowRuns) ? saved.activeFlowRuns.filter(x => x?.runId) : [];
+      if (savedFlows.length) {
+        for (const item of savedFlows) updateResumedFlowIds.add(item.runId);
+        setTimeout(() => {
+          void (async () => {
+            await waitForModels(15000);
+            try { flows.recoverInterrupted(r => activeFlows.has(r.id) || instanceStillAlive(r.instanceId, r.pid, r.startedAt)); } catch {}
+            for (const item of savedFlows) {
+              try {
+                const prev = flows.readRunState(String(item.runId));
+                if (!prev || prev.status === 'ok' || activeFlows.has(prev.id)) continue;
+                const wfId = item.workflowId || prev.workflowId;
+                if (!wfId) continue;
+                const w = flows.get(wfId);
+                startWorkflow(w, { trigger: 'manual', resumeFrom: resumeTarget(prev.id, null) });
+                log(`更新后已自动续跑工作流「${w.name}」（原运行 ${prev.id}）。`);
+              } catch (err) {
+                log('更新后自动续跑工作流失败：' + (err?.message || err));
+              }
+            }
+          })();
+        }, 2500).unref?.();
+      }
+      const savedAutos = Array.isArray(saved.activeAutoRuns) ? saved.activeAutoRuns.filter(x => x?.automationId) : [];
+      if (savedAutos.length) {
+        setTimeout(() => {
+          void (async () => {
+            await waitForModels(15000);
+            for (const item of savedAutos) {
+              try {
+                const a = store.get(String(item.automationId));
+                if (!a) continue;
+                void enqueue(() => executeRun(a, Date.now(), { trigger: 'update_resume' }));
+                log(`更新后已自动续接自动化「${a.name}」。`);
+              } catch (err) {
+                log('更新后自动续接自动化失败：' + (err?.message || err));
+              }
+            }
+          })();
+        }, 3000).unref?.();
       }
     }
   };

@@ -16,11 +16,15 @@
   const PALETTE=['#4f8cff','#22b8a6','#f0a030','#e0607e','#9b7bf2','#4cbb5e','#e07a3c','#3fa7d6'];
   const saved=vscode.getState()||{};
   const standalone=window.__ALLDE_BOOT__?.standalone&&typeof window.__ALLDE_BOOT__.standalone==='object'?window.__ALLDE_BOOT__.standalone:null;
+  const initialView=window.__ALLDE_BOOT__?.initialView&&typeof window.__ALLDE_BOOT__.initialView==='object'?window.__ALLDE_BOOT__.initialView:null;
   let sequence=0,data=null,linkMode=null,linkFrom=null,selectedEdge=null,selectedNode=null,placeAfterSave=false,editing=null,deleteArmed=false,drag=null,localPos={},lastChatKey='',lastConvKey='';
   // 画布多选（selection）、管理连线时 Ctrl 多选的待连下级（pendingLinks）、视图平移缩放（view，按项目记住）
   let selection=new Set(),pendingLinks=new Set(),view={x:0,y:0,k:1},views=saved.views&&typeof saved.views==='object'?saved.views:{},spaceDown=false,pan=null,marquee=null,altZoomed=false,presetArm=null;
-  let page=standalone?(['chat','canvas','activity'].includes(saved.page)?saved.page:'chat'):(['chat','members','activity'].includes(saved.page)?saved.page:'canvas'),memberFilter='',channel=standalone?String(standalone.channel||'group'):(typeof saved.channel==='string'?saved.channel:'group');
+  const initPageCandidate=initialView?.page||saved.page;
+  const initChannelCandidate=typeof initialView?.channel==='string'&&initialView.channel?initialView.channel:(typeof saved.channel==='string'?saved.channel:'group');
+  let page=standalone?(['chat','canvas','activity'].includes(initPageCandidate)?initPageCandidate:'chat'):(['chat','members','activity','canvas'].includes(initPageCandidate)?initPageCandidate:'canvas'),memberFilter='',channel=standalone?String(standalone.channel||'group'):initChannelCandidate;
   const remember=()=>{if(data?.workspaceId)views[data.workspaceId]={x:Math.round(view.x),y:Math.round(view.y),k:+view.k.toFixed(3)};vscode.setState({page,channel,views});};
+  if(initialView)remember();
   if(standalone)document.body.classList.add('tc-standalone');
   // single-canvas: 不再弹操作提示/确认提示；只有真正的错误才显示，小条、右下角、几秒后自动消失
   function __ocArenaToast(el,msg,forceErr){
@@ -2298,7 +2302,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
   {const titleWrap=document.querySelector('#page-chat .tc-chat-title');if(titleWrap&&!standalone){titleWrap.title='中键在新页面打开此对话';titleWrap.addEventListener('mousedown',e=>{if(e.button===1)e.preventDefault();});titleWrap.addEventListener('auxclick',e=>{if(e.button!==1)return;e.preventDefault();e.stopPropagation();openStandaloneConv(channel);});}}
   $('refresh').onclick=()=>act('refresh',{},$('refresh')).catch(()=>{});
   let lastStateSig='';
-  window.addEventListener('message',event=>{const message=event.data;if(!message||typeof message!=='object')return;if(message.type==='selectChannel'&&message.channel){page='chat';channel=String(message.channel);lastChatKey='';lastConvKey='';if(data){try{render(data);}catch{}}return;}if(message.type==='state'){const sig=JSON.stringify(message.value);if(sig===lastStateSig)return;lastStateSig=sig;render(message.value);return;}if(message.type==='error'){notice(message.message,true);return;}if(message.type==='result'){const entry=pending.get(message.id);if(!entry)return;pending.delete(message.id);if(message.error)entry.reject(Error(message.error));else entry.resolve(message.value);}});
+  window.addEventListener('message',event=>{const message=event.data;if(!message||typeof message!=='object')return;if(message.type==='restoreView'){const nextPage=standalone?(['chat','canvas','activity'].includes(message.page)?message.page:page):(['chat','members','activity','canvas'].includes(message.page)?message.page:page);page=nextPage;if(!standalone&&typeof message.channel==='string'&&message.channel)channel=message.channel;lastChatKey='';lastConvKey='';remember();if(data){try{render(data);}catch{}}return;}if(message.type==='selectChannel'&&message.channel){page='chat';channel=String(message.channel);lastChatKey='';lastConvKey='';remember();if(data){try{render(data);}catch{}}return;}if(message.type==='state'){const sig=JSON.stringify(message.value);if(sig===lastStateSig)return;lastStateSig=sig;render(message.value);return;}if(message.type==='error'){notice(message.message,true);return;}if(message.type==='result'){const entry=pending.get(message.id);if(!entry)return;pending.delete(message.id);if(message.error)entry.reject(Error(message.error));else entry.resolve(message.value);}});
   if(window.__ALLDE_BOOT__?.state){try{lastStateSig=JSON.stringify(window.__ALLDE_BOOT__.state);render(window.__ALLDE_BOOT__.state);}catch{}}
   vscode.postMessage({type:'ready'});
 })();

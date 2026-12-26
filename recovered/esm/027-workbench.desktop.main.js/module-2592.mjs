@@ -1538,20 +1538,109 @@ CommandsRegistry.registerCommand("allde.chat.setSourceUpdateActive", (_accessor,
 });
 CommandsRegistry.registerCommand("allde.chat.flushBeforeUpdateQuit", async accessor => {
   const chatService = accessor.get(IChatService);
+  const commands = accessor.get(ICommandService);
   try {
     await Promise.race([
-      Promise.resolve(chatService.ocFlushAutoPersist?.(true)),
-      new Promise(r => setTimeout(r, 1500))
+      Promise.allSettled([
+        Promise.resolve(chatService.ocFlushAutoPersist?.(true)),
+        Promise.resolve(commands.executeCommand("allde.chat.blueprintNodeSession", { op: "flushAll" }))
+      ]),
+      new Promise(r => setTimeout(r, 2500))
     ]);
   } catch {}
   return true;
 });
-// update-lossless-20261226: capture & restore workbench layout, active chat session, unsent draft, scroll position, and active editor across source updates.
-CommandsRegistry.registerCommand("allde.chat.captureUpdateUiSnapshot", accessor => {
+// update-lossless-20261226: capture & restore queued/steering follow-up messages across source updates.
+CommandsRegistry.registerCommand("allde.chat.capturePendingRequests", accessor => {
+  const chatService = accessor.get(IChatService);
+  const out = [];
+  for (const model of chatService.chatModels?.get?.() ?? []) {
+    if (!model?.sessionResource) continue;
+    const pending = model.getPendingRequests?.();
+    if (!Array.isArray(pending) || !pending.length) continue;
+    const temp = model._ocTemporaryState && typeof model._ocTemporaryState === "object" ? model._ocTemporaryState : null;
+    const surface = temp?.collab ? "collab" : temp?.blueprint ? "blueprint" : "chat";
+    const surfaceKey = typeof temp?.key === "string" ? temp.key : "";
+    const requests = pending.map((p) => {
+      const text = String(p?.request?.message?.text || "").trim();
+      if (!text) return null;
+      return {
+        text,
+        kind: p?.kind === "steering" ? "steering" : "queued",
+        modelId: String(p?.sendOptions?.userSelectedModelId || p?.request?.modelId || ""),
+        modeKind: String(p?.sendOptions?.modeInfo?.kind || "agent")
+      };
+    }).filter(Boolean);
+    if (!requests.length) continue;
+    out.push({
+      sessionResource: model.sessionResource.toString(),
+      surface,
+      surfaceKey,
+      requests
+    });
+  }
+  return out;
+});
+CommandsRegistry.registerCommand("allde.chat.restorePendingRequests", async (accessor, items) => {
+  if (!Array.isArray(items) || !items.length) return { ok: true, restored: 0 };
+  const chatService = accessor.get(IChatService);
+  const commands = accessor.get(ICommandService);
+  const lms = accessor.get(ILanguageModelsService);
+  let restored = 0;
+  for (const entry of items) {
+    if (!entry || !Array.isArray(entry.requests) || !entry.requests.length) continue;
+    try {
+      let existing = null;
+      if ((entry.surface === "collab" || entry.surface === "blueprint") && entry.surfaceKey) {
+        const ensured = await commands.executeCommand("allde.chat.blueprintNodeSession", {
+          op: "ensure",
+          surface: entry.surface,
+          key: entry.surfaceKey,
+          ...(entry.serializedData ? { serializedData: entry.serializedData } : {})
+        }).catch(() => null);
+        if (ensured?.resource) existing = chatService.getSession(URI.parse(ensured.resource));
+      } else if (entry.sessionResource) {
+        const uri = URI.parse(entry.sessionResource);
+        existing = chatService.getSession(uri);
+        if (!existing && typeof chatService.acquireOrLoadSession === "function") {
+          const cts = new CancellationTokenSource();
+          try {
+            const ref = await chatService.acquireOrLoadSession(uri, "panel" /* Chat */, cts.token, "AllDe#updatePendingRestore");
+            if (ref) {
+              ocFbHold(ref);
+              existing = ref.object;
+            }
+          } finally {
+            cts.dispose();
+          }
+        }
+      }
+      if (!existing) continue;
+      for (const req of entry.requests) {
+        if (!req?.text) continue;
+        const opts = {
+          queue: req.kind === "steering" ? "steering" : "queued",
+          modeInfo: { isBuiltin: true, telemetryModeId: req.modeKind || "agent", kind: req.modeKind || "agent" }
+        };
+        if (req.modelId && lms.lookupLanguageModel?.(req.modelId)) {
+          opts.userSelectedModelId = req.modelId;
+        }
+        try {
+          await chatService.sendRequest(existing.sessionResource, req.text, opts);
+          restored += 1;
+        } catch {}
+      }
+    } catch {}
+  }
+  return { ok: true, restored };
+});
+// update-lossless-20261226: capture & restore workbench layout, active chat session, unsent draft, scroll position, embedded slots, and active editor across source updates.
+CommandsRegistry.registerCommand("allde.chat.captureUpdateUiSnapshot", async accessor => {
   const layoutService = accessor.get(IWorkbenchLayoutService);
   const widgetService = accessor.get(IChatWidgetService);
   const editorService = accessor.get(IEditorService);
   const editorGroupsService = accessor.get(IEditorGroupsService);
+  const commands = accessor.get(ICommandService);
   const layout = {};
   for (const partId of ["workbench.parts.sidebar", "workbench.parts.auxiliarybar", "workbench.parts.panel"]) {
     try { layout[partId] = layoutService.isVisible(partId); } catch {}
@@ -1563,6 +1652,7 @@ CommandsRegistry.registerCommand("allde.chat.captureUpdateUiSnapshot", accessor 
       const res = EditorResourceAccessor.getOriginalUri(ed) || ed.resource;
       return {
         typeId: String(ed.typeId || ""),
+        viewType: String(ed.viewType || ed.webview?.viewType || ""),
         name: String(ed.getName?.() || ""),
         resource: res ? res.toString() : "",
         isWebview: /webview/i.test(String(ed.typeId || "")),
@@ -1576,6 +1666,8 @@ CommandsRegistry.registerCommand("allde.chat.captureUpdateUiSnapshot", accessor 
     try {
       const sr = w?.viewModel?.sessionResource?.toString?.() || "";
       if (!sr) continue;
+      const temp = w?.viewModel?.model?._ocTemporaryState;
+      if (temp?.collab || temp?.blueprint) continue;
       const input = w.inputPart ?? w.input;
       const draft = String(input?.inputEditor?.getValue?.() || "");
       const modelId = String(w?.viewModel?.model?.inputModel?.state?.get?.()?.selectedModel?.identifier || "");
@@ -1600,13 +1692,19 @@ CommandsRegistry.registerCommand("allde.chat.captureUpdateUiSnapshot", accessor 
       });
     } catch {}
   }
-  return { version: 1, layout, activeEditor, widgets, savedAt: Date.now() };
+  let slots = [];
+  try {
+    const captured = await commands.executeCommand("allde.chat.blueprintNodeSession", { op: "captureSlots" });
+    if (Array.isArray(captured)) slots = captured;
+  } catch {}
+  return { version: 2, layout, activeEditor, widgets, slots, savedAt: Date.now() };
 });
 CommandsRegistry.registerCommand("allde.chat.restoreUpdateUiSnapshot", async (accessor, snap) => {
   if (!snap || typeof snap !== "object") return false;
   const layoutService = accessor.get(IWorkbenchLayoutService);
   const widgetService = accessor.get(IChatWidgetService);
   const editorService = accessor.get(IEditorService);
+  const commands = accessor.get(ICommandService);
   if (snap.layout && typeof snap.layout === "object") {
     for (const partId of ["workbench.parts.sidebar", "workbench.parts.auxiliarybar", "workbench.parts.panel"]) {
       if (typeof snap.layout[partId] !== "boolean") continue;
@@ -1617,29 +1715,50 @@ CommandsRegistry.registerCommand("allde.chat.restoreUpdateUiSnapshot", async (ac
       } catch {}
     }
   }
+  const applyWidgetUi = (w, entry) => {
+    if (!w || !entry) return;
+    const input = w.inputPart ?? w.input;
+    if (entry.draft && input && !String(input.inputEditor?.getValue?.() || "").trim()) {
+      try { input.setValue?.(entry.draft, false); } catch {}
+    }
+    setTimeout(() => {
+      try {
+        const list = w.tree ?? w.list;
+        if (!list) return;
+        if (entry.atBottom) {
+          list.scrollTop = Math.max(0, (list.scrollHeight || 0) - (list.renderHeight || 0));
+        } else if (typeof entry.scrollTop === "number" && Number.isFinite(entry.scrollTop)) {
+          list.scrollTop = Math.max(0, entry.scrollTop);
+        }
+      } catch {}
+    }, 350);
+  };
   const widgets = Array.isArray(snap.widgets) ? snap.widgets : [];
   const sidebarEntry = widgets.find((w) => !w.isEditor && w.visible) || widgets.find((w) => !w.isEditor);
   if (sidebarEntry?.sessionResource) {
     try {
       const uri = URI.parse(sidebarEntry.sessionResource);
       const w = await widgetService.openSession(uri, ChatViewPaneTarget, { preserveFocus: !sidebarEntry.isLastFocused });
-      if (w) {
-        const input = w.inputPart ?? w.input;
-        if (sidebarEntry.draft && input && !String(input.inputEditor?.getValue?.() || "").trim()) {
-          try { input.setValue?.(sidebarEntry.draft, false); } catch {}
-        }
-        setTimeout(() => {
-          try {
-            const list = w.tree ?? w.list;
-            if (!list) return;
-            if (sidebarEntry.atBottom) {
-              list.scrollTop = Math.max(0, (list.scrollHeight || 0) - (list.renderHeight || 0));
-            } else if (typeof sidebarEntry.scrollTop === "number" && Number.isFinite(sidebarEntry.scrollTop)) {
-              list.scrollTop = Math.max(0, sidebarEntry.scrollTop);
-            }
-          } catch {}
-        }, 350);
+      if (w) applyWidgetUi(w, sidebarEntry);
+    } catch {}
+  }
+  const editorEntries = widgets.filter((w) => w.isEditor && w.sessionResource);
+  if (editorEntries.length) {
+    const restoreEditorWidgets = () => {
+      for (const entry of editorEntries) {
+        try {
+          const uri = URI.parse(entry.sessionResource);
+          const w = widgetService.getWidgetBySessionResource?.(uri);
+          if (w) applyWidgetUi(w, entry);
+        } catch {}
       }
+    };
+    restoreEditorWidgets();
+    setTimeout(restoreEditorWidgets, 600);
+  }
+  if (Array.isArray(snap.slots) && snap.slots.length) {
+    try {
+      await commands.executeCommand("allde.chat.blueprintNodeSession", { op: "restoreSlotUi", slots: snap.slots });
     } catch {}
   }
   // Restore non-webview active file editor focus if user was focused on a file tab before update
@@ -1754,13 +1873,26 @@ CommandsRegistry.registerCommand("allde.chat.resumeAfterUpdate", async (accessor
   const rawRes = typeof a.sessionResource === "string" ? a.sessionResource.trim() : "";
   const text = String(a.text || "").trim();
   const seamless = a.seamless !== false;
-  if (!rawRes || (!seamless && !text)) return { ok: false, reason: "missing_args" };
+  if ((!rawRes && !a.surfaceKey) || (!seamless && !text)) return { ok: false, reason: "missing_args" };
   const chatService = accessor.get(IChatService);
   const widgetService = accessor.get(IChatWidgetService);
   const lms = accessor.get(ILanguageModelsService);
-  const uri = URI.parse(rawRes);
-  let existing = chatService.getSession(uri);
-  if (!existing && typeof chatService.acquireOrLoadSession === "function") {
+  const uri = rawRes ? URI.parse(rawRes) : void 0;
+  let existing = uri ? chatService.getSession(uri) : void 0;
+  if (!existing && (a.surface === "collab" || a.surface === "blueprint") && typeof a.surfaceKey === "string" && a.surfaceKey) {
+    const ensured = await residentCommands.executeCommand("allde.chat.blueprintNodeSession", {
+      op: "ensure",
+      surface: a.surface,
+      key: a.surfaceKey,
+      ...(typeof a.serializedData === "string" && a.serializedData ? { serializedData: a.serializedData } : {}),
+      ...(typeof a.root === "string" && a.root ? { root: a.root } : {}),
+      ...(a.model && typeof a.model === "object" ? { model: a.model } : {})
+    }).catch(() => null);
+    if (ensured?.resource) {
+      existing = chatService.getSession(URI.parse(ensured.resource));
+    }
+  }
+  if (!existing && uri && typeof chatService.acquireOrLoadSession === "function") {
     const cts = new CancellationTokenSource();
     try {
       const ref = await chatService.acquireOrLoadSession(uri, "panel" /* Chat */, cts.token, "AllDe#updateResume");
@@ -1780,8 +1912,8 @@ CommandsRegistry.registerCommand("allde.chat.resumeAfterUpdate", async (accessor
   const alreadyShownWidget = widgetService.getWidgetBySessionResource?.(existing.sessionResource);
   const focusedModel = widgetService.lastFocusedWidget?.viewModel?.model;
   const sidebarBusy = Boolean(focusedModel && focusedModel !== existing && (focusedModel.requestInProgress?.get?.() || focusedModel.hasActiveRequest?.get?.()));
-  // update-lossless-20261226: when preserveLayout is true, resume background sessions without hijacking the user's current sidebar/page.
-  if (!alreadyShownWidget && !sidebarBusy && a.preserveLayout !== true) {
+  // update-lossless-20261226: when preserveLayout is true or resuming embedded collab/blueprint sessions, do not hijack the user's current sidebar/page.
+  if (!alreadyShownWidget && !sidebarBusy && a.preserveLayout !== true && a.surface !== "collab" && a.surface !== "blueprint") {
     try {
       await widgetService.openSession(existing.sessionResource, ChatViewPaneTarget);
     } catch {}
@@ -1791,10 +1923,12 @@ CommandsRegistry.registerCommand("allde.chat.resumeAfterUpdate", async (accessor
   const target = ocRemoteChatTarget(chatService, widgetService, lms, existing.sessionResource);
   const lastReq = existing.getRequests?.()?.at?.(-1);
   const lastMeta = lastReq?.response?.result?.metadata;
-  const verifiedFallbackOk = Boolean(a.verifiedUpdateHandoff && !lastReq?.response?.result?.errorDetails && !lastMeta?.canceled);
+  const verifiedFallbackOk = Boolean(a.verifiedUpdateHandoff && (!lastReq?.response?.result?.errorDetails || lastReq?.response?.isCanceled) && !lastMeta?.canceled);
   const handoffMatched = a.dutyTaskId
     ? (lastMeta?.alldeUpdateDutyTask === a.dutyTaskId || verifiedFallbackOk)
-    : (Boolean(a.checkpointId) && (Boolean(a.residentProof) || lastMeta?.alldeUpdateCheckpoint === a.checkpointId || verifiedFallbackOk));
+    : (a.freshRestart || a.antigravityResume || a.collabResume || a.bpResume)
+      ? verifiedFallbackOk
+      : (Boolean(a.checkpointId) && (Boolean(a.residentProof) || lastMeta?.alldeUpdateCheckpoint === a.checkpointId || verifiedFallbackOk));
   if (seamless && (!a.requestId || lastReq?.id !== a.requestId || !handoffMatched)) {
     return { ok: false, reason: 'request_or_checkpoint_changed', terminal: true };
   }
@@ -1818,6 +1952,10 @@ CommandsRegistry.registerCommand("allde.chat.resumeAfterUpdate", async (accessor
       }
     }
   }
+  if (!modelId && a.surface === "collab") {
+    // Group collab speakers resolve their own member models inside handleCollabTurn; any selectable model satisfies dispatch.
+    modelId = target?.picked?.() || lms.getLanguageModelIds?.()?.find((id) => lms.lookupLanguageModel(id)?.isUserSelectable !== false) || "";
+  }
   if (seamless && !modelId) return { ok: false, reason: 'original_model_not_ready' };
   modelId ||= target?.picked?.() || "";
   if (modelId) {
@@ -1837,8 +1975,11 @@ CommandsRegistry.registerCommand("allde.chat.resumeAfterUpdate", async (accessor
     }) || !stillLast()) return {ok:false,reason:'resident_checkpoint_denied',terminal:true};
   }
   if (seamless) {
-    // 无缝续接：复用原用户消息与原回复气泡（preserveResponseContent=true 保留重启前已输出内容，不插入新用户消息）
-    opts.preserveResponseContent = true;
+    // 无缝续接：复用原用户消息与原回复气泡（preserveResponseContent=true 保留重启前已输出内容，不插入新用户消息；
+    // 若 freshRestart 且重启前尚未输出任何实质内容，则清空空占位后重新流式输出）
+    const existingMd = extractResponseMarkdown(lastReq);
+    const hasExistingParts = Boolean(existingMd && existingMd.trim()) || Boolean(lastReq?.response?.response?.value?.some?.((p) => p && (p.kind === "toolInvocationSerialized" || p.kind === "toolInvocation" || (p.kind === "thinking" && String(p.value || "").trim()))));
+    opts.preserveResponseContent = !a.freshRestart || hasExistingParts;
     const resendPromise = chatService.resendRequest(lastReq, opts, true);
     // Dispatch is not proof of restoration. Only the agent host can acknowledge that.
     void resendPromise.catch(() => console.warn('[AllDe] checkpoint dispatch failed; not replaying the request'));

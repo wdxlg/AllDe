@@ -992,6 +992,9 @@ export function registerAutomationWorkbench(context,bridge,output){
       roleName:eff.roleName||'',
       assignedTask:opts.assignedTask||null,
       isLeader:Boolean(isLeader),
+      coordinatorId:typeof opts.coordinatorId==='string'?opts.coordinatorId:'',
+      relayDepth:Number.isInteger(opts.relayDepth)?opts.relayDepth:0,
+      callback:Boolean(opts.callback),
       isDelegatedWorker:Boolean(!dm&&!isLeader&&(opts.assignedTask||opts.coordinatorId)),
       avatarMd:collabAvatarMd(eff),
       avatarInfo:collabAvatarInfo(eff),
@@ -1122,6 +1125,7 @@ export function registerAutomationWorkbench(context,bridge,output){
       if(!m)return null;
       const tid=m[1],ch=m[2];
       const text=String(ctx?.request?.prompt||'').trim();
+      const updateTicket=ctx?.updateTicket&&ctx.updateTicket.surface==='collab'?ctx.updateTicket:null;
       const team=teamLoad(tid);
       const allAgents=teamAgents(tid,team);
       if(ch.startsWith('sub:')){
@@ -1130,7 +1134,7 @@ export function registerAutomationWorkbench(context,bridge,output){
         const parent=sub?allAgents.find(a=>a.id===sub.parentId||a.memberId===sub.parentId):null;
         if(!sub||!parent)return {error:'子代理或父成员已不存在。'};
         subCancelCleanup(tid,sub.id);delete sub.finishedAt;
-        if(text)sub.history=[...(sub.history||[]),{role:'user',text,at:new Date().toISOString()}];
+        if(text&&!updateTicket)sub.history=[...(sub.history||[]),{role:'user',text,at:new Date().toISOString()}];
         sub.status='running';
         teamSave(tid,team);
         setTeamBusyState(tid,{memberId:parent.id,subId:sub.id,name:`${parent.name} 的子代理 ${sub.name}`,channel:ch});
@@ -1161,14 +1165,67 @@ export function registerAutomationWorkbench(context,bridge,output){
               return [];
             }
           }],
-          onTurnComplete:async({canceled})=>{
-            clearTeamBusyState(tid,!!canceled);
+          onTurnComplete:async({canceled,updateSuspended})=>{
+            if(!updateSuspended)clearTeamBusyState(tid,!!canceled);
             postAll();
           }
         };
       }
       const dm=ch.startsWith('dm:');
       const members=dm?allAgents:allAgents.filter(a=>a.onBoard);
+      // update-lossless-20261226: resume exact interrupted collab speaker(s) & coordinator queue without duplicating user message or re-running judge.
+      const savedSpeakers=Array.isArray(updateTicket?.collabState?.speakers)?updateTicket.collabState.speakers.filter(s=>s&&s.memberId):[];
+      if(updateTicket&&savedSpeakers.length>0){
+        if(teamCancel.get(tid))return {directMessage:'团队还在回复上一条消息，请稍等或点「停止」。'};
+        try{teamLeaseTake(tid,ch);}catch(errLease){return {directMessage:String(errLease?.message||errLease)};}
+        const latestTeam=teamLoad(tid);
+        const turnSeen=new Set(savedSpeakers.map(s=>s.memberId));
+        const restoredSpeakers=[];
+        for(const s of savedSpeakers){
+          const mem=members.find(x=>x.id===s.memberId)||allAgents.find(x=>x.id===s.memberId);
+          if(!mem||!mem.enabled||mem.kind!=='api')continue;
+          const sp=buildCollabSpeakerSpec(tid,ch,mem,members,latestTeam,Boolean(s.isLeader),dm,{
+            parallel:Boolean(s.parallel),
+            coordinatorId:typeof s.coordinatorId==='string'?s.coordinatorId:'',
+            relayDepth:Number.isInteger(s.relayDepth)?s.relayDepth:0,
+            assignedTask:s.assignedTask||null,
+            callback:Boolean(s.callback),
+            turnSeen
+          });
+          if(s.coordinatorId&&!s.isLeader){
+            const pk=tid+'|'+ch+'|'+s.coordinatorId;
+            const pend=collabRelayPending.get(pk)||new Set();
+            pend.add(mem.id);
+            collabRelayPending.set(pk,pend);
+          }
+          restoredSpeakers.push(sp);
+        }
+        if(restoredSpeakers.length){
+          const activeList=restoredSpeakers.map(s=>({id:s.memberId,name:s.memberName,task:s.assignedTask?.title||''}));
+          setTeamBusyState(tid,{memberId:restoredSpeakers[0].memberId,nodeId:restoredSpeakers[0].memberId,memberIds:activeList.map(x=>x.id),members:activeList,name:activeList.map(x=>x.name).join('、'),channel:ch});
+          if(restoredSpeakers.length>1){
+            for(const s of restoredSpeakers){
+              s.onParallelDone=()=>{const cur=teamBusy.get(tid);if(!cur||!Array.isArray(cur.members))return;const rem=cur.members.filter(x=>x.id!==s.memberId);if(rem.length){setTeamBusyState(tid,{...cur,memberId:rem[0].id,nodeId:rem[0].id,memberIds:rem.map(x=>x.id),members:rem,name:rem.map(x=>x.name).join('、')});postAll();}};
+            }
+          }
+          postAll();
+          collabNativeActive.add(tid+'|'+ch);
+          return {
+            isDm:dm,
+            speakers:restoredSpeakers,
+            onTurnComplete:async({canceled,updateSuspended})=>{
+              collabNativeActive.delete(tid+'|'+ch);
+              teamLeaseDrop(tid);
+              if(!updateSuspended){
+                clearTeamBusyState(tid,!!canceled);
+                collabMirrorSchedule(tid,ch,300);
+              }
+              postAll();
+            }
+          };
+        }
+        teamLeaseDrop(tid);
+      }
       const body=text.replace(/^\s*#任务.*$/gm,'');
       let targets=[];
       let dmTarget=null;
@@ -1182,7 +1239,7 @@ export function registerAutomationWorkbench(context,bridge,output){
         const pinned=(pinnedTargetsByKey.get(tid+'|'+ch)||[]).filter(pid=>members.some(x=>x.id===pid));
         targets=[...new Set([...pinned,...typed])];
       }
-      if(text){
+      if(text&&!updateTicket){
         if(!ch.startsWith('sub:')){const vf=teamLoad(tid);if(collabFreezeChannelCfg(vf,ch))teamSave(tid,vf);}
         teamPush(tid,{from:'user',kind:'chat',text,channel:ch,to:dm?[]:targets,native:true});
         if(ch==='group'&&collabAiTitleOn(teamLoad(tid),ch)){try{const v0=teamLoad(tid);if(!v0.groupTitle&&(v0.chat||[]).filter(x=>(x.channel||'group')==='group'&&x.from==='user').length===1){const pickM=members.find(x=>x.enabled&&x.kind==='api'&&x.model);void collabGenTitle(pickM?.model,body).then(aiT=>{if(!aiT)return;const v2=teamLoad(tid);if(!v2.groupTitle){v2.groupTitle=aiT;teamSave(tid,v2);postAll();}}).catch(()=>{});}}catch{}}
@@ -1257,11 +1314,13 @@ export function registerAutomationWorkbench(context,bridge,output){
       return {
         isDm:dm,
         speakers,
-        onTurnComplete:async({canceled})=>{
-          collabNativeActive.delete(tid+'|'+ch);collabMirrorSchedule(tid,ch,300);
+        onTurnComplete:async({canceled,updateSuspended})=>{
+          collabNativeActive.delete(tid+'|'+ch);
           teamLeaseDrop(tid);
-          clearTeamBusyState(tid,!!canceled);
-          collabMirrorSchedule(tid,ch,300);
+          if(!updateSuspended){
+            collabMirrorSchedule(tid,ch,300);
+            clearTeamBusyState(tid,!!canceled);
+          }
           postAll();
         }
       };
@@ -1272,6 +1331,8 @@ export function registerAutomationWorkbench(context,bridge,output){
       const tid=m[1],ch=m[2];
       if(typeof info.serializedData==='string'&&info.serializedData.trim()){
         writeCollabNativeSession(tid,ch,info.serializedData);
+      }else if(info.cleared===true&&info.requestCount===0){
+        deleteCollabNativeSession(tid,ch);
       }
       const rec=ensureCollabConvAct(tid,ch);
       if(info.inProgress){
@@ -1288,12 +1349,14 @@ export function registerAutomationWorkbench(context,bridge,output){
     }
   });
   // collab-hooks-20261224: 原生聊天（registerAllDeNativeChat）比本模块晚注册，bridge.collabChat 就绪后再装钩子
+  let installCollabHooks = () => false;
   {
     let hookedTo=null;
-    const installCollabHooks=()=>{const cc=bridge.collabChat;if(!cc?.setTurnHooks)return false;if(hookedTo!==cc){cc.setTurnHooks(collabTurnHooks);hookedTo=cc;try{output.appendLine('[collab] turn hooks installed');}catch{}}return true;};
+    installCollabHooks=()=>{const cc=bridge.collabChat;if(!cc?.setTurnHooks)return false;if(hookedTo!==cc){cc.setTurnHooks(collabTurnHooks);hookedTo=cc;try{output.appendLine('[collab] turn hooks installed');}catch{}}return true;};
+    globalThis.__ocInstallCollabHooks=installCollabHooks;
     installCollabHooks();
-    const hookTimer=setInterval(installCollabHooks,1000);
-    context.subscriptions.push({dispose(){clearInterval(hookTimer);}});
+    const hookTimer=setInterval(installCollabHooks,250);
+    context.subscriptions.push({dispose(){clearInterval(hookTimer);if(globalThis.__ocInstallCollabHooks===installCollabHooks)delete globalThis.__ocInstallCollabHooks;}});
   }
   // collab-config-20261224: 协作聊天输入框下的「配置」下拉（AI 自动改对话名 / 判断回复模型 / 判断思考强度）
   context.subscriptions.push(vscode.commands.registerCommand('allde.collab.config',async(arg)=>{
@@ -2866,7 +2929,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
   }
   async function open(page,opts={}){
     if(page==='rules')void syncRecentWorkspaces();
-    const screen=screens[page];if(!screen)return;const existing=panels.get(page);if(existing){existing.reveal(opts.viewColumn,opts.preserveFocus===true);post(page);if(page==='collaboration')syncCollabSurfaceStatus();return;}
+    const screen=screens[page];if(!screen)return;const existing=panels.get(page);if(existing){existing.reveal(opts.viewColumn,opts.preserveFocus===true);if(page==='collaboration'&&opts.initialView){try{existing.webview.postMessage({type:'restoreView',page:opts.initialView.page,channel:opts.initialView.channel});}catch{}}post(page);if(page==='collaboration')syncCollabSurfaceStatus();return;}
     const directory=vscode.Uri.joinPath(context.extensionUri,'media','task-workbench');
     const codicons=page==='collaboration'?richCodiconDir():null;
     const showCol=Number.isInteger(opts.viewColumn)?{viewColumn:opts.viewColumn,preserveFocus:opts.preserveFocus===true}:opts.preserveFocus?{viewColumn:vscode.ViewColumn.Active,preserveFocus:true}:vscode.ViewColumn.Active;
@@ -2874,6 +2937,9 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
     if(page==='collaboration')panel.iconPath=new vscode.ThemeIcon('organization');
     panels.set(page,panel);
     if(page==='collaboration'){
+      if(opts.initialView){
+        collabPanelViews.set('allde.collaboration',{teamId:opts.initialView.teamId||selected.collaboration,page:opts.initialView.page||'canvas',channel:opts.initialView.channel||'group',visible:true,focused:!opts.preserveFocus});
+      }
       panel.onDidChangeViewState(e=>{
         const prev=collabPanelViews.get('allde.collaboration')||{teamId:selected.collaboration,page:'canvas',channel:'group'};
         collabPanelViews.set('allde.collaboration',{...prev,visible:!!e.webviewPanel.visible});
@@ -2889,7 +2955,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
       if(panels.get(page)===panel)panels.delete(page);
       if(page==='collaboration')syncCollabSurfaceStatus();
     });
-    mountPagePanel(panel,page,{viewType:screen.viewType});
+    mountPagePanel(panel,page,{viewType:screen.viewType,...(opts.initialView?{initialView:opts.initialView}:{})});
     if(page==='collaboration')syncCollabSurfaceStatus();
   }
   function mountPagePanel(panel,page,opts={}){
@@ -2905,7 +2971,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
     const rc=richCsp(panel.webview);const csp=page==='collaboration'?`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${rc.img}; ${rc.media}; style-src ${panel.webview.cspSource} 'nonce-${nonce}'; font-src ${panel.webview.cspSource}; script-src 'nonce-${nonce}' ${rc.script}; ${rc.worker}; ${rc.frame}; ${rc.connect}; object-src 'none'; base-uri 'none'">`:`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${panel.webview.cspSource} data: blob:; style-src ${panel.webview.cspSource} 'nonce-${nonce}'; script-src 'nonce-${nonce}'; connect-src 'none'; object-src 'none'; base-uri 'none'">`;
     /* 样式表与首帧数据全部同步随 HTML 直出：无网络往返等待，仅锁住初始过渡动画 2 帧后自动解锁 */
     const bootPayload=page==='collaboration'
-      ?{panelKey:opts.viewType||(standaloneEntry?.viewType||'allde.collaboration'),state:snapshot('collaboration',teamIdOverride,standaloneEntry?.channel),canvas:standaloneEntry?scopedCanvasSnapshot(standaloneEntry.teamId,standaloneEntry.channel,false):canvasSnapshot(false),...(opts.standalone?{standalone:opts.standalone}:{})}
+      ?{panelKey:opts.viewType||(standaloneEntry?.viewType||'allde.collaboration'),state:snapshot('collaboration',teamIdOverride,standaloneEntry?.channel),canvas:standaloneEntry?scopedCanvasSnapshot(standaloneEntry.teamId,standaloneEntry.channel,false):canvasSnapshot(false),...(opts.standalone?{standalone:opts.standalone}:{}),...(opts.initialView?{initialView:opts.initialView}:{})}
       :{state:snapshot(page)};
     const bootStyle=`<style nonce="${nonce}">html,body{background:var(--vscode-editor-background);color:var(--vscode-foreground)}html.oc-notrans *,html.oc-notrans *::before,html.oc-notrans *::after{transition:none!important;animation:none!important}</style><script nonce="${nonce}">window.__ALLDE_BOOT__=${safeBootJson(bootPayload)};</script>`;
     const inlineAutoCss=`<style nonce="${nonce}">${autoCss}</style>`+(page==='collaboration'?`<style id="oc-native-css" nonce="${nonce}">${readAsset('collaboration-native.css')}</style>`:'');
@@ -3445,6 +3511,41 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
     }
   };
   const autoWorkbenchUpdateState = {
+    async prepareForUpdate() {
+      for (const [k] of [...collabMirrorQ.entries()]) {
+        const idx = k.indexOf('|');
+        if (idx > 0) {
+          try { await collabMirrorFlush(k.slice(0, idx), k.slice(idx + 1)); } catch {}
+        }
+      }
+    },
+    async ensureCollabSession(collabKey) {
+      installCollabHooks();
+      const m = String(collabKey || '').match(/^collab:([^:]+):(.+)$/);
+      if (!m || !bridge.collabChat) return null;
+      const tid = m[1], ch = m[2];
+      const team = teamLoad(tid);
+      const serializedData = readCollabSessionDataOrSeed(tid, ch);
+      const dm = ch.startsWith('dm:');
+      let dmModel = void 0, dmModelConfig = void 0;
+      if (dm) {
+        const raw = ch.slice(3), ag = teamAgents(tid, team).find(a => a.id === raw || a.memberId === raw);
+        const eff = ag ? portsEffective(tid, ag, team) : null;
+        if (eff?.model && eff.model.vendor && eff.model.vendor !== 'allde-follow-chat') {
+          dmModel = eff.model;
+          dmModelConfig = eff.modelConfig || void 0;
+        }
+      }
+      const ensured = await bridge.collabChat.session({
+        op: 'ensure',
+        key: collabKey,
+        root: chatRoot(tid, ch, team) || teamRoot(tid) || void 0,
+        model: dmModel,
+        modelConfig: dmModelConfig,
+        serializedData
+      });
+      return ensured?.resource ? { resource: ensured.resource, teamId: tid, channel: ch, serializedData } : null;
+    },
     capture() {
       const openPages = [];
       for (const [page, p] of panels.entries()) {
@@ -3453,24 +3554,58 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
       }
       const standalone = [];
       for (const entry of standaloneCollabPanels.values()) {
-        standalone.push({ teamId: entry.teamId, channel: entry.channel, title: entry.title, viewColumn: entry.panel?.viewColumn, active: entry.panel?.active === true, visible: entry.panel?.visible === true });
+        const view = collabPanelViews.get(entry.viewType) || null;
+        standalone.push({ teamId: entry.teamId, channel: entry.channel, page: view?.page || 'chat', title: entry.title, viewColumn: entry.panel?.viewColumn, active: entry.panel?.active === true, visible: entry.panel?.visible === true });
       }
-      return { openPages, standalone, selectedCollaboration: selected.collaboration || '' };
+      const pinnedTargets = {};
+      for (const [pk, list] of pinnedTargetsByKey.entries()) {
+        if (Array.isArray(list) && list.length) pinnedTargets[pk] = [...list];
+      }
+      const activeWorkerTasks = [...new Set([...(workers.active?.keys?.() || []), ...(workers.queued?.keys?.() || [])])];
+      return { openPages, standalone, selectedCollaboration: selected.collaboration || '', pinnedTargets, activeWorkerTasks };
     },
     async restore(saved) {
       if (!saved || typeof saved !== 'object') return;
+      if (saved.pinnedTargets && typeof saved.pinnedTargets === 'object') {
+        for (const [pk, list] of Object.entries(saved.pinnedTargets)) {
+          if (Array.isArray(list) && list.length) pinnedTargetsByKey.set(pk, [...list]);
+        }
+      }
       if (typeof saved.selectedCollaboration === 'string' && saved.selectedCollaboration) {
         try { teamSelect(saved.selectedCollaboration); } catch {}
       }
       for (const item of Array.isArray(saved.openPages) ? saved.openPages : []) {
         if (item?.page && screens[item.page]) {
-          try { await open(item.page, { viewColumn: item.viewColumn, preserveFocus: !item.active }); } catch {}
+          try {
+            if (item.page === 'collaboration' && item.collabView?.teamId) {
+              try { teamSelect(item.collabView.teamId); } catch {}
+            }
+            await open(item.page, {
+              viewColumn: item.viewColumn,
+              preserveFocus: !item.active,
+              ...(item.collabView ? { initialView: item.collabView } : {})
+            });
+          } catch {}
         }
       }
       for (const item of Array.isArray(saved.standalone) ? saved.standalone : []) {
         if (item?.teamId) {
           try { openStandaloneCollab({ teamId: item.teamId, channel: item.channel, title: item.title, viewColumn: item.viewColumn, preserveFocus: !item.active }); } catch {}
         }
+      }
+      const workerIds = Array.isArray(saved.activeWorkerTasks) ? saved.activeWorkerTasks.filter(x => typeof x === 'string' && x) : [];
+      if (workerIds.length) {
+        setTimeout(() => {
+          void (async () => {
+            try {
+              await workers.refreshCatalog?.();
+              await workers.authorize(workerIds);
+              output?.appendLine?.(`[collab] auto-resumed ${workerIds.length} native worker task(s) after source update`);
+            } catch (err) {
+              output?.appendLine?.('[collab] auto-resume worker tasks failed: ' + (err?.message || err));
+            }
+          })();
+        }, 2000).unref?.();
       }
     }
   };

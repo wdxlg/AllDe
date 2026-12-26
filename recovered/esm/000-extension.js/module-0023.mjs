@@ -662,11 +662,11 @@ async function activate(context) {
     const activeExtras = [...(bridge.ocExtraExits?.entries?.() ?? [])]
       .filter(([, s]) => s && (s.state === 'running' || s.state === 'starting' || s.state === 'reconnecting'))
       .map(([p]) => p);
-    const listening = !stopping() && bridge.mcpTransport.isListening() &&
-      (bridge.state === 'running' || bridge.state === 'reconnecting');
+    const activeStates = bridge.state === 'running' || bridge.state === 'reconnecting' || bridge.state === 'starting' || Boolean(bridge.startPromise);
+    const listening = !stopping() && activeStates && (bridge.mcpTransport.isListening() || bridge.state === 'starting' || Boolean(bridge.startPromise));
     const primaryOn = listening && !bridge.ocPrimaryOff;
     const wasRunning = listening && (primaryOn || activeExtras.length > 0);
-    return { savedAt, wasRunning, primaryOn, provider: bridge.tunnelProvider, extraExits: activeExtras };
+    return { savedAt, wasRunning, primaryOn, provider: bridge.tunnelProvider, configuredProvider: bridge.readTunnelProvider(), extraExits: activeExtras };
   };
   registerAutomationWorkbench(context, bridge, output2);
   // 工作（看板）与自动化（定时运行，关闭时经 Windows 计划任务唤起）；见 docs/work-and-automations.md
@@ -1118,11 +1118,14 @@ async function activate(context) {
           if (fsSync.readFileSync(marker('ready'), 'utf8') !== digest) throw Error('待切换的版本与确认的版本不一致。');
 
           report('2/2 · 正在保存对话断点并立即切换新版…');
+          const pendingRequests = await Promise.resolve(vscode22.commands.executeCommand('allde.chat.capturePendingRequests')).catch(() => []);
+          const uiWorkbenchPre = await Promise.resolve(vscode22.commands.executeCommand('allde.chat.captureUpdateUiSnapshot')).catch(() => null);
           globalThis.__ocSourceUpdateDraining = true;
           const preservedDuty = globalThis.__ocDuty?.prepareForUpdate?.({ detach: true }) || [];
           await chat.suspendForUpdate?.(preservedDuty);
-          const settleUntil = Date.now() + 4000;
-          while (Date.now() < settleUntil && (chat.activeCount() > 0 || bridge.dispatcher.executingForUpdate > 0)) {
+          await Promise.resolve(globalThis.__ocAutomationWorkbenchUpdateState?.prepareForUpdate?.()).catch(() => {});
+          const settleUntil = Date.now() + 5000;
+          while (Date.now() < settleUntil && (chat.activeCount() > 0 || bridge.dispatcher.executingForUpdate > 0 || bridge.mcpTransport.hasUpdateWork())) {
             if (token.isCancellationRequested) return false;
             check(); await updateDelay(50);
           }
@@ -1142,7 +1145,7 @@ async function activate(context) {
               await updateDelay(50);
             }
           }
-          const uiWorkbench = await Promise.resolve(vscode22.commands.executeCommand('allde.chat.captureUpdateUiSnapshot')).catch(() => null);
+          const uiWorkbench = uiWorkbenchPre || await Promise.resolve(vscode22.commands.executeCommand('allde.chat.captureUpdateUiSnapshot')).catch(() => null);
           const uiPanels = ocCaptureOpenPanelsForUpdate();
           const preservedTasks = (() => {
             try { return bridge.dispatcher?.taskStore?.preserveForUpdateRestart?.() || null; } catch { return null; }
@@ -1154,7 +1157,8 @@ async function activate(context) {
           const savedAt = Date.now();
           const id = cryptoSync.randomUUID();
           const payload = { version: 2, id, scope, savedAt, packageId: release.packageId, sourceCommit: release.sourceCommit,
-            bridge: bridgeStateForUpdate(savedAt), chat: { turns, savedAt },
+            bridge: bridgeStateForUpdate(savedAt),
+            chat: { turns, ...(Array.isArray(pendingRequests) && pendingRequests.length ? { pendingRequests } : {}), savedAt },
             ...(preservedTasks ? { tasks: preservedTasks } : {}),
             ui: { panels: uiPanels, workbench: uiWorkbench, savedAt } };
           fsSync.mkdirSync(pathSync.dirname(resumeFile), { recursive: true });
@@ -1724,20 +1728,36 @@ async function activate(context) {
   // an explicit stopped state. Do not persist endpoints, tokens or sessions.
   const resumeBridge = diskResume?.bridge;
   const generation = bridge.lifecycleGeneration;
-  const canStart = () => !globalThis.__ocUpdatingShutdown && !manualIntent && !stopping() && !bridge.ocPrimaryOff &&
+  const resumeExtrasOnly = Boolean(resumeBridge?.wasRunning === true && resumeBridge?.primaryOn === false && Array.isArray(resumeBridge?.extraExits) && resumeBridge.extraExits.length > 0);
+  const canStart = () => !globalThis.__ocUpdatingShutdown && !manualIntent && !stopping() && (resumeExtrasOnly || !bridge.ocPrimaryOff) &&
     bridge.lifecycleGeneration === generation && vscode22.workspace.isTrusted &&
     (diskResume ? resumeBridge?.wasRunning === true : persistentBridge());
   const resumeBridgePromise = bridgeReady.then(async () => {
     if (!canStart()) return false;
     const savedExtras = Array.isArray(resumeBridge?.extraExits) ? resumeBridge.extraExits.filter((p) => typeof p === 'string' && p) : [];
-    let targetPrimary = resumeBridge?.provider || bridge.readTunnelProvider();
-    let followUpExtras = savedExtras;
-    // update-lossless-20261226: if primary tunnel was OFF while an extra exit (e.g. tailscale) was the active running tunnel,
-    // promote that running tunnel as primary so MCP auto-starts with the exact working tunnel instead of staying off or starting an off provider.
-    if (resumeBridge?.primaryOn === false && savedExtras.length > 0) {
-      targetPrimary = savedExtras[0];
-      followUpExtras = savedExtras.slice(1);
+    const backoff = resumeBridge ? [0, 1500, 3000, 5000, 7000] : [0];
+    if (resumeExtrasOnly) {
+      // update-lossless-20261226: preserve primary=OFF and user's configured tunnelProvider while starting local MCP + exact running extra exits.
+      for (const delay of backoff) {
+        if (delay) await updateDelay(delay);
+        if (!canStart()) return false;
+        try {
+          await bridge.startWithExtrasOnly(savedExtras);
+          if (!canStart() || !bridge.mcpTransport.isListening()) continue;
+          await bridge.verifyLocalHealth();
+          if (!canStart() || !bridge.mcpTransport.isListening()) return false;
+          output2.appendLine(`[extension] background MCP local listener verified (primary off, extras=${savedExtras.join(',')})`);
+          vscode22.window.setStatusBarMessage('$(check) 更新后 MCP 本机服务已就绪', 8000);
+          return true;
+        } catch {
+          if (!canStart()) return false;
+          output2.appendLine('[extension] MCP extras-only background startup failed');
+        }
+      }
+      if (canStart()) void vscode22.window.showWarningMessage('MCP 后台启动未通过本机健康检查，请在 Bridge 中查看连接状态。');
+      return false;
     }
+    const targetPrimary = resumeBridge?.provider || bridge.readTunnelProvider();
     if (resumeBridge?.wasRunning && targetPrimary && targetPrimary !== bridge.readTunnelProvider()) {
       try {
         await bridge.setTunnelProvider(targetPrimary);
@@ -1745,7 +1765,6 @@ async function activate(context) {
         output2.appendLine(`[extension] could not align tunnelProvider to ${targetPrimary} during update resume`);
       }
     }
-    const backoff = resumeBridge ? [0, 1500, 3000, 5000, 7000] : [0];
     for (const delay of backoff) {
       if (delay) await updateDelay(delay);
       if (!canStart()) return false;
@@ -1756,7 +1775,7 @@ async function activate(context) {
         await bridge.verifyLocalHealth();
         if (!canStart() || !bridge.mcpTransport.isListening()) return false;
         output2.appendLine('[extension] background MCP local listener verified');
-        for (const extraProv of followUpExtras) {
+        for (const extraProv of savedExtras) {
           if (extraProv && extraProv !== bridge.tunnelProvider) {
             void bridge.ocExtraExitStart?.(extraProv)?.catch?.(() => {});
           }
@@ -1796,100 +1815,170 @@ async function activate(context) {
   }
   // update-lossless-20261226: restore previously open AllDe panels, active tab, sidebar/panel visibility, chat session, draft & scroll position.
   const hasSavedUpdateUi = Boolean(diskResume?.ui && typeof diskResume.ui === "object" && (Date.now() - Number(diskResume.ui.savedAt || diskResume.savedAt || 0) < 10 * 60 * 1e3));
-  if (hasSavedUpdateUi) {
+  const restoreUiPromise = hasSavedUpdateUi
+    ? (async () => {
+        await Promise.race([bridgeReady, updateDelay(800)]);
+        await updateDelay(250);
+        if (globalThis.__ocUpdatingShutdown) return;
+        await ocRestoreOpenPanelsAfterUpdate(vscode22, diskResume.ui, output2);
+      })().catch((err) => output2.appendLine('[extension] update UI restore failed: ' + (err?.message || err)))
+    : Promise.resolve();
+  const hasResumeTurns = Boolean(resumeChat && Array.isArray(resumeChat.turns) && resumeChat.turns.length);
+  const hasPendingReqs = Boolean(resumeChat && Array.isArray(resumeChat.pendingRequests) && resumeChat.pendingRequests.length);
+  if ((hasResumeTurns || hasPendingReqs) && Date.now() - Number(resumeChat.savedAt || 0) < 10 * 60 * 1e3) {
+    if (hasResumeTurns) output2.appendLine(`[extension] auto-resuming ${resumeChat.turns.length} active turn(s) after source update`);
     void (async () => {
-      await Promise.race([bridgeReady, updateDelay(800)]);
-      await updateDelay(250);
-      if (globalThis.__ocUpdatingShutdown) return;
-      await ocRestoreOpenPanelsAfterUpdate(vscode22, diskResume.ui, output2);
-    })().catch((err) => output2.appendLine('[extension] update UI restore failed: ' + (err?.message || err)));
-  }
-  if (resumeChat && Array.isArray(resumeChat.turns) && resumeChat.turns.length) {
-    if (Date.now() - Number(resumeChat.savedAt || 0) < 10 * 60 * 1e3) {
-      output2.appendLine(`[extension] auto-resuming ${resumeChat.turns.length} active chat turn(s) after source update`);
-      void (async () => {
-        const hasDutyTurn = resumeChat.turns.some((t) => Boolean(t?.dutyTaskId));
-        if (hasDutyTurn) {
-          await Promise.race([bridgeReady, updateDelay(1200)]);
-        }
-        const wantedModels = resumeChat.turns
-          .map((t) => String(t?.providerModelId || t?.modelId || (t?.dutyName ? `oc-duty:${t.dutyName}` : "") || "").trim())
-          .filter(Boolean);
-        for (let i = 0; i < 60; i++) {
-          try {
-            const ms = await vscode22.lm.selectChatModels({});
-            if (Array.isArray(ms) && ms.length > 0) {
-              if (!wantedModels.length) break;
-              const matched = wantedModels.every((w) => ms.some((m) => {
-                const id = String(m?.id || "");
-                const full = m?.vendor ? `${m.vendor}/${id}` : id;
-                return id === w || full === w || w.endsWith(`/${id}`);
-              }));
-              if (matched || i >= 25) break;
+      const turnsList = hasResumeTurns ? resumeChat.turns : [];
+      const hasDutyTurn = turnsList.some((t) => Boolean(t?.dutyTaskId));
+      const hasSurfaceTurn = turnsList.some((t) => t?.surface === 'collab' || t?.surface === 'blueprint');
+      if (hasDutyTurn || hasSurfaceTurn) {
+        await Promise.race([bridgeReady, updateDelay(1200)]);
+      }
+      if (hasSurfaceTurn) {
+        await Promise.race([restoreUiPromise, updateDelay(2500)]);
+      }
+      const wantedModels = turnsList
+        .flatMap((t) => {
+          const list = [String(t?.providerModelId || t?.modelId || (t?.dutyName ? `oc-duty:${t.dutyName}` : "") || "").trim()];
+          if (Array.isArray(t?.collabState?.speakers)) {
+            for (const sp of t.collabState.speakers) {
+              list.push(String(sp?.providerModelId || sp?.modelId || "").trim());
             }
-          } catch {}
-          await updateDelay(100);
+          }
+          return list;
+        })
+        .filter(Boolean);
+      for (let i = 0; i < 60; i++) {
+        try {
+          const ms = await vscode22.lm.selectChatModels({});
+          if (Array.isArray(ms) && ms.length > 0) {
+            if (!wantedModels.length) break;
+            const matched = wantedModels.every((w) => ms.some((m) => {
+              const id = String(m?.id || "");
+              const full = m?.vendor ? `${m.vendor}/${id}` : id;
+              return id === w || full === w || w.endsWith(`/${id}`);
+            }));
+            if (matched || i >= 25) break;
+          }
+        } catch {}
+        await updateDelay(100);
+      }
+      const pending = globalThis.__ocPendingUpdateCheckpoints;
+      if (!(globalThis.__ocPendingUpdateDutyTasks instanceof Map)) globalThis.__ocPendingUpdateDutyTasks = /* @__PURE__ */ new Map();
+      const seen = new Set();
+      for (const turn of turnsList) {
+        const dedupeKey = typeof turn?.surfaceKey === "string" && turn.surfaceKey.trim()
+          ? `${turn.surface || "surface"}:${turn.surfaceKey.trim()}`
+          : (typeof turn?.sessionResource === "string" ? turn.sessionResource.trim() : "");
+        if (!dedupeKey || seen.has(dedupeKey)) continue;
+        seen.add(dedupeKey);
+        if (!pending || !await globalThis.__ocChatUpdateBridge?.verify(turn)) {
+          void vscode22.window.showWarningMessage('检查点未通过读回校验，未重新执行原请求。');
+          continue;
         }
-        const pending = globalThis.__ocPendingUpdateCheckpoints;
-        if (!(globalThis.__ocPendingUpdateDutyTasks instanceof Map)) globalThis.__ocPendingUpdateDutyTasks = /* @__PURE__ */ new Map();
-        const seen = new Set();
-        for (const turn of resumeChat.turns) {
-          const sr = typeof turn?.sessionResource === "string" ? turn.sessionResource.trim() : "";
-          if (!sr || seen.has(sr)) continue;
-          seen.add(sr);
-          if (!pending || !await globalThis.__ocChatUpdateBridge?.verify(turn)) {
-            void vscode22.window.showWarningMessage('检查点未通过读回校验，未重新执行原请求。');
-            continue;
+        let liveSr = typeof turn?.sessionResource === "string" ? turn.sessionResource.trim() : "";
+        let surfaceEnsured = null;
+        if (turn.surface === "collab" && turn.surfaceKey) {
+          for (let waitHook = 0; waitHook < 20; waitHook++) {
+            surfaceEnsured = await globalThis.__ocAutomationWorkbenchUpdateState?.ensureCollabSession?.(turn.surfaceKey).catch(() => null);
+            if (surfaceEnsured?.resource) break;
+            await updateDelay(200);
           }
-          if (turn.dutyTaskId) {
-            const dutyEntry = { taskId: String(turn.dutyTaskId), dutyName: String(turn.dutyName || ""), createdAt: Date.now() };
-            globalThis.__ocPendingUpdateDutyTasks.set(sr, dutyEntry);
-            setTimeout(() => {
-              try {
-                if (globalThis.__ocPendingUpdateDutyTasks?.get(sr) === dutyEntry) globalThis.__ocPendingUpdateDutyTasks.delete(sr);
-              } catch {}
-            }, 60000).unref?.();
+          if (surfaceEnsured?.resource) liveSr = surfaceEnsured.resource;
+        } else if (turn.surface === "blueprint" && turn.surfaceKey) {
+          for (let waitHook = 0; waitHook < 20; waitHook++) {
+            surfaceEnsured = await globalThis.__ocWorkAutomationUpdateState?.ensureBlueprintSession?.(turn.surfaceKey).catch(() => null);
+            if (surfaceEnsured?.resource) break;
+            await updateDelay(200);
           }
-          const key = JSON.stringify([sr, turn.requestId]);
-          const ticket = { ...turn, expires: Date.now() + 60000 };
-          pending.set(key, ticket);
-          let dispatched = false;
-          let lastReason = '';
-          try {
-            for (let attempt = 0; attempt < 25 && !ticket.claimed; attempt++) {
-              if (!vscode22.workspace.isTrusted || diskResume.scope !== updateScope() || globalThis.__ocUpdatingShutdown) break;
-              const res = await vscode22.commands.executeCommand('allde.chat.resumeAfterUpdate', {
-                sessionResource: sr, requestId: turn.requestId, checkpointId: turn.checkpointId,
-                ...(turn.dutyTaskId ? { dutyTaskId: turn.dutyTaskId } : {}), seamless: true, verifiedUpdateHandoff: true,
-                ...(hasSavedUpdateUi ? { preserveLayout: true } : {}),
-                model: { vendor: turn.vendor, id: turn.providerModelId || turn.modelId }
-              });
-              if (res?.dispatched || res?.alreadyRunning || ticket.claimed) {
-                dispatched = true;
-                output2.appendLine(res?.alreadyRunning ? '[extension] checkpoint session already running' : '[extension] checkpoint dispatched; waiting for agent host acknowledgement');
-                break;
-              }
-              lastReason = String(res?.reason || '');
-              if (!['session_not_found', 'original_model_not_ready'].includes(lastReason)) break;
-              await updateDelay(400);
+          if (surfaceEnsured?.resource) liveSr = surfaceEnsured.resource;
+        }
+        if (!liveSr) {
+          output2.appendLine(`[extension] update resume skipped missing sessionResource for ${dedupeKey}`);
+          continue;
+        }
+        if (turn.dutyTaskId) {
+          const dutyEntry = { taskId: String(turn.dutyTaskId), dutyName: String(turn.dutyName || ""), createdAt: Date.now() };
+          globalThis.__ocPendingUpdateDutyTasks.set(liveSr, dutyEntry);
+          setTimeout(() => {
+            try {
+              if (globalThis.__ocPendingUpdateDutyTasks?.get(liveSr) === dutyEntry) globalThis.__ocPendingUpdateDutyTasks.delete(liveSr);
+            } catch {}
+          }, 60000).unref?.();
+        }
+        const key = JSON.stringify([liveSr, turn.requestId]);
+        const ticket = { ...turn, sessionResource: liveSr, expires: Date.now() + 60000 };
+        pending.set(key, ticket);
+        let dispatched = false;
+        let lastReason = '';
+        try {
+          for (let attempt = 0; attempt < 25 && !ticket.claimed; attempt++) {
+            if (!vscode22.workspace.isTrusted || diskResume.scope !== updateScope() || globalThis.__ocUpdatingShutdown) break;
+            const res = await vscode22.commands.executeCommand('allde.chat.resumeAfterUpdate', {
+              sessionResource: liveSr,
+              requestId: turn.requestId,
+              checkpointId: turn.checkpointId,
+              ...(turn.surface ? { surface: turn.surface, surfaceKey: turn.surfaceKey } : {}),
+              ...(turn.collabResume ? { collabResume: true } : {}),
+              ...(turn.bpResume ? { bpResume: true } : {}),
+              ...(turn.freshRestart ? { freshRestart: true } : {}),
+              ...(turn.antigravityResume ? { antigravityResume: true } : {}),
+              ...(surfaceEnsured?.serializedData ? { serializedData: surfaceEnsured.serializedData } : {}),
+              ...(surfaceEnsured?.root ? { root: surfaceEnsured.root } : {}),
+              ...(turn.dutyTaskId ? { dutyTaskId: turn.dutyTaskId } : {}),
+              seamless: true, verifiedUpdateHandoff: true,
+              ...(hasSavedUpdateUi ? { preserveLayout: true } : {}),
+              model: { vendor: turn.vendor, id: turn.providerModelId || turn.modelId }
+            });
+            if (res?.dispatched || res?.alreadyRunning || ticket.claimed) {
+              dispatched = true;
+              output2.appendLine(res?.alreadyRunning ? `[extension] session already running (${dedupeKey})` : `[extension] turn dispatched (${dedupeKey}); waiting for acknowledgement`);
+              break;
             }
-          } catch (err) {
-            // An RPC error after dispatch is ambiguous. No second send.
-            output2.appendLine('[extension] checkpoint dispatch unconfirmed; not retrying');
+            lastReason = String(res?.reason || '');
+            if (!['session_not_found', 'original_model_not_ready'].includes(lastReason)) break;
+            await updateDelay(400);
           }
-          if (!dispatched && !ticket.claimed) {
-            ticket.expires = 0;
-            if (turn.dutyTaskId) globalThis.__ocPendingUpdateDutyTasks?.delete?.(sr);
-            output2.appendLine(`[extension] checkpoint resume did not dispatch session=${sr} reason=${lastReason || 'unknown'}`);
-            void vscode22.window.showWarningMessage('更新后未能确认原会话或模型，未重复发送。请在原会话核对进度。');
+        } catch (err) {
+          // An RPC error after dispatch is ambiguous. No second send.
+          output2.appendLine('[extension] checkpoint dispatch unconfirmed; not retrying');
+        }
+        if (!dispatched && !ticket.claimed) {
+          ticket.expires = 0;
+          if (turn.dutyTaskId) globalThis.__ocPendingUpdateDutyTasks?.delete?.(liveSr);
+          output2.appendLine(`[extension] checkpoint resume did not dispatch session=${dedupeKey} reason=${lastReason || 'unknown'}`);
+          void vscode22.window.showWarningMessage('更新后未能确认原会话或模型，未重复发送。请在原会话核对进度。');
+        } else {
+          setTimeout(() => {
+            if (!ticket.accepted && !ticket.finished) void vscode22.window.showWarningMessage('尚未收到断点载入回执，请查看原对话。不会自动重复发送。');
+          }, 60000).unref?.();
+        }
+      }
+      if (hasPendingReqs) {
+        await updateDelay(300);
+        const enrichedPending = [];
+        for (const item of resumeChat.pendingRequests) {
+          if (!item || !Array.isArray(item.requests) || !item.requests.length) continue;
+          if (item.surface === "collab" && item.surfaceKey) {
+            const ens = await globalThis.__ocAutomationWorkbenchUpdateState?.ensureCollabSession?.(item.surfaceKey).catch(() => null);
+            enrichedPending.push({ ...item, ...(ens?.serializedData ? { serializedData: ens.serializedData } : {}) });
+          } else if (item.surface === "blueprint" && item.surfaceKey) {
+            const ens = await globalThis.__ocWorkAutomationUpdateState?.ensureBlueprintSession?.(item.surfaceKey).catch(() => null);
+            enrichedPending.push({ ...item, ...(ens?.serializedData ? { serializedData: ens.serializedData } : {}) });
           } else {
-            setTimeout(() => {
-              if (!ticket.accepted && !ticket.finished) void vscode22.window.showWarningMessage('尚未收到断点载入回执，请查看原对话。不会自动重复发送。');
-            }, 60000).unref?.();
+            enrichedPending.push(item);
           }
         }
-      })().catch(err => output2.appendLine('[extension] checkpoint restoration stopped: ' + err.message));
-    }
+        if (enrichedPending.length) {
+          try {
+            const pr = await vscode22.commands.executeCommand('allde.chat.restorePendingRequests', enrichedPending);
+            if (pr?.restored) output2.appendLine(`[extension] restored ${pr.restored} queued follow-up message(s) after source update`);
+          } catch (errP) {
+            output2.appendLine('[extension] restore pending requests failed: ' + (errP?.message || errP));
+          }
+        }
+      }
+    })().catch(err => output2.appendLine('[extension] checkpoint restoration stopped: ' + err.message));
   }
   if (process.env.ALLDE_TERMINAL_SMOKE === "1") {
     void ideToolBroker.runTerminalSmokeTest().then(

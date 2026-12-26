@@ -2071,11 +2071,12 @@ export function createBlueprint({
     return createdIds;
   }
 
-  function beginNodeTurn(key, { request }) {
+  function beginNodeTurn(key, { request, updateTicket } = {}) {
     must(!disposed, '蓝图已关闭。');
     const found = findByNodeKey(key);
     must(found, '未找到对应的蓝图节点。');
     const { p, n } = found;
+    const isUpdateResume = Boolean(updateTicket && updateTicket.surface === 'blueprint');
     checkRoot(p.root);
     if (n.skipped) n.skipped = false;
     if (p.review && !p.proposals?.length) {
@@ -2092,7 +2093,7 @@ export function createBlueprint({
     if (request?.modelConfiguration && typeof request.modelConfiguration === 'object' && !Array.isArray(request.modelConfiguration)) {
       n.modelConfig = { ...request.modelConfiguration };
     }
-    invalidateDownstreamFor(p, n);
+    if (!isUpdateResume) invalidateDownstreamFor(p, n);
 
     const collabMember = n.collabMemberId ? resolveCollabMember(n.collabMemberId) : null;
     const now = Date.now();
@@ -2100,7 +2101,7 @@ export function createBlueprint({
     if (peerFromPending) pendingPeerByNodeKey.delete(key);
 
     const hasPriorTurns = (Number(n.requestCount) || 0) >= 1 || Boolean(n.messages?.length);
-    if (!peerFromPending && hasPriorTurns && readsIn(p, n) && DIRECT_EXEC_PROMPT_RE.test(String(request?.prompt || '').trim())) {
+    if (!isUpdateResume && !peerFromPending && hasPriorTurns && readsIn(p, n) && DIRECT_EXEC_PROMPT_RE.test(String(request?.prompt || '').trim())) {
       if (unlockNodeReadOnly(p, n)) {
         void bridge.blueprintChat?.nodeSession?.({
           op: 'ensure',
@@ -2116,28 +2117,28 @@ export function createBlueprint({
 
     active.set(n.id, { projectId: p.id, readOnly, started: now, peerMeta: peerFromPending });
     launching.delete(n.id);
-    p.runSeq = (Number(p.runSeq) || 0) + 1;
+    if (!isUpdateResume) p.runSeq = (Number(p.runSeq) || 0) + 1;
     p.lastRequestStarted = now;
     p.lastOutcome = 'running';
     if (!p.proposals?.length) liveReviewIds.delete(p.id);
 
     n.state = 'running';
     n.started = now;
-    n.runSeq = (Number(n.runSeq) || 0) + 1;
+    if (!isUpdateResume) n.runSeq = (Number(n.runSeq) || 0) + 1;
     n.lastRequestStarted = now;
     n.lastRequestEnded = 0;
     n.error = '';
     n.stream = '';
-    n.tools = [];
+    if (!isUpdateResume) n.tools = [];
     n.usage = null;
     n.pendingKind = '';
-    n.requestCount = (Number(n.requestCount) || 0) + 1;
+    if (!isUpdateResume) n.requestCount = (Number(n.requestCount) || 0) + 1;
 
     const structChanged = Number(n.seenStructSeq) > 0 && Number(p.structSeq) > Number(n.seenStructSeq);
     n.seenStructSeq = Number(p.structSeq) || 1;
 
     const userText = text(request?.prompt, 4000);
-    if (userText) {
+    if (userText && !isUpdateResume) {
       n.messages = [...(n.messages || []), {
         id: newMsgId(),
         role: 'user',
@@ -2407,7 +2408,16 @@ export function createBlueprint({
         if (liveTools.size > 0) return '已完成本轮操作。';
         return '';
       },
-      async onFinish({ canceled, error, answer, model }) {
+      async onFinish({ canceled, updateSuspended, error, answer, model }) {
+        if (updateSuspended) {
+          active.delete(n.id);
+          n.state = 'running';
+          n.error = '';
+          p.lastOutcome = 'running';
+          syncBlueprintDiskFiles(p, attachmentStore, resolveCollabMember);
+          publish(true);
+          return;
+        }
         if (model?.vendor && model?.id) {
           if (model.vendor !== p.model?.vendor || model.id !== p.model?.id) n.model = model;
           else delete n.model;
@@ -3986,11 +3996,54 @@ export function createBlueprint({
     markSeen,
     getStatusSnapshot,
     busApi,
+    captureUpdateState() {
+      const notes = [];
+      for (const [k, list] of queuedNotesByNodeKey.entries()) {
+        if (Array.isArray(list) && list.length) notes.push([k, list]);
+      }
+      return {
+        currentProjectId: current?.id || '',
+        auto: Boolean(auto),
+        queuedNotes: notes
+      };
+    },
+    restoreUpdateState(saved) {
+      if (!saved || typeof saved !== 'object') return;
+      if (typeof saved.currentProjectId === 'string' && saved.currentProjectId) {
+        const hit = projects.find(p => p.id === saved.currentProjectId);
+        if (hit) current = hit;
+      }
+      if (typeof saved.auto === 'boolean') auto = saved.auto;
+      if (Array.isArray(saved.queuedNotes)) {
+        for (const entry of saved.queuedNotes) {
+          if (Array.isArray(entry) && typeof entry[0] === 'string' && Array.isArray(entry[1]) && entry[1].length) {
+            queuedNotesByNodeKey.set(entry[0], entry[1]);
+          }
+        }
+      }
+      publish(false);
+    },
+    async ensureNodeSession(bpNodeKey) {
+      const found = findByNodeKey(bpNodeKey);
+      if (!found || !bridge.blueprintChat?.nodeSession) return null;
+      const { p, n } = found;
+      const serializedData = readNodeSessionData(p, n);
+      const ensured = await bridge.blueprintChat.nodeSession({
+        op: 'ensure',
+        key: bpNodeKey,
+        root: p.root,
+        config: nodeSessionConfig(p, n),
+        model: effectiveModelForNode(p, n),
+        serializedData
+      });
+      return ensured?.resource ? { resource: ensured.resource, serializedData, root: p.root } : null;
+    },
     dispose() {
+      const isUpdateShutdown = globalThis.__ocUpdatingShutdown === true || globalThis.__ocSourceUpdateDraining === true;
       panelOpen = false;
-      pause();
+      if (!isUpdateShutdown) pause();
       disposed = true;
-      queuedNotesByNodeKey.clear();
+      if (!isUpdateShutdown) queuedNotesByNodeKey.clear();
       pendingPeerByNodeKey.clear();
       clearTimeout(timer);
       bridge.blueprintChat?.setNodeTurnHooks?.({});
