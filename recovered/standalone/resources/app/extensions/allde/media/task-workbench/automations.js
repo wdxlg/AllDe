@@ -221,7 +221,7 @@ function renderList() {
   renderStrip();
 
   if (!data.automations.length) {
-    box.append(emptyState('automations', '暂无自动化计划', '在右侧配置区或点击下方按钮创建定时执行的提示词与工作流。', button('新建自动化', { cls: 'wk-btn primary', ic: 'add', onClick: () => selectAutomation('__new__', true) })));
+    box.append(emptyState('automations', '暂无自动化计划'));
     return;
   }
   if (!list.length) {
@@ -389,7 +389,7 @@ function renderEditor(focusName = false) {
   if (!editing) {
     formWrap.classList.add('wk-hidden');
     emptyBox.classList.remove('wk-hidden');
-    fillEmpty(emptyBox, 'automations', '选择或新建自动化配置', '在左侧选择已有计划，或点击右上角「新建」配置定时执行的提示词与工作流。', button('新建自动化', { cls: 'wk-btn primary', ic: 'add', onClick: () => selectAutomation('__new__', true) }));
+    fillEmpty(emptyBox, 'automations', '选择计划查看配置');
     return;
   }
   emptyBox.classList.add('wk-hidden');

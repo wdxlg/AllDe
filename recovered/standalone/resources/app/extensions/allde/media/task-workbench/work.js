@@ -356,7 +356,7 @@ function renderBoard() {
   $('summary').textContent = open + ' 进行中' + (items.length !== data.items.length ? ' · ' + items.length + ' 显示' : '');
 
   if (!data.items.length) {
-    board.append(emptyState('work', '暂无工作项', '点击右侧或下方「新建工作项」，或由对话中的代理通过 work_create 创建并同步进展。', button('新建工作项', { cls: 'wk-btn primary', ic: 'add', onClick: () => startCreate('todo') })));
+    board.append(emptyState('work', '暂无工作项'));
     return;
   }
   if (viewMode === 'list') {
@@ -476,7 +476,7 @@ function section(title, ...children) {
 function renderItemDrawer(box) {
   const item = creating ? null : data.items.find(i => i.id === selectedId);
   if (!creating && !item) {
-    box.append(emptyState('work', '常驻详情与编辑区', '左侧选中任意工作项可在此查看与修改详情，或直接新建第一条工作项。', button('新建工作项', { cls: 'wk-btn primary', ic: 'add', onClick: () => startCreate('todo') })));
+    box.append(emptyState('work', '选择工作项查看详情'));
     return;
   }
 

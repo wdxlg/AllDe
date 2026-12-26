@@ -364,14 +364,8 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     if(!empty){if(card)card.hidden=true;return;}
     if(!card){
       card=el('div',null,'tc-canvas-empty');card.id='tc-canvas-empty';
-      card.append(el('div','画布上还没有成员','tc-canvas-empty-title'),el('div','添加团队成员并连线建立分工，或放入共享资料、共享看板与便签。双击空白处也可随时添加。','tc-canvas-empty-desc'));
-      const acts=el('div',null,'tc-canvas-empty-acts');
-      const pickBtn=el('button','从成员库添加','tc-primary');pickBtn.type='button';
-      pickBtn.onclick=e=>{e.stopPropagation();const r=getCanvasRect(true);openAddPop(Math.round(r.left+r.width/2-220),Math.round(r.top+r.height/2-160));};
-      const newBtn=el('button','＋ 新建成员','tc-ghost');newBtn.type='button';
-      newBtn.onclick=e=>{e.stopPropagation();editMember(null,true);};
-      acts.append(pickBtn,newBtn);card.append(acts);
-      for(const t of ['pointerdown','mousedown','dblclick','contextmenu'])card.addEventListener(t,ev=>ev.stopPropagation());
+      card.style.pointerEvents='none';
+      card.append(el('div','画布为空','tc-canvas-empty-title'),el('div','双击空白处可添加成员或元素','tc-canvas-empty-desc'));
       stageEl.append(card);
     }
     card.hidden=false;
@@ -1651,7 +1645,6 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
   function closeEditor(byUser=true){if(byUser)editorClosedByUser=true;editing=null;deleteArmed=false;$('tc-delete').classList.remove('armed');$('tc-form').hidden=true;$('tc-editor-empty').hidden=false;$('tc-editor')?.setAttribute('data-mobile-open','false');if(page==='members')drawMembers();}
   function editMember(member,place){if(standalone){if(member?.id)openMorePanel(member.id);return;}if(member&&member.memberId)member=members().find(x=>x.id===member.memberId)||member;if(member?.temporary){notice('临时成员是正在连接的 MCP 对话，断开后自动消失，不能编辑或删除。');return;}showPage('members');openEditor(member);placeAfterSave=!member&&!!place;drawMembers();}
   $('tc-add').onclick=()=>{openEditor(null);drawMembers();};
-  {const ea=$('tc-empty-add');if(ea)ea.onclick=()=>{openEditor(null);drawMembers();};}
   {const mb=$('tc-mobile-back');if(mb)mb.onclick=()=>closeEditor(true);}
   {const cf=$('tc-cancel-foot');if(cf)cf.onclick=()=>closeEditor(true);}
   {const ec=$('tc-editor-canvas');if(ec)ec.onclick=async()=>{if(!editing)return;if(onCanvas(editing.id))await removeFromCanvas(nodeKeysOf(editing.id));else await addToCanvas(editing.id);syncEditorHeader();};}
@@ -1809,7 +1802,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     const scoped=all.filter(m=>memberScopeFilter==='canvas'?onCanvas(m.id):memberScopeFilter==='disabled'?!m.enabled:true);
     const list=q?scoped.filter(m=>[m.name,roleName(m.roleId),memberModelInfo(m).text,m.model?.id].some(s=>String(s||'').toLowerCase().includes(q))):scoped;
     box.replaceChildren();
-    if(!all.length){const e=el('div',null,'tc-mempty');e.append(el('div','还没有团队成员','tc-chat-empty-title'),el('div','先创建一位「经理」或「规划」成员，再添加前端、后端等岗位到画布协同。','tc-note'));const ab=el('button','＋ 创建第一位成员','tc-primary');ab.type='button';ab.onclick=()=>{openEditor(null);drawMembers();};e.append(ab);box.append(e);return;}
+    if(!all.length){const e=el('div',null,'tc-mempty');e.append(el('div','暂无成员','tc-note'));box.append(e);return;}
     if(!list.length){const e=el('div',null,'tc-mnone');e.append(el('div','没有匹配的成员','tc-mnone-title'),el('div','尝试清空搜索词或切换上方筛选条件','tc-note'));box.append(e);return;}
     const mRows=[];
     for(const m of list){
@@ -2190,7 +2183,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     const pane=document.querySelector('#page-chat .tc-chat');if(!pane)return;
     let em=$('tc-chat-empty');const on=page==='chat'&&noConvNow();
     if(!on){if(em)em.style.display='none';return;}
-    if(!em){em=el('div',null,'tc-chat-empty');em.id='tc-chat-empty';em.style.cssText='position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;z-index:5;background:var(--vscode-editor-background);color:var(--vscode-descriptionForeground)';const t=el('div','还没有对话');t.style.fontSize='14px';const b=el('button','新对话','tc-ghost');b.type='button';b.onclick=()=>newConv(b);em.append(t,b);if(getComputedStyle(pane).position==='static')pane.style.position='relative';pane.append(em);}
+    if(!em){em=el('div',null,'tc-chat-empty');em.id='tc-chat-empty';em.style.cssText='position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;z-index:5;background:var(--vscode-editor-background);color:var(--vscode-descriptionForeground)';const t=el('div','还没有对话');t.style.fontSize='14px';em.append(t);if(getComputedStyle(pane).position==='static')pane.style.position='relative';pane.append(em);}
     em.style.display='flex';
   }
   function drawChatPage(){
