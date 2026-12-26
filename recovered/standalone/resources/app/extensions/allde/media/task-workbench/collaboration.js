@@ -1960,13 +1960,13 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
   globalThis.__tcMenu=tcMenu;
   /* 页头的团队下拉：不用系统下拉框，改成同样的 VS Code 菜单 */
   {const sel=$('workspace');if(sel){sel.setAttribute('data-custom-menu','');sel.addEventListener('mousedown',e=>{if(e.button!==0)return;e.preventDefault();sel.focus();if(tcMenuRoot){tcMenuClose();return;}
-      const items=[...sel.options].filter(o=>o.value!=='__tc_set').map(o=>{if(o.disabled)return'-';const isTeam=!o.value.startsWith('__');const it={label:o.textContent.replace(/^[＋⚙]\s*/,''),checked:isTeam?o.value===sel.value:undefined,title:o.title||'',run:()=>{sel.value=o.value;sel.dispatchEvent(new Event('change'));}};
+      const items=[...sel.options].filter(o=>o.value!=='__tc_set'&&(o.disabled||o.value!=='')).map(o=>{if(o.disabled)return'-';const isTeam=!o.value.startsWith('__');const it={label:o.textContent.replace(/^[＋⚙]\s*/,''),checked:isTeam?o.value===sel.value:undefined,title:o.title||'',run:()=>{sel.value=o.value;sel.dispatchEvent(new Event('change'));}};
         /* collab-teamrowacts-20261126: 每个团队后面有重命名、删除 */
-        if(isTeam){const t=teamList().find(x=>x.id===o.value);const only=teamList().length<2;
+        if(isTeam){const t=teamList().find(x=>x.id===o.value);
           it.actions=[{icon:'edit',title:'重命名',run:({row,label})=>{if(row.querySelector('input'))return;const inp=el('input',null,'tc-menu-rename');inp.maxLength=60;inp.value=t?.name||label.textContent;label.replaceWith(inp);row.classList.add('renaming');
               let done=false;const finish=save=>{if(done)return;done=true;const v=inp.value.trim();if(save&&v&&v!==(t?.name||'')){label.textContent=v;act('teamRename',{teamId:o.value,name:v}).catch(()=>{});}inp.replaceWith(label);row.classList.remove('renaming');};
               inp.onmousedown=e=>e.stopPropagation();inp.onclick=e=>e.stopPropagation();inp.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter'){e.preventDefault();finish(true);}else if(e.key==='Escape'){e.preventDefault();finish(false);}};inp.onblur=()=>finish(true);setTimeout(()=>{inp.focus();inp.select();},0);}},
-            {icon:'trash',title:only?'至少要留一个团队':'删除团队',danger:true,disabled:only,run:({button,close})=>{if(!button.classList.contains('armed')){button.classList.add('armed');button.title='再点一次确认删除「'+(t?.name||'')+'」';button.setAttribute('aria-label',button.title);clearTimeout(button._t);button._t=setTimeout(()=>{button.classList.remove('armed');button.title='删除团队';},3000);return;}close();act('teamRemove',{teamId:o.value}).catch(()=>{});}}];}
+            {icon:'trash',title:'删除团队',danger:true,run:({button,close})=>{if(!button.classList.contains('armed')){button.classList.add('armed');button.title='再点一次确认删除「'+(t?.name||'')+'」';button.setAttribute('aria-label',button.title);clearTimeout(button._t);button._t=setTimeout(()=>{button.classList.remove('armed');button.title='删除团队';},3000);return;}close();act('teamRemove',{teamId:o.value}).catch(()=>{});}}];}
         return it;});
       tcMenu(sel,items,{above:false});});
     sel.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '||e.key==='ArrowDown'&&e.altKey){e.preventDefault();sel.dispatchEvent(new MouseEvent('mousedown',{button:0}));}});}}
@@ -2242,8 +2242,8 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
      工作区只是「默认在哪个文件夹干活」，改它不影响成员、对话和别的团队；每个对话还能单独换。预设已去掉。 */
   const teamList=()=>data?.teams||[];
   const curTeam=()=>teamList().find(t=>t.id===data?.workspaceId);
-  function drawTeamPick(){const ws=$('workspace');if(!ws)return;const list=teamList(),sig=JSON.stringify([list.map(t=>[t.id,t.name,t.root]),data.workspaceId]);if(ws.dataset.sig!==sig||!ws.options.length){ws.replaceChildren(...list.map(t=>{const o=option(t.id,t.name);return o;}),(()=>{const s=option('','──────────');s.disabled=true;return s;})(),option('__tc_new','＋ 新建团队…'));ws.dataset.sig=sig;}
-    if(ws.value!==data.workspaceId)ws.value=data.workspaceId;const cur=curTeam();ws.title='切换团队（当前：'+(cur?.name||'')+'）';
+  function drawTeamPick(){const ws=$('workspace');if(!ws)return;const list=teamList(),curId=list.some(t=>t.id===data.workspaceId)?data.workspaceId:'',sig=JSON.stringify([list.map(t=>[t.id,t.name,t.root]),curId]);if(ws.dataset.sig!==sig||!ws.options.length){if(list.length)ws.replaceChildren(...list.map(t=>{const o=option(t.id,t.name);return o;}),(()=>{const s=option('','──────────');s.disabled=true;return s;})(),option('__tc_new','＋ 新建团队…'));else ws.replaceChildren(option('','暂无团队'),option('__tc_new','＋ 新建团队…'));ws.dataset.sig=sig;}
+    if(ws.value!==curId)ws.value=curId;const cur=curTeam();ws.title=cur?'切换团队（当前：'+cur.name+'）':'当前没有团队，点击新建团队';
     const span=$('cv-proj-path');if(span){span.hidden=true;span.style.setProperty('display','none','important');}{const ab=$('add-workspace');if(ab){ab.hidden=true;ab.style.setProperty('display','none','important');}}if(false){span.textContent=cur?.root?baseName(cur.root):'未设工作区';span.classList.toggle('empty',!cur?.root);span.title=cur?.root?'工作区：'+cur.root+'\n点一下更换':'点一下给这个团队设工作区';}
     if(teamPop)drawTeamPop();}
   $('workspace').onchange=()=>{const v=$('workspace').value;if(v==='__tc_new'||v==='__tc_set'){$('workspace').value=data.workspaceId;closeTeamPop();if(v==='__tc_new')act('teamCreate',{},$('workspace')).catch(()=>{});else{drawTeamPop();teamPop?.querySelector('input')?.focus();}return;}if(v&&v!==data.workspaceId){closeTeamPop();act('selectWorkspace',{workspaceId:v}).catch(()=>{$('workspace').value=data.workspaceId;});}};
@@ -2260,7 +2260,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     const pick=el('button','选择…','tc-ghost');pick.type='button';pick.onclick=()=>act('teamSetRoot',{teamId:cur.id},pick).catch(()=>{});rootRow.append(pick);
     if(cur.root){const clr=el('button','清除','tc-ghost');clr.type='button';clr.title='不指定，跟随 AllDe 当前打开的文件夹';clr.onclick=()=>act('teamSetRoot',{teamId:cur.id,root:''},clr).catch(()=>{});rootRow.append(clr);}
     pop.append(rootRow);}pop.append(el('div','工作区在每个对话的输入框下方单独选。','tc-teampop-note'));
-    const foot=el('div',null,'tc-teampop-foot');const del=el('button',teamList().length<2?'删除团队（至少留一个）':'删除团队','tc-ghost tc-danger');del.type='button';del.disabled=teamList().length<2;del.onclick=()=>{closeTeamPop();act('teamRemove',{teamId:cur.id}).catch(()=>{});};
+    const foot=el('div',null,'tc-teampop-foot');const del=el('button','删除团队','tc-ghost tc-danger');del.type='button';del.onclick=()=>{closeTeamPop();act('teamRemove',{teamId:cur.id}).catch(()=>{});};
     const nb=el('button','＋ 新建团队','tc-ghost');nb.type='button';nb.onclick=()=>{closeTeamPop();act('teamCreate',{},nb).catch(()=>{});};foot.append(nb,el('span',null,'tc-grow'),del);pop.append(foot);
     if(!teamPop){teamPop=pop;document.body.append(pop);const g=($('workspace')||$('tc-team-gear')).getBoundingClientRect();pop.style.top=Math.round(g.bottom+6)+'px';pop.style.left=Math.max(8,Math.round(Math.min(g.left-8,window.innerWidth-pop.offsetWidth-8)))+'px';syncChatSlot(true);}
     if(keep!==null){inp.focus();}}

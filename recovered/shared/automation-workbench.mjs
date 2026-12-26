@@ -64,7 +64,7 @@ export function registerAutomationWorkbench(context,bridge,output){
     }catch{}
     return String(fallback||'对话').trim()||'对话';
   }
-  const snapshot=(page,wsOverride,standaloneChannel)=>{const wsId=(page==='collaboration'&&wsOverride)?wsOverride:selected[page];const base=service.snapshot(wsId);if(Array.isArray(base?.workspaces))base.workspaces=base.workspaces.filter(w=>!teamIsHome(w?.root));if(page==='rules'&&rulesRecentRoots&&Array.isArray(base?.workspaces))base.workspaces=base.workspaces.filter(w=>{try{return rulesRecentRoots.has(path.resolve(w.root).toLowerCase())||!!base.bindings?.[w.id];}catch{return false;}});const people=page==='collaboration'?staff.snapshot(wsId):null;if(people&&!people.error)people.employees=[...(people.employees||[]).map(normalizeLegacyChatMember),...tempMembers(people.employees)];if(people&&!people.error)for(const agent of base.agents){const employee=people.employees.find(item=>item.agentId===agent.id);if(employee){agent.employeeId=employee.id;agent.roleId=employee.roleId;}}const modelGroups=page==='rules'?(()=>{try{const list=context.globalState.get('allde.modelGroups.v1');return Array.isArray(list)?list.filter(g=>g&&typeof g.id==='string').map(g=>({id:g.id,name:String(g.alias||g.name||g.id)})):[];}catch{return [];}})():undefined;const teamSnap=people&&!people.error?teamSnapshot(wsId,standaloneChannel):null;const scopedTasks=(page==='collaboration'&&standaloneChannel&&teamSnap?(()=>{const tids=new Set((teamSnap.chat||[]).filter(m=>m.kind==='task'&&m.taskId).map(m=>m.taskId));return (base.tasks||[]).filter(t=>tids.has(t.id));})():base?.tasks);return {...base,...(scopedTasks!==undefined?{tasks:scopedTasks}:{}),nativeWorkers:workers.snapshot(),routingCatalog:workers.catalog,staff:people,team:teamSnap,page,...(page==='collaboration'?{teamCaps:ocTeamCaps,memberCatalog:memberCatalog(),teams:standaloneChannel?teamsList().filter(t=>t.id===wsId):teamsList(),teamId:wsId}:{}),...(modelGroups?{modelGroups}:{})};}; // AllDe p31: 把语音/MCP 可用状态带给协作页面
+  const snapshot=(page,wsOverride,standaloneChannel)=>{const wsId=(page==='collaboration'&&wsOverride)?wsOverride:selected[page];const base=service.snapshot(wsId);if(Array.isArray(base?.workspaces))base.workspaces=base.workspaces.filter(w=>!teamIsHome(w?.root));if(page==='rules'&&rulesRecentRoots&&Array.isArray(base?.workspaces))base.workspaces=base.workspaces.filter(w=>{try{return rulesRecentRoots.has(path.resolve(w.root).toLowerCase())||!!base.bindings?.[w.id];}catch{return false;}});const people=page==='collaboration'?staff.snapshot(wsId):null;if(people&&!people.error)people.employees=[...(people.employees||[]).map(normalizeLegacyChatMember),...tempMembers(people.employees)];if(people&&!people.error)for(const agent of base.agents){const employee=people.employees.find(item=>item.agentId===agent.id);if(employee){agent.employeeId=employee.id;agent.roleId=employee.roleId;}}const modelGroups=page==='rules'?(()=>{try{const list=context.globalState.get('allde.modelGroups.v1');return Array.isArray(list)?list.filter(g=>g&&typeof g.id==='string').map(g=>({id:g.id,name:String(g.alias||g.name||g.id)})):[];}catch{return [];}})():undefined;const teamSnap=people&&!people.error?teamSnapshot(wsId,standaloneChannel):null;const scopedTasks=(page==='collaboration'&&standaloneChannel&&teamSnap?(()=>{const tids=new Set((teamSnap.chat||[]).filter(m=>m.kind==='task'&&m.taskId).map(m=>m.taskId));return (base.tasks||[]).filter(t=>tids.has(t.id));})():base?.tasks);return {...base,...(scopedTasks!==undefined?{tasks:scopedTasks}:{}),nativeWorkers:workers.snapshot(),routingCatalog:workers.catalog,staff:people,team:teamSnap,page,...(page==='collaboration'?{workspaceId:wsId||'',teamCaps:ocTeamCaps,memberCatalog:memberCatalog(),teams:standaloneChannel?teamsList().filter(t=>t.id===wsId):teamsList(),teamId:wsId||''}:{}),...(modelGroups?{modelGroups}:{})};}; // AllDe p31: 把语音/MCP 可用状态带给协作页面
   const safePost=(p,m)=>{if(!p)return false;try{void Promise.resolve(p.webview.postMessage(m)).catch(()=>{});return true;}catch{return false;}};
   const postCollabScoped=(teamId,channel,msg)=>{const main=panels.get('collaboration');if(main&&(!teamId||selected.collaboration===teamId))safePost(main,msg);for(const entry of standaloneCollabPanels.values()){if(entry?.panel&&(!teamId||entry.teamId===teamId)&&(!channel||entry.channel===channel))safePost(entry.panel,msg);}};
   const postStandaloneCollab=entry=>{if(!entry?.panel)return;try{const nextTitle=resolveCollabConvTitle(entry.teamId,entry.channel,entry.title);if(nextTitle&&entry.panel.title!==nextTitle){entry.title=nextTitle;entry.panel.title=nextTitle;}safePost(entry.panel,{type:'state',value:snapshot('collaboration',entry.teamId,entry.channel)});safePost(entry.panel,{type:'canvasState',value:scopedCanvasSnapshot(entry.teamId,entry.channel,false)});}catch(error){safePost(entry.panel,{type:'error',message:error.message});}};
@@ -273,7 +273,7 @@ export function registerAutomationWorkbench(context,bridge,output){
        只有文件确实不存在才迁移重建；其他读/解析失败先短暂重试，仍失败就用上次缓存（没有缓存时只在内存里给一份临时列表，不写盘）。 */
     let v={},readFailed=false;for(let attempt=0;attempt<4;attempt++){try{v=JSON.parse(fs.readFileSync(teamsMetaFile,'utf8'))||{};readFailed=false;break;}catch(error){if(error?.code==='ENOENT'){v={};readFailed=false;break;}readFailed=true;if(attempt<3)try{Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,40*(attempt+1));}catch{}}}
     if(readFailed){if(teamsRegCache)return teamsRegCache.v;let cur='global';try{cur=service.currentWorkspaceId()||'global';}catch{}return {v:2,list:[{id:cur,name:'默认团队',root:'',createdAt:''}],current:cur,unreadable:true};}
-    if(v&&v.v===2&&Array.isArray(v.list)&&v.list.length){const list=v.list.filter(t=>t&&typeof t.id==='string'&&t.id).map(t=>({id:t.id,name:String(t.name||'团队').slice(0,60),root:typeof t.root==='string'?t.root:'',createdAt:typeof t.createdAt==='string'?t.createdAt:''}));const out={v:2,list,current:list.some(t=>t.id===v.current)?v.current:list[0].id};teamsRegCache={m:st?.mtimeMs,v:out};return out;}
+    if(v&&v.v===2&&Array.isArray(v.list)){const list=v.list.filter(t=>t&&typeof t.id==='string'&&t.id).map(t=>({id:t.id,name:String(t.name||'团队').slice(0,60),root:typeof t.root==='string'?t.root:'',createdAt:typeof t.createdAt==='string'?t.createdAt:''}));const out={v:2,list,current:list.some(t=>t.id===v.current)?v.current:(list[0]?.id||'')};teamsRegCache={m:st?.mtimeMs,v:out};return out;}
     // 迁移：旧清单（names/roots/hidden）或没有清单 → 之前所有没隐藏的团队都保留（当前的排第一）
     const o=x=>x&&typeof x==='object'&&!Array.isArray(x)?x:{},names=o(v.names),roots=o(v.roots),hidden=new Set(Array.isArray(v.hidden)?v.hidden:[]);let ws=[];try{ws=service.workspaces()||[];}catch{}
     const list=[],now=new Date().toISOString(),add=(id,name,root)=>{if(!id||hidden.has(id)||list.some(t=>t.id===id))return;list.push({id,name:String(name||'团队').slice(0,60),root:root||'',createdAt:now});};
@@ -285,7 +285,7 @@ export function registerAutomationWorkbench(context,bridge,output){
   function teamsRegUpdate(fn){/* hark-r3-20261129: 在文件锁里重新读盘再改（不用可能过期的缓存），读不出就不写 */return withFileLockSync(teamsMetaFile,()=>{teamsRegCache=null;if(readJsonGuardedSync(teamsMetaFile).state==='bad')throw Error('团队列表文件暂时读不出（可能被其他程序占用），为避免覆盖已有团队，本次未保存；请稍后重试。');const cur=teamsReg();if(cur.unreadable)throw Error('团队列表文件暂时读不出（可能被其他程序占用），为避免覆盖已有团队，本次未保存；请稍后重试。');const reg=JSON.parse(JSON.stringify(cur));fn(reg);teamsRegSave(reg);teamsRegCache=null;return reg;});}
   function teamsList(){return teamsReg().list.map(t=>({...t,hasData:fs.existsSync(teamFile(t.id))}));}
   function teamSelect(id){if(!teamsReg().list.some(t=>t.id===id))throw Error('团队不存在（可能已删除）。');selected.collaboration=id;try{teamsRegUpdate(r=>{r.current=id;});}catch{}}
-  try{selected.collaboration=teamsReg().current||selected.collaboration;}catch{}
+  try{const reg=teamsReg();selected.collaboration=reg.current||'';}catch{}
   const avatarFile=path.join(teamDir,'avatars.json');let avatarCache=null;
   function teamAvatars(){try{const st=fs.statSync(avatarFile);if(avatarCache&&avatarCache.mtime===st.mtimeMs)return avatarCache.map;const v=JSON.parse(fs.readFileSync(avatarFile,'utf8'));const map=v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).filter(([k,u])=>typeof u==='string'&&u.startsWith('data:image/'))):{};avatarCache={mtime:st.mtimeMs,map};return map;}catch{return {};}}
   function teamAvatarSet(memberId,url){/* hark-r3-20261129: 头像文件读不出时 teamAvatars() 会返回空表，不能拿它覆盖 */const cur=readJsonGuardedSync(avatarFile);if(cur.state==='bad')throw Error('头像文件暂时读不出（'+avatarFile+'），为避免覆盖其他成员头像本次未保存；请稍后重试。');avatarCache=null;const map={...teamAvatars()};if(url)map[memberId]=url;else{if(!(memberId in map))return;delete map[memberId];}fs.mkdirSync(teamDir,{recursive:true});const tmp=avatarFile+'.'+process.pid+'.tmp';fs.writeFileSync(tmp,JSON.stringify(map));fs.renameSync(tmp,avatarFile);avatarCache=null;}
@@ -505,6 +505,7 @@ export function registerAutomationWorkbench(context,bridge,output){
   function scheduleTeamTaskSync(){if(taskTransitionTimer)return;taskTransitionTimer=setTimeout(()=>{taskTransitionTimer=null;try{const ids=new Set((service.read().tasks||[]).filter(t=>t?.workspaceId&&['completed','blocked','cancelled','review'].includes(t.status)).map(t=>t.workspaceId));let any=false;for(const tid of ids)if(syncTeamTaskTransitions(tid))any=true;if(any)schedulePostAll();}catch{}},80);taskTransitionTimer.unref?.();}
   function teamSnapshot(id,standaloneChannel=''){
     // collab-v4: 预设已去掉，新团队从空画布开始
+    if(!id){const empty=teamLoadRawFrom({});return {agents:[],limits:{},limitInfo:{},ports:null,taskLive:{},convStates:{},pinnedTargets:{},threads:[],groupTitle:'',groupHidden:true,groups:[],collapsed:[],nodes:{},avatars:teamAvatars(),edges:[],chat:[],settings:{},rules:'',chatRoots:{},chatPerms:{},chatFileScope:{},chatPermRules:{},chatSubagents:{},chatToolsOff:[],chatUsage:{},hasCheckpoints:[],pendingInteractions:[],slashCommands:[],aiTitle:isAiTitleEnabled(),permGlobal:chatPermGlobal(),chatSandbox:{},chatPersona:{},draft:{root:'',perm:'',permEffective:teamDraftPerm(empty),sandbox:teamDraftSandbox(empty),sandboxCustom:false,fileScope:teamDraftFileScope(empty),persona:'',subagents:normalizeCollabSubagentOptions(null)},startedChannels:[],personas:(()=>{try{const st=service.read(),lib=Array.isArray(st.personaLibrary)?st.personaLibrary:[];return {library:lib.map(x=>({id:x.id,name:x.name})),draft:''};}catch{return {library:[],draft:''};}})(),sandbox:teamDraftSandbox(empty),recentRoots:[],rootDefault:'',rootOpen:'',permScope:teamDraftFileScope(empty),mode:'leader',subagents:[],busy:null,presets:[]};}
     const value=subSweepOrSchedule(id,teamLoad(id));
     try{if(teamFreezeOld(id,value))teamSave(id,value);}catch(error){output.appendLine('[team-cfg] '+error.message);}
     syncTeamTaskTransitions(id,value);
@@ -2486,12 +2487,13 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
   context.subscriptions.push({dispose(){if(globalThis.__ocTeamChats===teamChats)delete globalThis.__ocTeamChats;}});
   async function teamAction(action,input,teamIdOverride){
     const id=(typeof teamIdOverride==='string'&&teamIdOverride)||(typeof input?.teamId==='string'&&input.teamId)||selected.collaboration;
+    if(!id&&!['teamChatSlot','teamDeleteMember','teamOpenChat','teamMoreCmd','teamOpenPeerSession'].includes(action))throw Error('当前没有团队，请先新建一个团队。');
     switch(action){
       case 'teamChatSlot':{
         const ch=String(input?.channel||'group');
         const pk=typeof input?.panelKey==='string'&&input.panelKey?input.panelKey:'allde.collaboration';
         if(!bridge.collabChat)return {ok:false,reason:'Chat 尚未就绪'};
-        if(!input?.box){
+        if(!id||!input?.box){
           collabSlotMemo.delete(pk);
           await bridge.collabChat.layout({panelKey:pk});
           return {ok:true};
@@ -2643,7 +2645,8 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
         for(const raw of list){const toKey=teamResolveNode(value,raw);if(!toKey||!ids.has(teamNodeMember(value,toKey))||toKey===fromKey){skipped.push({id:raw,reason:toKey===fromKey?'节点不能连到自己':'不是画布上的成员节点'});continue;}const rest=value.edges.filter(e=>!teamSamePair(e,fromKey,toKey));if(type==='manage'&&teamManageReach(rest,toKey,fromKey)){skipped.push({id:raw,reason:'管理关系不能形成环'});continue;}rest.push(teamEdgeRecord(value,fromKey,toKey,type));value.edges=rest;added.push(raw);}
         if(added.length)teamSave(id,value);return {added,skipped};}
       case 'teamDeleteMember':{const memberId=input.employeeId;await staff.store.mutate('staff-employees',data=>{const e=data.employees.find(x=>x.id===memberId);if(!e)throw Error('成员不存在。');if(e.pairedAgentId||[...staff.bindings.values()].some(b=>b.employeeId===e.id))throw Error('先解除该成员的 MCP 连接绑定。');if(data.tasks.some(t=>t.staff?.employeeId===e.id&&!['completed','cancelled'].includes(t.status)))throw Error('该成员还有未结束的团队任务。');data.employees=data.employees.filter(x=>x.id!==e.id);});
-        const value=teamLoad(id);for(const k of teamMemberNodes(value,memberId))teamDropNode(value,k);delete value.settings[memberId];value.edges=value.edges.filter(e=>e.from!==memberId&&e.to!==memberId);value.feeds=value.feeds.filter(f=>teamBaseId(f.to)!==memberId&&teamBaseId(f.from)!==memberId);try{teamAvatarSet(memberId,null);}catch{}for(const s of value.subagents)if(s.parentId===memberId)subCancelCleanup(id,s.id);value.subagents=value.subagents.filter(s=>s.parentId!==memberId);teamSave(id,value);return {ok:true};}
+        try{teamAvatarSet(memberId,null);}catch{}
+        if(id){const value=teamLoad(id);for(const k of teamMemberNodes(value,memberId))teamDropNode(value,k);delete value.settings[memberId];value.edges=value.edges.filter(e=>e.from!==memberId&&e.to!==memberId);value.feeds=value.feeds.filter(f=>teamBaseId(f.to)!==memberId&&teamBaseId(f.from)!==memberId);for(const s of value.subagents)if(s.parentId===memberId)subCancelCleanup(id,s.id);value.subagents=value.subagents.filter(s=>s.parentId!==memberId);teamSave(id,value);}return {ok:true};}
       case 'teamMemberAvatar':{/* collab-employee: 成员头像（裁剪好的小图 data URL），按成员存，所有项目共用；null = 去掉头像 */const memberId=String(input.memberId||'');if(!teamMembers(id).some(m=>m.id===memberId&&!m.temporary))throw Error('成员不存在。');const url=input.avatar==null||input.avatar===''?null:String(input.avatar);if(url!==null&&!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(url))throw Error('头像必须是 PNG/JPEG/WebP 图片。');if(url&&url.length>200000)throw Error('头像太大，请缩小裁剪区域后再试。');teamAvatarSet(memberId,url);postAll();return {ok:true};}
       case 'teamMemberSettings':{const value=teamLoad(id);if(!teamMembers(id).some(m=>m.id===input.memberId))throw Error('成员不存在。');const prev=value.settings[input.memberId]||{};const nextSubOpts=input.subagentOptions&&typeof input.subagentOptions==='object'?normalizeCollabSubagentOptions({...input.subagentOptions,enabled:input.allowSubagents!==undefined?input.allowSubagents===true:input.subagentOptions.enabled}):(prev.subagentOptions?normalizeCollabSubagentOptions({...prev.subagentOptions,enabled:input.allowSubagents===true}):undefined);const rawMax=nextSubOpts?nextSubOpts.maxActive:Number(input.maxSubagents);const maxSubagents=Number.isSafeInteger(rawMax)&&rawMax>=0?Math.min(64,rawMax):0;value.settings[input.memberId]={...prev,...(nextSubOpts?{subagentOptions:nextSubOpts}:{}),allowSubagents:input.allowSubagents===true,maxSubagents};teamSave(id,value);return {ok:true};}
       case 'teamSubView':{const s=teamLoad(id).subagents.find(x=>x.id===String(input.subId||''));if(!s)throw Error('子代理不存在（可能已删除）。');return {sub:{...s,history:s.history||[]}};}
@@ -3031,7 +3034,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
               teamsRegUpdate(r=>{r.list=r.list.filter(t=>t.id!==entry.id);r.list.push({id:entry.id,name:name.slice(0,60),root,createdAt:new Date().toISOString()});r.current=entry.id;});selected[page]=entry.id;value={teamId:entry.id};break;}
             case 'teamRename':{const tid=typeof input.teamId==='string'&&input.teamId?input.teamId:selected[page];const cur=teamsList().find(t=>t.id===tid);if(!cur)throw Error('团队不存在。');let name=typeof input.name==='string'?input.name.trim():'';if(!name)name=(await vscode.window.showInputBox({title:'团队名称',value:cur.name,validateInput:v=>String(v||'').trim()?null:'名称不能为空'}))?.trim()||'';if(!name)break;teamsRegUpdate(r=>{const t=r.list.find(x=>x.id===tid);if(t)t.name=name.slice(0,60);});break;}
             case 'teamSetRoot':{const tid=typeof input.teamId==='string'&&input.teamId?input.teamId:selected[page];const cur=teamsList().find(t=>t.id===tid);if(!cur)throw Error('团队不存在。');let root;if(typeof input.root==='string')root=input.root;else{const pick=await vscode.window.showOpenDialog({canSelectFolders:true,canSelectFiles:false,canSelectMany:false,title:`「${cur.name}」的工作区`,openLabel:'选这个文件夹',...(cur.root&&fs.existsSync(cur.root)?{defaultUri:vscode.Uri.file(cur.root)}:{})});if(!pick?.[0])break;root=pick[0].fsPath;}teamsRegUpdate(r=>{const t=r.list.find(x=>x.id===tid);if(t)t.root=root;});break;}
-            case 'teamRemove':{const tid=typeof input.teamId==='string'&&input.teamId?input.teamId:selected[page];const list=teamsList();const cur=list.find(t=>t.id===tid);if(!cur)break;if(list.length<2)throw Error('至少要留一个团队。可以先新建一个再删这个。');if(teamBusyAny(tid))throw Error('这个团队正在回复，先停止。');
+            case 'teamRemove':{const tid=typeof input.teamId==='string'&&input.teamId?input.teamId:selected[page];const list=teamsList();const cur=list.find(t=>t.id===tid);if(!cur)break;if(teamBusyAny(tid))throw Error('这个团队正在回复，先停止。');
               const ok=await vscode.window.showWarningMessage(`删除团队「${cur.name}」？这个团队的对话和画布会一起删掉；成员本身、工作区里的文件都不受影响。`,{modal:true},'删除团队');if(ok!=='删除团队')break;
               /* hark-r4-20261129: 安全顺序——弹窗后重查忙碌并占住运行租约（别的窗口这期间不能开跑）→ 把数据移进回收站 → 改团队清单；
                  清单写失败就把数据移回来，绝不出现「清单里还有团队、数据却没了」；最后释放租约、清掉本窗口的运行状态。 */
@@ -3040,13 +3043,13 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
               try{
                 const f=teamFile(tid);let moved=null;
                 if(fs.existsSync(f)){const bin=path.join(teamDir,'deleted');fs.mkdirSync(bin,{recursive:true});moved=path.join(bin,path.basename(f,'.json')+'-'+Date.now()+'.json');withFileLockSync(f,()=>fs.renameSync(f,moved),{timeoutMs:3000});}
-                try{reg=teamsRegUpdate(r=>{r.list=r.list.filter(t=>t.id!==tid);if(r.current===tid)r.current=r.list[0].id;});}
+                try{reg=teamsRegUpdate(r=>{r.list=r.list.filter(t=>t.id!==tid);if(r.current===tid)r.current=r.list[0]?.id||'';});}
                 catch(error){if(moved){try{if(!fs.existsSync(f))fs.renameSync(moved,f);}catch(e2){output.appendLine('[team] delete rollback '+e2.message);}}throw error;}
                 teamCancel.delete(tid);subRt.delete(tid);teamBusy.delete(tid);
                 try{fs.rmSync(f+'.lock',{recursive:true,force:true});}catch{}
                 try{const ws=service.read().workspaces?.[tid];if(ws?.root&&teamIsHome(ws.root)&&fs.existsSync(ws.root)&&!fs.readdirSync(ws.root).length)fs.rmdirSync(ws.root);}catch{}
               }finally{teamLeaseDrop(tid);}
-              if(selected[page]===tid)selected[page]=reg.current;break;}
+              if(selected[page]===tid)selected[page]=reg.current||'';break;}
             case 'addWorkspace':{const choice=await vscode.window.showOpenDialog({canSelectFolders:true,canSelectFiles:false,canSelectMany:false,title:'指定工作区（不会更改文件访问权限）'});if(choice?.[0]){const entry=await service.registerWorkspace(choice[0].fsPath);selected[page]=entry.id;}break;}
             case 'savePreset':value=await service.savePreset(input);break;
             case 'saveLibraryRule':{const current=input.id?service.read().ruleLibrary.find(rule=>rule.id===input.id):service.read().ruleLibrary.find(rule=>rule.name===input.name?.trim());if(current){const uses=service.libraryUsage(current.id);const answer=await vscode.window.showWarningMessage(`保存库规则会同步影响 ${uses.length} 个引用规则组。是否继续？`,{modal:true},'保存库规则');if(answer!=='保存库规则')break;}value=await service.saveLibraryRule(input);break;}
@@ -3119,7 +3122,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
   // ===== 全端 AI 互通总线与自控接口（globalThis.__ocCollabBusApi） =====
   const collabBusApi = {
     listTeams: () => teamsList(),
-    selectedTeamId: () => selected.collaboration || teamsReg().current || 'global',
+    selectedTeamId: () => selected.collaboration || teamsReg().current || '',
     teamName: (tid) => ocTeamName(tid || selected.collaboration),
     inspectTeam(tid) {
       const id = tid || selected.collaboration;
@@ -3220,7 +3223,6 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
       const list = teamsList();
       const cur = list.find(t => t.id === id || t.name === id);
       if (!cur) throw new Error(`找不到团队：${id}`);
-      if (list.length < 2) throw new Error('至少要保留一个团队。');
       if (teamBusyAny(cur.id)) throw new Error('该团队正在回复中，请先停止。');
       teamLeaseTake(cur.id, '');
       let reg;
@@ -3236,7 +3238,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
         try {
           reg = teamsRegUpdate(r => {
             r.list = r.list.filter(t => t.id !== cur.id);
-            if (r.current === cur.id) r.current = r.list[0].id;
+            if (r.current === cur.id) r.current = r.list[0]?.id || '';
           });
         } catch (error) {
           if (moved && !fs.existsSync(f)) { try { fs.renameSync(moved, f); } catch {} }
@@ -3247,7 +3249,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
       } finally {
         teamLeaseDrop(cur.id);
       }
-      if (selected.collaboration === cur.id) selected.collaboration = reg.current;
+      if (selected.collaboration === cur.id) selected.collaboration = reg.current || '';
       postAll();
       return { deletedTeamId: cur.id, name: cur.name, currentTeamId: selected.collaboration };
     },
