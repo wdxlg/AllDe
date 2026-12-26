@@ -815,7 +815,7 @@ function ocIsWorkBuddyPromoActive(promo, now) {
   return true;
 }
 function ocLoadArenaRateCatalogFromDir(rootDir) {
-  const catalog = { wbIntl: { models: new Map(), promotions: [] }, wbCn: { models: new Map(), promotions: [] }, lingxi: new Map(), kiro: new Map(), devin: new Map(), infinallFree: false };
+  const catalog = { wbIntl: { models: new Map(), promotions: [] }, wbCn: { models: new Map(), promotions: [] }, lingxi: new Map(), kiro: new Map(), devin: new Map(), serpentai: new Map(), github: new Map(), infinallFree: false };
   if (!rootDir) return catalog;
   const pickJson = (...rels) => {
     for (const rel of rels) {
@@ -878,6 +878,23 @@ function ocLoadArenaRateCatalogFromDir(rootDir) {
     const rate = ocNormalizeRateBadge(Number(m.creditMultiplier));
     if (rate && !catalog.devin.has(id)) catalog.devin.set(id, rate);
   }
+  // rate-badges-20261227: SerpentAI（cost_x / CostX）与 GitHub Copilot（billing.multiplier）上游倍率兜底读取
+  const sa = pickJson(["serpentai", "catalog_cache.json"]);
+  for (const m of Array.isArray(sa?.models) ? sa.models : Array.isArray(sa) ? sa : []) {
+    const id = String(m?.Id || m?.id || "").trim().toLowerCase();
+    const cx = m?.CostX ?? m?.cost_x ?? m?.costX;
+    if (!id || cx === null || cx === void 0 || cx === "") continue;
+    const rate = ocNormalizeRateBadge(Number(cx));
+    if (rate && !catalog.serpentai.has(id)) catalog.serpentai.set(id, rate);
+  }
+  const gh = pickJson(["github", "models-cache.json"]);
+  for (const m of Array.isArray(gh?.models) ? gh.models : Array.isArray(gh) ? gh : []) {
+    const id = String(m?.id || m?.Id || "").trim().toLowerCase();
+    const mul = m?.multiplier ?? m?.Multiplier;
+    if (!id || mul === null || mul === void 0 || mul === "" || Number(mul) < 0) continue;
+    const rate = ocNormalizeRateBadge(Number(mul));
+    if (rate && !catalog.github.has(id)) catalog.github.set(id, rate);
+  }
   return catalog;
 }
 var OC_ARENA_RATE_CACHE = { at: 0, sig: "", catalog: null };
@@ -886,7 +903,7 @@ function ocArenaRateFilesSig() {
   const parts = [];
   try {
     for (const r of ocArenaRoots()) {
-      for (const rel of [["workbuddy", "models-cache-intl.json"], ["workbuddy", "models-cache-cn.json"], ["workbuddy", "catalog", "product-config-intl.json"], ["workbuddy", "catalog", "product-config-cn.json"], ["lingxi", "models-cache.json"], ["kiro", "models-cache.json"], ["devin", "models-cache.json"], ["infinall", "promo.json"]]) {
+      for (const rel of [["workbuddy", "models-cache-intl.json"], ["workbuddy", "models-cache-cn.json"], ["workbuddy", "catalog", "product-config-intl.json"], ["workbuddy", "catalog", "product-config-cn.json"], ["lingxi", "models-cache.json"], ["kiro", "models-cache.json"], ["devin", "models-cache.json"], ["serpentai", "catalog_cache.json"], ["github", "models-cache.json"], ["infinall", "promo.json"]]) {
         for (const pre of [ocPath.join(r.root, "\u6570\u636E", "\u7B2C\u4E09\u65B9"), ocPath.join(r.root, "\u7B2C\u4E09\u65B9")]) {
           try { const st = ocFs.statSync(ocPath.join(pre, ...rel)); parts.push(rel.join("/") + ":" + st.size + ":" + st.mtimeMs); } catch {}
         }
@@ -897,7 +914,7 @@ function ocArenaRateFilesSig() {
 }
 function ocGetArenaRateCatalog(now = Date.now()) {
   if (OC_ARENA_RATE_CACHE.catalog && now - OC_ARENA_RATE_CACHE.at < 15e3) return OC_ARENA_RATE_CACHE.catalog;
-  const merged = { wbIntl: { models: new Map(), promotions: [] }, wbCn: { models: new Map(), promotions: [] }, lingxi: new Map(), kiro: new Map(), devin: new Map(), infinallFree: false };
+  const merged = { wbIntl: { models: new Map(), promotions: [] }, wbCn: { models: new Map(), promotions: [] }, lingxi: new Map(), kiro: new Map(), devin: new Map(), serpentai: new Map(), github: new Map(), infinallFree: false };
   try {
     for (const r of ocArenaRoots()) {
       const c = ocLoadArenaRateCatalogFromDir(r.root);
@@ -908,6 +925,8 @@ function ocGetArenaRateCatalog(now = Date.now()) {
       for (const [k, v] of c.lingxi) if (!merged.lingxi.has(k)) merged.lingxi.set(k, v);
       for (const [k, v] of c.kiro) if (!merged.kiro.has(k)) merged.kiro.set(k, v);
       for (const [k, v] of c.devin || []) if (!merged.devin.has(k)) merged.devin.set(k, v);
+      for (const [k, v] of c.serpentai || []) if (!merged.serpentai.has(k)) merged.serpentai.set(k, v);
+      for (const [k, v] of c.github || []) if (!merged.github.has(k)) merged.github.set(k, v);
       if (c.infinallFree) merged.infinallFree = true;
     }
   } catch {}
@@ -989,6 +1008,22 @@ function ocResolveModelRate(opts = {}) {
       // 网关把思考档位变体（-low/-high…）合成一个模型时：各档位倍率一致才显示
       const fam = [...cat.devin].filter(([k]) => k.startsWith(key + "-")).map(([, v]) => v);
       if (fam.length && fam.every((v) => v.badge === fam[0].badge)) return fam[0];
+    }
+  }
+  const isSerpentAi = arenaKind === "serpentai" || /^serpentai[：:/]/i.test(modelId) || /\bserpentai\b/i.test(provHint);
+  if (isSerpentAi && cat.serpentai?.size) {
+    const candidates = [...new Set([stripVariant(modelId, /^serpentai[：:/]\s*/i), upstreamModel ? stripVariant(upstreamModel, /^serpentai[：:/]\s*/i) : ""].filter(Boolean))];
+    for (const key of candidates) {
+      const hit = cat.serpentai.get(key) || cat.serpentai.get(key.replace(/\//g, ":"));
+      if (hit) return hit;
+    }
+  }
+  const isGithub = arenaKind === "github" || /^github[：:/]/i.test(modelId) || /\bgithub\b/i.test(provHint);
+  if (isGithub && cat.github?.size) {
+    const candidates = [...new Set([stripVariant(modelId, /^github[：:/]\s*/i), upstreamModel ? stripVariant(upstreamModel, /^github[：:/]\s*/i) : ""].filter(Boolean))];
+    for (const key of candidates) {
+      const hit = cat.github.get(key);
+      if (hit) return hit;
     }
   }
   const isInfinall = arenaKind === "infinall" || /^infinall[：:]/i.test(modelId) || /infinall/i.test(provHint);

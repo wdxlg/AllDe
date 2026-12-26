@@ -637,7 +637,8 @@ var ModelPickerWidget = class extends Disposable {
       groups.get(label3).push(model);
     }
     // AllDe prefix-order-20261224: 同一提供商里按前缀排序（无前缀在前，gx/ 等同前缀的排在一起），不拆分组
-    const ocVariantPrefix = (raw) => { const vm = /^(?:[^：:/]{1,32}[：:]\s*)?([a-z0-9._-]{1,24})\//i.exec(String(raw || "")); return vm && !/^(?:text|image|video|audio|voice|speech|music|embedding|rerank|chat|vision|code|tts|stt|search|multimodal)$/i.test(vm[1]) ? vm[1] : ""; };
+    const ocVendorOrModeRe = /^(?:openai|anthropic|google|deepseek|qwen|zai|xai|x-ai|meta|meta-llama|mistral|mistralai|moonshot|minimax|perplexity|cohere|amazon|aws|azure|nvidia|microsoft|baidu|bytedance|tencent|alibaba|zhipu|stepfun|yi|01-ai|spark|hunyuan|doubao|abacus|serpentai|augment|zed|github|amp|trae|factory|mira|poe|workbuddy|kiro|qoder|lingxi|devin|cursor|infinall|dia|hark|gpt2api|chatgpt2api|antigravity|official|sesame|duck|runninghub|plugin|external|模型池|官方|反重力|豆包|灵犀)$/i;
+    const ocVariantPrefix = (raw) => { const vm = /^(?:[^：:/]{1,32}[：:]\s*)?([a-z0-9._-]{1,24})\//i.exec(String(raw || "")); return vm && !/^(?:text|image|video|audio|voice|speech|music|embedding|rerank|chat|vision|code|tts|stt|search|multimodal)$/i.test(vm[1]) && !ocVendorOrModeRe.test(vm[1]) ? vm[1] : ""; };
     { const vpOf = (m) => ocVariantPrefix(m?.metadata?.family || m?.family || m?.metadata?.name || m?.name || ""); for (const [gk, arr] of groups) { const ord = [""]; for (const m of arr) { const p = vpOf(m); if (!ord.includes(p)) ord.push(p); } if (ord.length > 1) groups.set(gk, ord.flatMap((p) => arr.filter((m) => vpOf(m) === p))); } }
     const root = doc.createElement("div");
     root.className = "oc-mp";
@@ -793,12 +794,12 @@ var ModelPickerWidget = class extends Disposable {
         row._kind = isDutyModel ? "duty" : model.metadata.version === "group" || label3 === "模型分组" ? "groups" : "models";
         const raw = String(model.metadata.family || model.metadata.name);
         const prefix = raw.match(/^(?:[^：:]+[：:]\s*)?(text|image|video|audio|voice|speech|music|embedding|rerank|chat|vision|code|tts|stt|search|multimodal)\//i)?.[1]?.toLowerCase();
-        row._type = ({text:"文本",chat:"文本",search:"搜索",image:"图片",video:"视频",audio:"音频",voice:"语音",speech:"语音",music:"音乐",embedding:"向量",rerank:"重排",vision:"视觉",code:"代码",tts:"语音合成",stt:"语音识别",multimodal:"多模态"})[prefix] || raw.match(/^([^：:/]{1,32})[：:/]/)?.[1] || "通用";
+        const rawHead = raw.match(/^([^：:/]{1,32})[：:/]/)?.[1] || "";
+        row._type = ({text:"文本",chat:"文本",search:"搜索",image:"图片",video:"视频",audio:"音频",voice:"语音",speech:"语音",music:"音乐",embedding:"向量",rerank:"重排",vision:"视觉",code:"代码",tts:"语音合成",stt:"语音识别",multimodal:"多模态"})[prefix] || (rawHead && !ocVendorOrModeRe.test(rawHead) ? rawHead : "通用");
         row._provider = label3;
         const rateBadge = !isGoneRow && !isDutyModel ? String(model.metadata?.infoText?.rateBadge || "").trim() : "";
         const rateFree = !isGoneRow && !isDutyModel && model.metadata?.infoText?.rateFree === true;
         if (row._kind === "models") {
-          if (!prefix && /^(aws|模型池|官方|反重力|workbuddy|kiro|qoder|豆包|dia|hark|gpt2api)[：:]/i.test(raw)) row._type = "文本";
           if (rateBadge) {
             const rateTag = doc.createElement("span");
             rateTag.className = "oc-mp-rate" + (rateFree ? " is-free" : "");
