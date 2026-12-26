@@ -169,7 +169,7 @@
           ".btn{all:unset;box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;height:100%;min-width:0;color:inherit;font:inherit;line-height:inherit;cursor:inherit;text-align:left}",
           ".lbl{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
           ".caret{flex:none;width:12px;height:12px;opacity:.72;transition:transform .12s ease}",
-          ":host(.oc-ts-open) .caret{transform:rotate(180deg)}",
+          ":host(.oc-ts-open) .caret,:host(.open) .caret{transform:rotate(180deg)}",
           "slot{display:none!important}"
         ].join("\n"));
         const btn = document.createElement("button");
@@ -192,6 +192,7 @@
         slot.addEventListener("slotchange", () => this._sync());
 
         btn.addEventListener("click", (ev) => {
+          if (this.hasAttribute("data-custom-menu")) return;
           ev.preventDefault();
           ev.stopPropagation();
           if (this.disabled) return;
@@ -199,7 +200,7 @@
           else this._openMenu();
         });
         btn.addEventListener("keydown", (ev) => {
-          if (this.disabled) return;
+          if (this.disabled || this.hasAttribute("data-custom-menu")) return;
           if (ev.key === "Enter" || ev.key === " " || ev.key === "ArrowDown" || ev.key === "ArrowUp") {
             ev.preventDefault();
             ev.stopPropagation();
@@ -320,6 +321,7 @@
       }
 
       _openMenu() {
+        if (this.hasAttribute("data-custom-menu")) return;
         closeActivePopup();
         ensurePopupStyle();
         const opts = this._optionList();

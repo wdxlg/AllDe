@@ -1959,7 +1959,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     const b=anchor.getBoundingClientRect();build(items,opts.x??b.left,opts.y??b.bottom+4,0,null);if(opts.focusFirst)focusRow(layers[0],0);return handle;}
   globalThis.__tcMenu=tcMenu;
   /* 页头的团队下拉：不用系统下拉框，改成同样的 VS Code 菜单 */
-  {const sel=$('workspace');if(sel){sel.addEventListener('mousedown',e=>{if(e.button!==0)return;e.preventDefault();sel.focus();if(tcMenuRoot){tcMenuClose();return;}
+  {const sel=$('workspace');if(sel){sel.setAttribute('data-custom-menu','');sel.addEventListener('mousedown',e=>{if(e.button!==0)return;e.preventDefault();sel.focus();if(tcMenuRoot){tcMenuClose();return;}
       const items=[...sel.options].filter(o=>o.value!=='__tc_set').map(o=>{if(o.disabled)return'-';const isTeam=!o.value.startsWith('__');const it={label:o.textContent.replace(/^[＋⚙]\s*/,''),checked:isTeam?o.value===sel.value:undefined,title:o.title||'',run:()=>{sel.value=o.value;sel.dispatchEvent(new Event('change'));}};
         /* collab-teamrowacts-20261126: 每个团队后面有重命名、删除 */
         if(isTeam){const t=teamList().find(x=>x.id===o.value);const only=teamList().length<2;
