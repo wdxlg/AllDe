@@ -1584,13 +1584,13 @@ function ocApplyManagedModelMeta(config2, meta) {
   if (ocParamGroups.length) next.ocParamGroups = ocParamGroups;
   // AllDe model-tiers: 自定义推理档位（显示名 + API 参数值；参数值留空 = 关闭思考），可设默认档位
   let tiers = m.reasoning === true ? ocCleanTiers(m.tiers) : [];
-  if (m.auto !== false && m.official?.reasoning === true && !tiers.some((t) => t.value && t.value !== "none")) {
+  if (m.auto !== false && m.official?.reasoning === true && m.official?.thinkingOnly !== true && !tiers.some((t) => t.value && t.value !== "none")) {
     const inferred = [...tiers];
-    if (!inferred.some((t) => !t.value || t.value === "none" || t.label.toLowerCase() === "off") && m.official.mandatory !== true) {
-      inferred.unshift({ label: "off", value: m.official.off ? "none" : "" });
-    }
-    for (const e of ["low", "medium", "high"]) {
-      if (!inferred.some((t) => t.label === e || t.value === e)) inferred.push({ label: e, value: e });
+    if (m.official.mandatory !== true) {
+      if (!inferred.some((t) => !t.value || t.value === "none" || t.label.toLowerCase() === "off"))
+        inferred.unshift({ label: "off", value: m.official.off ? "none" : "" });
+      if (!inferred.some((t) => t.value && t.value !== "none"))
+        inferred.push({ label: "high", value: "high" });
     }
     tiers = inferred;
   }
@@ -2704,7 +2704,7 @@ var AllDeLanguageModelProvider = class {
           ...(rate ? { infoText: { rateBadge: rate.badge, rateFree: rate.free }, ...(Number.isFinite(rate.numeric) ? { multiplierNumeric: rate.numeric } : {}) } : {}),
           maxInputTokens: config2.contextWindow,
           maxOutputTokens: config2.maxOutputTokens ?? Math.max(4096, Math.floor(config2.contextWindow / 4)),
-          capabilities: { toolCalling: true, imageInput: config2.imageInput !== false },
+          capabilities: { toolCalling: mOff?.toolCalls !== false, imageInput: config2.imageInput !== false },
           configurationSchema: modelConfigurationSchema(config2),
           isBYOK: true,
           isDefault: false,
