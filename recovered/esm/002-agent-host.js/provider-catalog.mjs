@@ -26,10 +26,24 @@ const OC_ARENA_CATEGORY_META = {
   lingxi: { label: "灵犀", short: "灵犀账号池", keyPrefix: "sk-arena-lx-", modelPrefixes: ["灵犀：", "灵犀:", "lingxi/"] },
   cursor: { label: "Cursor", short: "Cursor 账号池", keyPrefix: "sk-arena-cur-", modelPrefixes: ["cursor：", "cursor:", "cursor/"] },
   devin: { label: "Devin", short: "Devin 账号池", keyPrefix: "sk-arena-dvn-", modelPrefixes: ["Devin：", "Devin:", "devin/", "devin:", "devin："] },
+  augment: { label: "Augment", short: "Augment 账号池", keyPrefix: "sk-arena-au-", modelPrefixes: ["Augment：", "Augment:", "augment/"] },
+  serpentai: { label: "SerpentAI", short: "SerpentAI 账号池", keyPrefix: "sk-arena-sa-", modelPrefixes: ["SerpentAI：", "SerpentAI:", "serpentai/"] },
+  abacus: { label: "Abacus", short: "Abacus 账号池", keyPrefix: "sk-arena-ab-", modelPrefixes: ["Abacus：", "Abacus:", "abacus/"] },
+  poe: { label: "Poe", short: "Poe 账号池", keyPrefix: "sk-arena-poe-", modelPrefixes: ["Poe：", "Poe:", "poe/"] },
+  zed: { label: "Zed", short: "Zed 账号池", keyPrefix: "sk-arena-zed-", modelPrefixes: ["Zed：", "Zed:", "zed/"] },
+  factory: { label: "Factory", short: "Factory 账号池", keyPrefix: "sk-arena-fac-", modelPrefixes: ["Factory：", "Factory:", "factory/"] },
+  mira: { label: "Mira", short: "Mira 账号池", keyPrefix: "sk-arena-mira-", modelPrefixes: ["Mira：", "Mira:", "mira/", "mirasim/"] },
+  "trae-cn": { label: "Trae 国内版", short: "Trae 国内", keyPrefix: "sk-arena-trcn-", baseKind: "trae", region: "cn" },
+  "trae-intl": { label: "Trae 国际版", short: "Trae 国际", keyPrefix: "sk-arena-trin-", baseKind: "trae", region: "intl" },
+  amp: { label: "Amp", short: "Amp 账号池", keyPrefix: "sk-arena-amp-", modelPrefixes: ["Amp：", "Amp:", "amp/", "amp-"] },
+  perplexity: { label: "Perplexity", short: "Perplexity 账号池", keyPrefix: "sk-arena-ppx-", modelPrefixes: ["Perplexity：", "Perplexity:", "perplexity/"] },
+  github: { label: "GitHub", short: "GitHub Copilot 账号池", keyPrefix: "sk-arena-gh-", modelPrefixes: ["GitHub：", "GitHub:", "github/"] },
   sesame: { label: "Sesame", short: "Sesame", keyPrefix: "sk-arena-ss-", modelPrefixes: ["Sesame：", "Sesame:", "sesame/"] },
   sesamelite: { label: "Sesame Lite", short: "Sesame Lite", keyPrefix: "sk-arena-ssl-", modelPrefixes: ["SesameLite：", "SesameLite:"] },
   hark: { label: "Hark", short: "Hark", keyPrefix: "sk-arena-hark-", modelPrefixes: ["Hark：", "Hark:", "hark/"] },
   runninghub: { label: "RunningHub", short: "RunningHub 工作流", keyPrefix: "sk-arena-rh-", modelPrefixes: ["RunningHub：", "RunningHub:", "runninghub/", "runninghub:"] },
+  "runninghub-cn": { label: "RunningHub 国内版", short: "RunningHub 国内", keyPrefix: "sk-arena-rhcn-", baseKind: "runninghub", region: "cn" },
+  "runninghub-intl": { label: "RunningHub 国际版", short: "RunningHub 国际", keyPrefix: "sk-arena-rhin-", baseKind: "runninghub", region: "intl" },
   plugin: { label: "插件", short: "插件模型", keyPrefix: "sk-arena-pl-", modelPrefixes: ["插件：", "插件:", "plugin/", "agent2api/"] },
   dia: { label: "Dia", short: "Dia 浏览器", keyPrefix: "sk-arena-dia-", modelPrefixes: ["Dia：", "Dia:", "dia/"] }, // arena-autodetect-20261206-meta
   "route-group": { label: "网关路由组", short: "路由组", keyPrefix: "" }
@@ -39,19 +53,26 @@ const OC_ARENA_CATEGORY_META = {
 //   只用于识别旧密钥（不当成总密钥），不再出现在分类列表里；这种提供商不定区域、不显示额度。
 const OC_ARENA_LEGACY_WHOLE = {
   workbuddy: { label: "WorkBuddy（整体 API 已停用）", keyPrefix: "sk-arena-wb-" },
-  qoder: { label: "Qoder（整体 API 已停用）", keyPrefix: "sk-arena-qd-" }
+  qoder: { label: "Qoder（整体 API 已停用）", keyPrefix: "sk-arena-qd-" },
+  trae: { label: "Trae（整体 API 已停用）", keyPrefix: "sk-arena-trae-" }
 };
 // allde-nosuffix-dot-20261215: WorkBuddy / Qoder 模型名前缀 → 模型族（两区同名，族只用来找号池，区域看提供商）
 const OC_ARENA_MODEL_FAMILY = {
   workbuddy: ["WorkBuddy：", "WorkBuddy:", "workbuddy/"],
-  qoder: ["Qoder：", "Qoder:", "qoder/"]
+  qoder: ["Qoder：", "Qoder:", "qoder/"],
+  trae: ["Trae：", "Trae:", "trae/"]
 };
 // 模型助手目录镜像建立的内置提供商 ID → 区域分类
 const OC_ARENA_BUILTIN_PROVIDER_KIND = {
   "builtin-workbuddy-cn": "workbuddy-cn", "builtin-workbuddy-intl": "workbuddy-intl",
   "builtin-qoder-cn": "qoder-cn", "builtin-qoder-global": "qoder-global",
-  "builtin-workbuddy": "workbuddy", "builtin-qoder": "qoder",
+  "builtin-trae-cn": "trae-cn", "builtin-trae-intl": "trae-intl",
+  "builtin-runninghub-cn": "runninghub-cn", "builtin-runninghub-intl": "runninghub-intl",
+  "builtin-workbuddy": "workbuddy", "builtin-qoder": "qoder", "builtin-trae": "trae",
   "builtin-cursor": "cursor", "builtin-devin": "devin", "builtin-dia": "dia",
+  "builtin-augment": "augment", "builtin-serpentai": "serpentai", "builtin-abacus": "abacus",
+  "builtin-poe": "poe", "builtin-zed": "zed", "builtin-factory": "factory",
+  "builtin-mira": "mira", "builtin-amp": "amp", "builtin-perplexity": "perplexity", "builtin-github": "github",
   "builtin-duck": "duck", "builtin-sesame": "sesame", "builtin-runninghub": "runninghub",
   "builtin-aws": "aws", "builtin-lingxi": "lingxi", "builtin-infinall": "infinall",
   "builtin-doubao": "doubao", "builtin-hark": "hark", "builtin-kiro": "kiro",
@@ -555,7 +576,7 @@ const OC_PROVIDER_CATALOG = [
 ];
 
 const OC_QUICK_PROVIDER_PRESETS = [
-  { id: "arena-companion", name: "Arena 模型助手", baseUrl: "http://127.0.0.1:18426/v1", protocol: "openai-chat-completions", hint: "自动识别本地运行端口、23 类分类密钥/调用方密钥与号池剩余额度" },
+  { id: "arena-companion", name: "Arena 模型助手", baseUrl: "http://127.0.0.1:18426/v1", protocol: "openai-chat-completions", hint: "自动识别本地运行端口、全部分类密钥/调用方密钥与号池剩余额度" },
   { id: "deepseek", name: "DeepSeek 官方", baseUrl: "https://api.deepseek.com/v1", protocol: "openai-chat-completions", hint: "直连官方 /user/balance 展示总余额、赠送免费额度与充值余额" },
   { id: "siliconflow", name: "硅基流动 SiliconFlow", baseUrl: "https://api.siliconflow.cn/v1", protocol: "openai-chat-completions", hint: "直连 /v1/user/info 展示赠送免费余额与充值余额" },
   { id: "openrouter", name: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", protocol: "openai-chat-completions", hint: "直连 /api/v1/key 与 /credits 展示剩余积分、Free Tier 与日周月消耗" },
@@ -597,6 +618,19 @@ function inferArenaKindFromNameOrModels(name, models) {
   if (/qoder.*国内/i.test(n)) return "qoder-cn";
   if (/qoder.*(国外|国际)|qoder.*global/i.test(n)) return "qoder-global";
   if (/qoder/i.test(n)) return "qoder";
+  if (/trae.*国内|trae.*cn/i.test(n)) return "trae-cn";
+  if (/trae.*(国外|国际)|trae.*intl/i.test(n)) return "trae-intl";
+  if (/\btrae\b/i.test(n)) return "trae";
+  if (/augment/i.test(n)) return "augment";
+  if (/serpentai|serpent\s*ai/i.test(n)) return "serpentai";
+  if (/abacus/i.test(n)) return "abacus";
+  if (/\bpoe\b.*账号池|模型助手.*\bpoe\b/i.test(n)) return "poe";
+  if (/\bzed\b.*账号池|模型助手.*\bzed\b/i.test(n)) return "zed";
+  if (/\bfactory\b.*账号池|模型助手.*\bfactory\b/i.test(n)) return "factory";
+  if (/\bmira\b|mirasim/i.test(n)) return "mira";
+  if (/\bamp\b.*账号池|模型助手.*\bamp\b/i.test(n)) return "amp";
+  if (/perplexity/i.test(n)) return "perplexity";
+  if (/模型助手.*github|github.*copilot.*账号池/i.test(n)) return "github";
   if (/灵犀|lingxi/i.test(n)) return "lingxi";
   if (/豆包账号池|模型助手.*豆包/i.test(n)) return "doubao";
   if (/aws\s*账号池|模型助手.*aws/i.test(n)) return "aws";
@@ -613,6 +647,8 @@ function inferArenaKindFromNameOrModels(name, models) {
   if (/infinall/i.test(n)) return "infinall";
   if (/\bcursor\b.*账号池|模型助手.*\bcursor\b/i.test(n)) return "cursor";
   if (/\bdevin\b.*账号池|模型助手.*\bdevin\b/i.test(n)) return "devin";
+  if (/runninghub.*国内|runninghub.*cn/i.test(n)) return "runninghub-cn";
+  if (/runninghub.*(国外|国际)|runninghub.*intl/i.test(n)) return "runninghub-intl";
   if (/runninghub|模型助手.*runninghub/i.test(n)) return "runninghub";
   if (/模型助手.*插件/i.test(n)) return "plugin";
   if (/模型助手.*gemini/i.test(n)) return "gemini";

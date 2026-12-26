@@ -1037,6 +1037,41 @@ function readArenaAccountPools(tpDir, dataRoot) {
     }
   }
 
+  // 新增 11 模式（Augment / SerpentAI / Abacus / Poe / Zed / Factory / Mira / Trae / Amp / Perplexity / GitHub）统一汇总为号池卡片
+  for (const [kind, label, fn, isFree] of [
+    ["augment", "Augment 账号池", () => readAugmentAccountSet(tpDir), false],
+    ["serpentai", "SerpentAI 账号池", () => readSerpentAiAccountSet(tpDir), true],
+    ["abacus", "Abacus 账号池", () => readAbacusAccountSet(tpDir), false],
+    ["poe", "Poe 账号池", () => readPoeAccountSet(tpDir), false],
+    ["zed", "Zed 账号池", () => readZedAccountSet(tpDir), false],
+    ["factory", "Factory 账号池", () => readFactoryAccountSet(tpDir), false],
+    ["mira", "Mira 账号池", () => readMiraAccountSet(tpDir), false],
+    ["trae", "Trae 账号池", () => readTraeAccountSet(tpDir), false],
+    ["amp", "Amp 账号池", () => readAmpAccountSet(tpDir), false],
+    ["perplexity", "Perplexity 账号池", () => readPerplexityAccountSet(tpDir), false],
+    ["github", "GitHub 账号池", () => readGithubAccountSet(tpDir), false]
+  ]) {
+    let set = null;
+    try { set = fn(); } catch {}
+    if (!set || !set.members.length) continue;
+    let ok = 0, warn = 0, err = 0, off = 0, apiOff = 0;
+    for (const m of set.members) {
+      if (m.disabled) { off += 1; continue; }
+      if (m.apiOn === false) { off += 1; apiOff += 1; continue; }
+      if (m.invalid || m.blocked) err += 1;
+      else if (m.exhausted || !m.usable) warn += 1;
+      else ok += 1;
+    }
+    pools.push({
+      id: kind, kind, type: "accounts", label, unit: "号", isFreePool: isFree,
+      remain: ok, used: warn + err, total: set.members.length, ratio: set.members.length ? ok / set.members.length : null,
+      accounts: set.members.length, healthyAccounts: ok, apiOffAccounts: apiOff,
+      segments: { ok, warn, err, off },
+      badge: [!ok && apiOff ? `API 全关（${apiOff} 号）` : `${ok}/${set.members.length} 号可用`, warn ? `${warn} 号冷却 / 用完` : "", err ? `${err} 号失效` : "", apiOff && ok ? `${apiOff} 号 API 关` : ""].filter(Boolean).join(" · "),
+      members: set.members
+    });
+  }
+
   return pools;
 }
 
@@ -1951,6 +1986,508 @@ function officialRows(m) {
   return rows;
 }
 
+function readDirJsonFiles(dir) {
+  const out = [];
+  let names;
+  try { names = fs.readdirSync(dir); } catch { return out; }
+  for (const name of names.sort()) {
+    if (!name.toLowerCase().endsWith(".json")) continue;
+    const doc = safeReadJson(path.join(dir, name));
+    if (doc && typeof doc === "object") out.push({ name: name.slice(0, -5), doc });
+  }
+  return out;
+}
+
+function readAugmentAccountSet(tpDir) {
+  const files = readDirJsonFiles(path.join(tpDir, "augment", "accounts"));
+  if (!files.length) return null;
+  const qArr = safeReadJson(path.join(tpDir, "augment", "quota_cache.json"));
+  const qMap = new Map();
+  for (const q of Array.isArray(qArr) ? qArr : []) {
+    if (q && q.AccountId) qMap.set(String(q.AccountId).toLowerCase(), q);
+  }
+  const apiOn = arenaApiSwitchReader(tpDir);
+  const members = [];
+  for (const { name: fname, doc: a } of files) {
+    const id = String(a.id || fname).trim();
+    if (!id) continue;
+    const enabled = a.enabled !== false;
+    const invalid = !!(a.loginLost || a.suspended);
+    const on = !apiOn || apiOn("au", id);
+    const q = qMap.get(id.toLowerCase()) || null;
+    const rem = toFiniteNum(q?.Remaining);
+    const tot = toFiniteNum(q?.Total);
+    const resetAt = servingTsMs(q?.CycleEnd);
+    const quotaAt = servingTsMs(q?.UpdatedAt);
+    const credits = rem !== null && rem >= 0 ? { remain: Math.max(0, rem), limit: tot > 0 ? tot : 0, resetAt } : null;
+    const ex = !!(credits && credits.remain <= 0 && !q?.Error);
+    const rawDisplay = String(a.email || id);
+    const masked = arenaTraceMask(rawDisplay);
+    members.push({
+      id, [quotaMember]: memberDigest("augment", id),
+      name: masked, rawName: masked, rawDisplay, plan: String(a.tier || "").trim(),
+      disabled: !enabled, invalid, apiOn: on, credits, quotaAt, updatedAt: quotaAt,
+      usable: enabled && !invalid && on && !ex, exhausted: enabled && !invalid && on && ex, exUntil: ex ? resetAt : 0,
+      status: [!enabled ? "已停用" : "", enabled && !on ? "API 关" : "", a.suspended ? "账号停用" : a.loginLost ? "登录失效" : "", q?.Error ? "查询失败" : ""].filter(Boolean).join(" · ")
+    });
+  }
+  return members.length ? { kind: "augment", label: "Augment", members } : null;
+}
+function augmentRows(m) {
+  return m.credits ? [arenaAmountRow("可用额度", m.credits.remain, m.credits.limit, "额度", m.credits.resetAt)] : [];
+}
+
+function readSerpentAiAccountSet(tpDir) {
+  const files = readDirJsonFiles(path.join(tpDir, "serpentai", "accounts"));
+  if (!files.length) return null;
+  const qDoc = safeReadJson(path.join(tpDir, "serpentai", "quota_cache.json")) || {};
+  const qMap = new Map();
+  for (const [k, v] of Object.entries(qDoc)) if (v && typeof v === "object") qMap.set(k.toLowerCase(), v);
+  const apiOn = arenaApiSwitchReader(tpDir);
+  const now = Date.now();
+  const members = [];
+  for (const { name: fname, doc: a } of files) {
+    const id = String(a.id || fname).trim();
+    if (!id) continue;
+    const enabled = a.enabled !== false;
+    const invalid = !!a.loginLost;
+    const on = !apiOn || apiOn("sa", id);
+    const q = qMap.get(id.toLowerCase()) || null;
+    const sPct = toFiniteNum(q?.sessionPercentLeft);
+    const wPct = toFiniteNum(q?.weekPercentLeft);
+    const sReset = servingTsMs(q?.sessionResetAt);
+    const wReset = servingTsMs(q?.weekResetAt);
+    const gLeft = toFiniteNum(q?.guestAnswersLeft);
+    const gLim = toFiniteNum(q?.guestAnswersLimit);
+    const session = sPct !== null && sPct >= 0 && (!sReset || sReset > now) ? { remain: Math.max(0, Math.min(100, sPct)), limit: 100, resetAt: sReset } : null;
+    const week = wPct !== null && wPct >= 0 && (!wReset || wReset > now) ? { remain: Math.max(0, Math.min(100, wPct)), limit: 100, resetAt: wReset } : null;
+    const guest = gLim > 0 && gLeft !== null && gLeft >= 0 ? { remain: gLeft, limit: gLim, resetAt: 0 } : null;
+    const creditsTotal = toFiniteNum(q?.creditsTotal);
+    const ex = (guest && guest.remain <= 0) || session?.remain === 0 || week?.remain === 0;
+    const quotaAt = servingTsMs(q?.updatedAt);
+    const rawDisplay = String(a.nickname || a.email || id);
+    const masked = arenaTraceMask(rawDisplay);
+    members.push({
+      id, [quotaMember]: memberDigest("serpentai", id),
+      name: masked, rawName: masked, rawDisplay, plan: String(q?.plan || a.plan || "").trim(),
+      disabled: !enabled, invalid, apiOn: on, session, week, guest, creditsTotal: creditsTotal > 0 ? creditsTotal : 0,
+      quotaAt, updatedAt: quotaAt,
+      usable: enabled && !invalid && on && !ex, exhausted: enabled && !invalid && on && ex,
+      exUntil: Math.max(session?.remain === 0 ? sReset : 0, week?.remain === 0 ? wReset : 0),
+      status: [!enabled ? "已停用" : "", enabled && !on ? "API 关" : "", invalid ? "登录失效" : "", q?.error ? "查询失败" : ""].filter(Boolean).join(" · ")
+    });
+  }
+  return members.length ? { kind: "serpentai", label: "SerpentAI", members } : null;
+}
+function serpentAiRows(m) {
+  const rows = [];
+  const now = Date.now();
+  if (m.guest) rows.push(arenaAmountRow("试用次数", m.guest.remain, m.guest.limit, "次", 0));
+  if (m.session) rows.push({ label: "会话窗口", remain: m.session.remain, total: 100, unit: "%", resetAt: m.session.resetAt, value: `剩余 ${agPctText(m.session.remain / 100)}`, ratio: m.session.remain / 100, tone: quotaToneByRatio(m.session.remain / 100), sub: m.session.resetAt > now ? `${quotaFmtTime(m.session.resetAt)} 重置` : "" });
+  if (m.week) rows.push({ label: "每周窗口", windowMin: 10080, remain: m.week.remain, total: 100, unit: "%", resetAt: m.week.resetAt, value: `剩余 ${agPctText(m.week.remain / 100)}`, ratio: m.week.remain / 100, tone: quotaToneByRatio(m.week.remain / 100), sub: m.week.resetAt > now ? `${quotaFmtTime(m.week.resetAt)} 重置` : "" });
+  if (!rows.length && m.creditsTotal > 0) rows.push(arenaAmountRow("积分", m.creditsTotal, 0, "积分", 0));
+  return rows;
+}
+
+function readAbacusAccountSet(tpDir) {
+  const files = readDirJsonFiles(path.join(tpDir, "abacus", "accounts"));
+  if (!files.length) return null;
+  const apiOn = arenaApiSwitchReader(tpDir);
+  const now = Date.now();
+  const members = [];
+  for (const { name: fname, doc: a } of files) {
+    const id = String(a.id || fname).trim();
+    if (!id) continue;
+    const enabled = a.enabled !== false;
+    const invalid = !!a.invalid;
+    const on = !apiOn || apiOn("ab", id);
+    const rem = toFiniteNum(a.remainingCredits);
+    const tot = toFiniteNum(a.totalCredits);
+    const resetAt = servingTsMs(a.nextBillingDate);
+    const limitUntil = servingTsMs(a.limitUntil);
+    const cooling = limitUntil > now;
+    const credits = rem !== null && rem >= 0 ? { remain: Math.max(0, rem), limit: tot > 0 ? tot : 0, resetAt } : null;
+    const ex = !!(credits && credits.remain <= 0);
+    const quotaAt = servingTsMs(a.quotaUpdatedAt);
+    const rawDisplay = String(a.label || a.email || id);
+    const masked = arenaTraceMask(rawDisplay);
+    members.push({
+      id, [quotaMember]: memberDigest("abacus", id),
+      name: masked, rawName: masked, rawDisplay, plan: String(a.tier || "").trim(),
+      disabled: !enabled, invalid, apiOn: on, credits, quotaAt, updatedAt: quotaAt,
+      lastUsedAt: servingTsMs(a.lastUsedAt), calls: Number(a.calls) || 0,
+      limitedUntil: cooling ? limitUntil : 0,
+      usable: enabled && !invalid && on && !cooling && !ex, exhausted: enabled && !invalid && on && ex, exUntil: ex ? resetAt : 0,
+      status: [!enabled ? "已停用" : "", enabled && !on ? "API 关" : "", invalid ? "登录失效" : "", cooling ? quotaRateText(limitUntil) : ""].filter(Boolean).join(" · ")
+    });
+  }
+  return members.length ? { kind: "abacus", label: "Abacus", members } : null;
+}
+function abacusRows(m) {
+  return m.credits ? [arenaAmountRow("可用积分", m.credits.remain, m.credits.limit, "积分", m.credits.resetAt)] : [];
+}
+
+function readPoeAccountSet(tpDir) {
+  const j = safeReadJson(path.join(tpDir, "poe", "accounts.json"));
+  const arr = Array.isArray(j?.accounts) ? j.accounts : Array.isArray(j) ? j : [];
+  if (!arr.length) return null;
+  const apiOn = arenaApiSwitchReader(tpDir);
+  const members = [];
+  for (const a of arr) {
+    if (!a || typeof a !== "object" || !a.id) continue;
+    const id = String(a.id);
+    const enabled = a.enabled !== false;
+    const invalid = !!a.invalid;
+    const on = !apiOn || apiOn("pe", id);
+    const pts = toFiniteNum(a.points);
+    const tot = toFiniteNum(a.points_total);
+    const resetAt = servingTsMs(a.points_reset);
+    const quotaAt = servingTsMs(a.quota_at);
+    const points = pts !== null && pts >= 0 ? { remain: pts, limit: tot > 0 ? tot : 0, resetAt } : null;
+    const ex = !!(quotaAt > 0 && pts === 0);
+    const rawDisplay = String(a.label || a.handle || a.email || id);
+    const masked = arenaTraceMask(rawDisplay);
+    members.push({
+      id, [quotaMember]: memberDigest("poe", id),
+      name: masked, rawName: masked, rawDisplay, plan: String(a.plan || (a.subscribed ? "订阅" : "")).trim(),
+      disabled: !enabled, invalid, apiOn: on, points, quotaAt, updatedAt: quotaAt,
+      lastUsedAt: servingTsMs(a.last_used), calls: Number(a.calls) || 0, success: Number(a.success) || 0,
+      usable: enabled && !invalid && on && !ex, exhausted: enabled && !invalid && on && ex, exUntil: ex ? resetAt : 0,
+      status: [!enabled ? "已停用" : "", enabled && !on ? "API 关" : "", invalid ? "登录失效" : "", a.quota_error ? "查询失败" : ""].filter(Boolean).join(" · ")
+    });
+  }
+  return members.length ? { kind: "poe", label: "Poe", members } : null;
+}
+function poeRows(m) {
+  return m.points ? [arenaAmountRow("消息积分", m.points.remain, m.points.limit, "积分", m.points.resetAt)] : [];
+}
+
+function readZedAccountSet(tpDir) {
+  const j = safeReadJson(path.join(tpDir, "zed", "accounts.json"));
+  const arr = Array.isArray(j?.accounts) ? j.accounts : Array.isArray(j) ? j : [];
+  if (!arr.length) return null;
+  const apiOn = arenaApiSwitchReader(tpDir);
+  const now = Date.now();
+  const members = [];
+  for (const a of arr) {
+    if (!a || typeof a !== "object" || !a.id) continue;
+    const id = String(a.id);
+    const enabled = a.enabled !== false;
+    const invalid = !!a.invalid;
+    const on = !apiOn || apiOn("zd", id);
+    const limitUntil = servingTsMs(a.limit_until);
+    const cooling = limitUntil > now;
+    const modelAccess = toFiniteNum(a.model_access);
+    const noAccess = modelAccess === 0 || !!a.overdue;
+    const cdQuota = cooling && String(a.limit_kind || "") === "quota";
+    const ex = noAccess || cdQuota;
+    const periodEnd = servingTsMs(a.period_end);
+    const editUsed = toFiniteNum(a.edit_used);
+    const editLimit = toFiniteNum(a.edit_limit);
+    const edit = editLimit > 0 && editUsed !== null && editUsed >= 0 ? { remain: Math.max(0, editLimit - editUsed), limit: editLimit, resetAt: periodEnd } : null;
+    const quotaAt = servingTsMs(a.quota_at);
+    const rawDisplay = String(a.label || a.login || a.name || id);
+    const masked = arenaTraceMask(rawDisplay);
+    members.push({
+      id, [quotaMember]: memberDigest("zed", id),
+      name: masked, rawName: masked, rawDisplay, plan: String(a.plan || "").trim(),
+      disabled: !enabled, invalid, apiOn: on, edit, periodEnd, modelAccess, quotaAt, updatedAt: quotaAt,
+      lastUsedAt: servingTsMs(a.last_used), calls: Number(a.calls) || 0, success: Number(a.success) || 0,
+      limitedUntil: cooling && !cdQuota ? limitUntil : 0,
+      usable: enabled && !invalid && on && !cooling && !noAccess, exhausted: enabled && !invalid && on && ex,
+      exUntil: Math.max(cdQuota ? limitUntil : 0, noAccess ? periodEnd : 0),
+      status: [!enabled ? "已停用" : "", enabled && !on ? "API 关" : "", invalid ? "登录失效" : "", a.overdue ? "账单逾期" : modelAccess === 0 ? "套餐不含托管模型" : "", cooling && !cdQuota ? quotaRateText(limitUntil) : ""].filter(Boolean).join(" · ")
+    });
+  }
+  return members.length ? { kind: "zed", label: "Zed", members } : null;
+}
+function zedRows(m) {
+  const rows = [];
+  if (m.edit) rows.push(arenaAmountRow("编辑预测", m.edit.remain, m.edit.limit, "次", m.edit.resetAt));
+  return rows;
+}
+
+function readFactoryAccountSet(tpDir) {
+  const j = safeReadJson(path.join(tpDir, "factory", "accounts.json"));
+  const arr = Array.isArray(j?.accounts) ? j.accounts : Array.isArray(j) ? j : [];
+  if (!arr.length) return null;
+  const apiOn = arenaApiSwitchReader(tpDir);
+  const now = Date.now();
+  const members = [];
+  for (const a of arr) {
+    if (!a || typeof a !== "object" || !a.id) continue;
+    const id = String(a.id);
+    const enabled = a.enabled !== false;
+    const invalid = !!String(a.auth_failed || "").trim();
+    const on = !apiOn || apiOn("fa", id);
+    const limits = (Array.isArray(a.limits) ? a.limits : []).map((l) => ({
+      pool: String(l?.pool || ""), window: String(l?.window || ""),
+      used: Math.max(0, Math.min(100, Number(l?.used) || 0)),
+      resetAt: servingTsMs(l?.reset)
+    })).filter((l) => !l.resetAt || l.resetAt > now);
+    const coolMap = a.cool && typeof a.cool === "object" ? Object.values(a.cool).map(servingTsMs).filter((t) => t > now) : [];
+    const coolUntil = coolMap.length ? Math.max(...coolMap) : 0;
+    const exLim = !a.no_token_billing ? limits.filter((l) => l.used >= 100 && l.resetAt > now) : [];
+    const ex = coolUntil > now || exLim.length > 0;
+    const extraCents = toFiniteNum(a.extra_cents);
+    const quotaAt = servingTsMs(a.quota_at);
+    const rawDisplay = String(a.label || a.email || id);
+    const masked = arenaTraceMask(rawDisplay);
+    members.push({
+      id, [quotaMember]: memberDigest("factory", id),
+      name: masked, rawName: masked, rawDisplay, plan: String(a.region || "").trim(),
+      disabled: !enabled, invalid, apiOn: on, limits, noTokenBilling: a.no_token_billing === true,
+      extraUsd: extraCents !== null && extraCents > 0 ? Math.round(extraCents) / 100 : 0,
+      quotaAt, updatedAt: quotaAt, lastUsedAt: servingTsMs(a.last_used), calls: Number(a.calls) || 0, success: Number(a.success) || 0,
+      usable: enabled && !invalid && on && !ex, exhausted: enabled && !invalid && on && ex,
+      exUntil: Math.max(coolUntil, ...exLim.map((l) => l.resetAt)),
+      status: [!enabled ? "已停用" : "", enabled && !on ? "API 关" : "", invalid ? "登录失效" : "", a.quota_error ? "查询失败" : ""].filter(Boolean).join(" · ")
+    });
+  }
+  return members.length ? { kind: "factory", label: "Factory", members } : null;
+}
+function factoryRows(m) {
+  const rows = [];
+  const now = Date.now();
+  const winLabel = (w) => w === "5h" ? "5 小时" : w === "weekly" ? "每周" : w === "monthly" ? "每月" : w || "窗口";
+  const multiPool = new Set((m.limits || []).map((l) => l.pool).filter(Boolean)).size > 1;
+  for (const l of m.limits || []) {
+    const rem = Math.max(0, 100 - l.used);
+    const lbl = multiPool && l.pool ? `${winLabel(l.window)} (${l.pool})` : winLabel(l.window);
+    rows.push({ label: lbl, windowMin: l.window === "5h" ? 300 : l.window === "weekly" ? 10080 : undefined, remain: rem, total: 100, unit: "%", resetAt: l.resetAt, value: `剩余 ${agPctText(rem / 100)}`, ratio: rem / 100, tone: quotaToneByRatio(rem / 100), sub: l.resetAt > now ? `${quotaFmtTime(l.resetAt)} 重置` : "" });
+  }
+  if (m.extraUsd > 0) rows.push(arenaAmountRow("额外余额", m.extraUsd, 0, "USD", 0));
+  else if (!rows.length && m.noTokenBilling) rows.push({ label: "计费模式", value: "不限额度窗口", ratio: null });
+  return rows;
+}
+
+function readMiraAccountSet(tpDir) {
+  const j = safeReadJson(path.join(tpDir, "mira", "accounts.json"));
+  const arr = Array.isArray(j?.accounts) ? j.accounts : Array.isArray(j) ? j : [];
+  if (!arr.length) return null;
+  const apiOn = arenaApiSwitchReader(tpDir);
+  const now = Date.now();
+  const members = [];
+  for (const a of arr) {
+    if (!a || typeof a !== "object" || !a.id) continue;
+    const id = String(a.id);
+    const enabled = a.enabled !== false;
+    const invalid = !!String(a.auth_failed || "").trim() || !!a.suspended;
+    const on = !apiOn || apiOn("mi", id);
+    const windows = (Array.isArray(a.windows) ? a.windows : []).map((w) => {
+      const used = Number(w?.used) || 0, budget = Number(w?.budget) || 0;
+      const resetAt = servingTsMs(w?.reset);
+      const remPct = budget > 0 ? Math.max(0, Math.min(100, (1 - used / budget) * 100)) : null;
+      return { name: String(w?.name || "窗口"), used, budget, remPct, modelScoped: w?.model_scoped === true, resetAt };
+    }).filter((w) => w.budget > 0 && (!w.resetAt || w.resetAt > now));
+    const coolMap = a.cool && typeof a.cool === "object" ? Object.values(a.cool).map(servingTsMs).filter((t) => t > now) : [];
+    const coolUntil = coolMap.length ? Math.max(...coolMap) : 0;
+    const exWin = windows.filter((w) => w.used >= w.budget);
+    const ex = coolUntil > now || exWin.length > 0;
+    const quotaAt = servingTsMs(a.quota_at);
+    const rawDisplay = String(a.label || a.email || a.name || id);
+    const masked = arenaTraceMask(rawDisplay);
+    members.push({
+      id, [quotaMember]: memberDigest("mira", id),
+      name: masked, rawName: masked, rawDisplay, plan: String(a.plan || "").trim(),
+      disabled: !enabled, invalid, apiOn: on, windows, quotaAt, updatedAt: quotaAt,
+      lastUsedAt: servingTsMs(a.last_used), calls: Number(a.calls) || 0, success: Number(a.success) || 0,
+      usable: enabled && !invalid && on && !ex, exhausted: enabled && !invalid && on && ex,
+      exUntil: Math.max(coolUntil, ...exWin.map((w) => w.resetAt || 0)),
+      status: [!enabled ? "已停用" : "", enabled && !on ? "API 关" : "", a.suspended ? "已封禁" : invalid ? "登录失效" : "", a.quota_error ? "查询失败" : ""].filter(Boolean).join(" · ")
+    });
+  }
+  return members.length ? { kind: "mira", label: "Mira", members } : null;
+}
+function miraRows(m) {
+  const rows = [];
+  const now = Date.now();
+  for (const w of m.windows || []) {
+    if (w.remPct === null) continue;
+    const r = quotaClamp01(w.remPct / 100);
+    rows.push({ label: w.name, windowMin: w.name === "5h" ? 300 : w.name.startsWith("7d") ? 10080 : undefined, remain: w.remPct, total: 100, unit: "%", resetAt: w.resetAt, value: `剩余 ${agPctText(r)}`, ratio: r, tone: quotaToneByRatio(r), sub: w.resetAt > now ? `${quotaFmtTime(w.resetAt)} 重置` : "" });
+  }
+  return rows;
+}
+
+function readTraeAccountSet(tpDir) {
+  const j = safeReadJson(path.join(tpDir, "trae", "accounts.json"));
+  const arr = Array.isArray(j?.accounts) ? j.accounts : Array.isArray(j) ? j : [];
+  if (!arr.length) return null;
+  const apiOn = arenaApiSwitchReader(tpDir);
+  const now = Date.now();
+  const members = [];
+  for (const a of arr) {
+    if (!a || typeof a !== "object" || !a.id) continue;
+    const id = String(a.id);
+    const realm = String(a.realm || "cn").toLowerCase() === "intl" ? "intl" : "cn";
+    const enabled = a.enabled !== false;
+    const invalid = !!String(a.auth_error || "").trim();
+    const on = !apiOn || apiOn("tr", id);
+    const coolUntil = servingTsMs(a.cooldown_until);
+    const cooling = coolUntil > now;
+    const rem = toFiniteNum(a.quota_remain);
+    const lim = toFiniteNum(a.quota_limit);
+    const exUntil = servingTsMs(a.quota_exhausted_until);
+    const quotaAt = servingTsMs(a.quota_at);
+    const quota = rem !== null && rem >= 0 ? { remain: Math.max(0, rem), limit: lim > 0 ? lim : 0, unit: String(a.quota_unit || "额度"), resetAt: exUntil > now ? exUntil : 0 } : null;
+    const ex = (exUntil > now) || (rem === 0 && lim > 0);
+    const rawDisplay = String(a.name || a.email || a.uid || id);
+    const masked = arenaTraceMask(rawDisplay);
+    members.push({
+      id, [quotaMember]: memberDigest("trae", id), region: realm, realm,
+      name: masked, rawName: masked, rawDisplay, plan: String(a.plan || "").trim(),
+      disabled: !enabled, invalid, apiOn: on, quota, quotaAt, updatedAt: quotaAt,
+      lastUsedAt: servingTsMs(a.last_used), calls: Number(a.calls) || 0, success: Number(a.success) || 0,
+      limitedUntil: cooling ? coolUntil : 0,
+      usable: enabled && !invalid && on && !cooling && !ex, exhausted: enabled && !invalid && on && ex, exUntil: ex ? exUntil : 0,
+      status: [!enabled ? "已停用" : "", enabled && !on ? "API 关" : "", invalid ? "登录失效" : "", cooling ? quotaRateText(coolUntil) : "", a.quota_error ? "查询失败" : ""].filter(Boolean).join(" · ")
+    });
+  }
+  return members.length ? { kind: "trae", label: "Trae", members } : null;
+}
+function traeRows(m) {
+  return m.quota ? [arenaAmountRow("可用额度", m.quota.remain, m.quota.limit, m.quota.unit || "额度", m.quota.resetAt)] : [];
+}
+
+function readAmpAccountSet(tpDir) {
+  const j = safeReadJson(path.join(tpDir, "amp", "accounts.json"));
+  const arr = Array.isArray(j?.accounts) ? j.accounts : Array.isArray(j) ? j : [];
+  if (!arr.length) return null;
+  const apiOn = arenaApiSwitchReader(tpDir);
+  const now = Date.now();
+  const members = [];
+  for (const a of arr) {
+    if (!a || typeof a !== "object" || !a.id) continue;
+    const id = String(a.id);
+    const enabled = a.enabled !== false;
+    const invalid = !!String(a.auth_error || "").trim();
+    const on = !apiOn || apiOn("am", id);
+    const coolUntil = servingTsMs(a.cooldown_until);
+    const cooling = coolUntil > now;
+    const exUntil = servingTsMs(a.quota_exhausted_until);
+    const freeRem = toFiniteNum(a.free_remain), freeTot = toFiniteNum(a.free_total), freePct = toFiniteNum(a.free_pct);
+    const credits = toFiniteNum(a.credits), ws = toFiniteNum(a.workspace), tierRem = toFiniteNum(a.tier_remain), tierTot = toFiniteNum(a.tier_total);
+    const free = freeRem !== null && freeRem >= 0 && freeTot > 0 ? { remain: freeRem, limit: freeTot, resetAt: 0 } : null;
+    const hasPaid = (credits !== null && credits >= 0) || (ws !== null && ws >= 0) || (tierRem !== null && tierRem >= 0);
+    const paidLeft = hasPaid ? Math.max(0, credits || 0) + Math.max(0, ws || 0) + Math.max(0, tierRem || 0) : -1;
+    const ex = exUntil > now;
+    const quotaAt = servingTsMs(a.quota_at);
+    const rawDisplay = String(a.email || a.name || id);
+    const masked = arenaTraceMask(rawDisplay);
+    members.push({
+      id, [quotaMember]: memberDigest("amp", id),
+      name: masked, rawName: masked, rawDisplay, plan: String(a.plan || "").trim(),
+      disabled: !enabled, invalid, apiOn: on, free, freePct: freePct !== null && freePct >= 0 ? freePct : null,
+      paidLeft, tierTotal: tierTot > 0 ? tierTot : 0, quotaText: String(a.quota_text || "").trim(),
+      quotaAt, updatedAt: quotaAt, lastUsedAt: servingTsMs(a.last_used), calls: Number(a.calls) || 0, success: Number(a.success) || 0,
+      limitedUntil: cooling ? coolUntil : 0,
+      usable: enabled && !invalid && on && !cooling && !ex, exhausted: enabled && !invalid && on && ex, exUntil: ex ? exUntil : 0,
+      status: [!enabled ? "已停用" : "", enabled && !on ? "API 关" : "", invalid ? "登录失效" : "", cooling ? quotaRateText(coolUntil) : "", a.quota_error ? "查询失败" : ""].filter(Boolean).join(" · ")
+    });
+  }
+  return members.length ? { kind: "amp", label: "Amp", members } : null;
+}
+function ampRows(m) {
+  const rows = [];
+  if (m.free) rows.push(arenaAmountRow("免费额度", m.free.remain, m.free.limit, "USD", 0));
+  else if (m.freePct !== null) {
+    const r = quotaClamp01(m.freePct / 100);
+    rows.push({ label: "免费额度", remain: m.freePct, total: 100, unit: "%", resetAt: 0, value: `剩余 ${agPctText(r)}`, ratio: r, tone: quotaToneByRatio(r) });
+  }
+  if (m.paidLeft >= 0) rows.push(arenaAmountRow("付费余额", m.paidLeft, m.tierTotal, "USD", 0));
+  return rows;
+}
+
+function readPerplexityAccountSet(tpDir) {
+  const j = safeReadJson(path.join(tpDir, "perplexity", "accounts.json"));
+  const arr = Array.isArray(j?.accounts) ? j.accounts : Array.isArray(j) ? j : [];
+  if (!arr.length) return null;
+  const apiOn = arenaApiSwitchReader(tpDir);
+  const members = [];
+  for (const a of arr) {
+    if (!a || typeof a !== "object" || !a.id) continue;
+    const id = String(a.id);
+    const enabled = a.enabled !== false;
+    const st = String(a.state || "unknown").toLowerCase();
+    const invalid = st === "offline";
+    const on = !apiOn || apiOn("px", id);
+    const remPro = toFiniteNum(a.remaining_pro);
+    const quotaAt = servingTsMs(a.quota_at);
+    const ex = remPro === 0;
+    const rawDisplay = String(a.label || a.email || a.user_id || id);
+    const masked = arenaTraceMask(rawDisplay);
+    members.push({
+      id, [quotaMember]: memberDigest("perplexity", id),
+      name: masked, rawName: masked, rawDisplay, plan: String(a.tier && a.tier !== "unknown" ? a.tier : "").trim(),
+      disabled: !enabled, invalid, apiOn: on, remainingPro: remPro !== null && remPro >= 0 ? remPro : null,
+      quotaText: String(a.quota_text || "").trim(), quotaAt, updatedAt: quotaAt,
+      lastUsedAt: servingTsMs(a.last_used), calls: Number(a.calls) || 0, success: Number(a.success) || 0,
+      usable: enabled && !invalid && on && !ex, exhausted: enabled && !invalid && on && ex, exUntil: 0,
+      status: [!enabled ? "已停用" : "", enabled && !on ? "API 关" : "", invalid ? "离线 / 失效" : st === "downgrade" ? "降级" : ""].filter(Boolean).join(" · ")
+    });
+  }
+  return members.length ? { kind: "perplexity", label: "Perplexity", members } : null;
+}
+function perplexityRows(m) {
+  const rows = [];
+  if (m.remainingPro !== null) rows.push(arenaAmountRow("Pro 次数", m.remainingPro, 0, "次", 0));
+  return rows;
+}
+
+function readGithubAccountSet(tpDir) {
+  const j = safeReadJson(path.join(tpDir, "github", "accounts.json"));
+  const arr = Array.isArray(j?.accounts) ? j.accounts : Array.isArray(j) ? j : [];
+  if (!arr.length) return null;
+  const apiOn = arenaApiSwitchReader(tpDir);
+  const now = Date.now();
+  const members = [];
+  for (const a of arr) {
+    if (!a || typeof a !== "object" || !a.id) continue;
+    const id = String(a.id);
+    const enabled = a.enabled !== false;
+    const invalid = !!a.invalid;
+    const on = !apiOn || apiOn("gh", id);
+    const coolUntil = servingTsMs(a.cooldownUntil);
+    const cooling = coolUntil > now;
+    const resetAt = servingTsMs(a.quotaResetDate);
+    const pRem = toFiniteNum(a.premiumRemaining), pEnt = toFiniteNum(a.premiumEntitlement), pPct = toFiniteNum(a.premiumPct);
+    const cPct = toFiniteNum(a.chatPct);
+    const premium = !a.premiumUnlimited && pRem !== null && pRem >= 0 && pEnt > 0 ? { remain: pRem, limit: pEnt, resetAt } : null;
+    const ex = !a.premiumUnlimited && !a.premiumOverage && ((premium && premium.remain <= 0) || (pPct !== null && pPct >= 0 && pPct <= 0));
+    const quotaAt = servingTsMs(a.quotaAt);
+    const rawDisplay = String(a.login || a.name || id);
+    const masked = arenaTraceMask(rawDisplay);
+    members.push({
+      id, [quotaMember]: memberDigest("github", id),
+      name: masked, rawName: masked, rawDisplay, plan: String(a.plan || "").trim(),
+      disabled: !enabled, invalid, apiOn: on, premium, premiumUnlimited: !!a.premiumUnlimited,
+      premiumPct: !a.premiumUnlimited && pPct !== null && pPct >= 0 ? pPct : null,
+      chatPct: !a.chatUnlimited && cPct !== null && cPct >= 0 ? cPct : null,
+      resetAt, quotaAt, updatedAt: quotaAt, lastUsedAt: servingTsMs(a.lastUsedAt), calls: Number(a.calls) || 0, success: Number(a.success) || 0,
+      limitedUntil: cooling ? coolUntil : 0,
+      usable: enabled && !invalid && on && !cooling && !ex, exhausted: enabled && !invalid && on && ex, exUntil: ex ? resetAt : 0,
+      status: [!enabled ? "已停用" : "", enabled && !on ? "API 关" : "", invalid ? "登录失效" : "", cooling ? quotaRateText(coolUntil) : ""].filter(Boolean).join(" · ")
+    });
+  }
+  return members.length ? { kind: "github", label: "GitHub", members } : null;
+}
+function githubRows(m) {
+  const rows = [];
+  const now = Date.now();
+  if (m.premiumUnlimited) rows.push({ label: "Premium", value: "不限额", ratio: null });
+  else if (m.premium) rows.push(arenaAmountRow("Premium", m.premium.remain, m.premium.limit, "次", m.premium.resetAt));
+  else if (m.premiumPct !== null) {
+    const r = quotaClamp01(m.premiumPct / 100);
+    rows.push({ label: "Premium", remain: m.premiumPct, total: 100, unit: "%", resetAt: m.resetAt, value: `剩余 ${agPctText(r)}`, ratio: r, tone: quotaToneByRatio(r), sub: m.resetAt > now ? `${quotaFmtTime(m.resetAt)} 重置` : "" });
+  }
+  if (m.chatPct !== null) {
+    const r = quotaClamp01(m.chatPct / 100);
+    rows.push({ label: "Chat", remain: m.chatPct, total: 100, unit: "%", resetAt: m.resetAt, value: `剩余 ${agPctText(r)}`, ratio: r, tone: quotaToneByRatio(r), sub: m.resetAt > now ? `${quotaFmtTime(m.resetAt)} 重置` : "" });
+  }
+  return rows;
+}
+
 function readArenaAccountSets(tpDir, dataRoot, onlyKind = "") {
   const sets = {};
   if (!tpDir) return sets;
@@ -1966,6 +2503,17 @@ function readArenaAccountSets(tpDir, dataRoot, onlyKind = "") {
     ["plugin", () => readAgent2ApiAccountSet(tpDir)],
     ["cursor", () => readCursorAccountSet(tpDir)],
     ["devin", () => readDevinAccountSet(tpDir)],
+    ["augment", () => readAugmentAccountSet(tpDir)],
+    ["serpentai", () => readSerpentAiAccountSet(tpDir)],
+    ["abacus", () => readAbacusAccountSet(tpDir)],
+    ["poe", () => readPoeAccountSet(tpDir)],
+    ["zed", () => readZedAccountSet(tpDir)],
+    ["factory", () => readFactoryAccountSet(tpDir)],
+    ["mira", () => readMiraAccountSet(tpDir)],
+    ["trae", () => readTraeAccountSet(tpDir)],
+    ["amp", () => readAmpAccountSet(tpDir)],
+    ["perplexity", () => readPerplexityAccountSet(tpDir)],
+    ["github", () => readGithubAccountSet(tpDir)],
     ["official", () => readOfficialAccountSet(tpDir, dataRoot)]
   ]) {
     if (onlyKind && k !== onlyKind) continue;
@@ -1974,7 +2522,7 @@ function readArenaAccountSets(tpDir, dataRoot, onlyKind = "") {
   return sets;
 }
 // 这些模式只看单号额度（不再退回号池数字）；没有可显示的实际额度就隐藏
-const ARENA_ACCOUNT_KINDS = new Set(["antigravity", "kiro", "aws", "hark", "qoder", "doubao", "gemini", "official", "dia", "duck", "sesame", "sesamelite", "plugin", "cursor", "devin", "runninghub"]);
+const ARENA_ACCOUNT_KINDS = new Set(["antigravity", "kiro", "aws", "hark", "qoder", "trae", "doubao", "gemini", "official", "dia", "duck", "sesame", "sesamelite", "plugin", "cursor", "devin", "augment", "serpentai", "abacus", "poe", "zed", "factory", "mira", "amp", "perplexity", "github", "runninghub"]);
 function buildArenaAccountView(kind, set, ctx) {
   if (!set || !Array.isArray(set.members) || !set.members.length) return null;
   if (kind === "antigravity") return agServingView(set, ctx);
@@ -1987,9 +2535,24 @@ function buildArenaAccountView(kind, set, ctx) {
     const ms = rg ? set.members.filter((m) => m.region === rg) : set.members;
     return ms.length ? arenaPickServing(ctx.kindLabel || "Qoder", ms, ctx, qoderRows, null) : null;
   }
+  if (kind === "trae") {
+    const rg = String(ctx.region || "");
+    const ms = rg ? set.members.filter((m) => m.region === rg) : set.members;
+    return ms.length ? arenaPickServing(ctx.kindLabel || "Trae", ms, ctx, traeRows, (u) => [...u].sort((a, b) => (b.lastUsedAt || 0) - (a.lastUsedAt || 0))[0]) : null;
+  }
   if (kind === "doubao") return arenaPickServing("豆包", set.members, ctx, doubaoRows, null);
   if (kind === "cursor") return arenaPickServing("Cursor", set.members, ctx, cursorRows, (u) => [...u].sort((a, b) => (b.lastUsedAt || 0) - (a.lastUsedAt || 0))[0]);
   if (kind === "devin") return arenaPickServing("Devin", set.members, ctx, devinRows, (u) => [...u].sort((a, b) => (b.lastUsedAt || 0) - (a.lastUsedAt || 0))[0]);
+  if (kind === "augment") return arenaPickServing("Augment", set.members, ctx, augmentRows, null);
+  if (kind === "serpentai") return arenaPickServing("SerpentAI", set.members, ctx, serpentAiRows, null);
+  if (kind === "abacus") return arenaPickServing("Abacus", set.members, ctx, abacusRows, (u) => [...u].sort((a, b) => (b.lastUsedAt || 0) - (a.lastUsedAt || 0))[0]);
+  if (kind === "poe") return arenaPickServing("Poe", set.members, ctx, poeRows, (u) => [...u].sort((a, b) => (b.lastUsedAt || 0) - (a.lastUsedAt || 0))[0]);
+  if (kind === "zed") return arenaPickServing("Zed", set.members, ctx, zedRows, (u) => [...u].sort((a, b) => (b.lastUsedAt || 0) - (a.lastUsedAt || 0))[0]);
+  if (kind === "factory") return arenaPickServing("Factory", set.members, ctx, factoryRows, (u) => [...u].sort((a, b) => (b.lastUsedAt || 0) - (a.lastUsedAt || 0))[0]);
+  if (kind === "mira") return arenaPickServing("Mira", set.members, ctx, miraRows, (u) => [...u].sort((a, b) => (b.lastUsedAt || 0) - (a.lastUsedAt || 0))[0]);
+  if (kind === "amp") return arenaPickServing("Amp", set.members, ctx, ampRows, (u) => [...u].sort((a, b) => (b.lastUsedAt || 0) - (a.lastUsedAt || 0))[0]);
+  if (kind === "perplexity") return arenaPickServing("Perplexity", set.members, ctx, perplexityRows, (u) => [...u].sort((a, b) => (b.lastUsedAt || 0) - (a.lastUsedAt || 0))[0]);
+  if (kind === "github") return arenaPickServing("GitHub", set.members, ctx, githubRows, (u) => [...u].sort((a, b) => (b.lastUsedAt || 0) - (a.lastUsedAt || 0))[0]);
   if (kind === "dia") return arenaPickServing("Dia", set.members, ctx, (m) => m.balance ? [arenaAmountRow("可用额度", m.balance.remain, m.balance.limit, m.balance.unit, m.balance.resetAt)] : [], null);
   if (kind === "official") return arenaPickServing("官方", set.members, ctx, officialRows, null);
   if (kind === "plugin") return agent2apiServingView(set, ctx); // hark-chat-quota-20261215
@@ -2217,10 +2780,17 @@ function arenaPoolBaseFiles(tpDir, dataRoot) {
     path.join(tpDir, "gemini-web2api", "quota-cache.json"), path.join(tpDir, "dia", "DiaConsole", "accounts.json"), path.join(tpDir, "dia", "list-cache.json"),
     path.join(tpDir, "cursor", "accounts.json"), path.join(tpDir, "devin", "accounts.json"), path.join(tpDir, "official", "config.json"),
     path.join(tpDir, "infinall", "promo.json"), path.join(tpDir, "antigravity", "data", "quota-summary.json"), path.join(tpDir, "kiro", "quota-summary.json"),
+    path.join(tpDir, "augment", "accounts"), path.join(tpDir, "augment", "quota_cache.json"),
+    path.join(tpDir, "serpentai", "accounts"), path.join(tpDir, "serpentai", "quota_cache.json"),
+    path.join(tpDir, "abacus", "accounts"), path.join(tpDir, "poe", "accounts.json"),
+    path.join(tpDir, "zed", "accounts.json"), path.join(tpDir, "factory", "accounts.json"),
+    path.join(tpDir, "mira", "accounts.json"), path.join(tpDir, "trae", "accounts.json"),
+    path.join(tpDir, "amp", "accounts.json"), path.join(tpDir, "perplexity", "accounts.json"),
+    path.join(tpDir, "github", "accounts.json"),
     // hark-quota-accounts-20261214: 单号额度的数据文件
     path.join(tpDir, "antigravity", "data", "accounts.dpapi"), path.join(tpDir, "kiro", "accounts.dpapi"), path.join(tpDir, "aws", "accounts"),
     path.join(tpDir, "aws", "quota-cooldowns.json"), path.join(tpDir, "aws", "gateway-sessions.json"), path.join(tpDir, "hark", "config.json"),
-    ...["wb", "qd", "lx", "db", "if", "gpt", "ag", "kiro", "aw", "cr", "dv", "di", "ss", "rh", "新实例默认"].map((m) => path.join(tpDir, "API开关", m + ".json"))
+    ...["wb", "qd", "lx", "db", "if", "gpt", "ag", "kiro", "aw", "cr", "dv", "di", "ss", "rh", "au", "sa", "ab", "pe", "zd", "fa", "mi", "tr", "am", "px", "gh", "新实例默认"].map((m) => path.join(tpDir, "API开关", m + ".json"))
   ];
   if (dataRoot) f.push(path.join(dataRoot, "第三方", "chatgpt2api", "data", "accounts.json"));
   return f;
@@ -3908,7 +4478,7 @@ function buildArenaServingView(sp, ctx) {
 }
 
 // 首次打开对话不等待健康探测、历史统计或远端余额。只读与本机端口匹配的数据目录。
-const routedKinds = new Set(["workbuddy", "qoder", "kiro", "chatgpt2api", "antigravity", "gemini", "aws", "hark", "lingxi", "infinall", "doubao", "plugin", "cursor", "devin", "dia", "official"]);
+const routedKinds = new Set(["workbuddy", "qoder", "trae", "kiro", "chatgpt2api", "antigravity", "gemini", "aws", "hark", "lingxi", "infinall", "doubao", "plugin", "cursor", "devin", "augment", "serpentai", "abacus", "poe", "zed", "factory", "mira", "amp", "perplexity", "github", "dia", "official"]);
 function localArenaInsight(runtime, force = false) {
   const found = findArenaTpDirForRuntime(runtime);
   if (!found?.tpDir) return null;
@@ -3917,7 +4487,7 @@ function localArenaInsight(runtime, force = false) {
   if (!routedKinds.has(kind) && !runtime.allowUnrouted) return null;
   if (matched) pollArenaPoolChanges();
   const fresh = force || !matched || Date.now() - matched.fetchedAt > ARENA_TTL_MS;
-  const needsPool = ["workbuddy", "chatgpt2api", "lingxi", "infinall", "cursor", "devin"].includes(kind);
+  const needsPool = ["workbuddy", "chatgpt2api", "lingxi", "infinall", "cursor", "devin", "augment", "serpentai", "abacus", "poe", "zed", "factory", "mira", "trae", "amp", "perplexity", "github"].includes(kind);
   const pools = !routedKinds.has(kind) ? [] : !fresh ? matched.pools : kind === "workbuddy" ? [readWorkBuddyPool(tp)].filter(Boolean) : needsPool ? readArenaAccountPools(tp, root) : [];
   const accountSets = !routedKinds.has(kind) ? {} : fresh ? readArenaAccountSets(tp, root, kind) : matched._accountSets;
   return { recognition: rec, quota: { mode: "arena", port, pools, accountSets,
@@ -3968,7 +4538,7 @@ function arenaScopeSnapshot(q, meta) {
   const set = q.accountSets?.[kind] || pool;
   const ch = gptModelChannel(model);
   const codex = kind === "chatgpt2api" && ["codex", "dot"].includes(ch.ch);
-  const regional = kind === "workbuddy" || kind === "qoder";
+  const regional = kind === "workbuddy" || kind === "qoder" || kind === "trae";
   const label = isGeminiModel ? "Gemini" : codex ? "Codex" : kind === "chatgpt2api" ? (ch.ch === "image" ? "GPT 生图" : "GPT 网页") :
     (regional && q.region && q.arenaKindLabel) || set?.label || OC_ARENA_CATEGORY_META[kind]?.label || q.arenaKindLabel || "模型助手";
   const turnKey = quotaTurnKey(meta.requestId, model);
@@ -4176,6 +4746,41 @@ function arenaMemberReading(ctx, m) {
       add({ label: "每日额度", windowMin: 1440, value: `剩余 ${agPctText(r)}`, ratio: r, tone: quotaToneByRatio(r), sub: m.pulse.resetAt > now ? `${quotaFmtTime(m.pulse.resetAt)} 重置` : "" }, m.pulse.remain, "%", 100, m.pulse.resetAt);
     }
     if (m.usd) amount("账户余额", m.usd, "USD");
+  } else if (kind === "augment") {
+    if (m.credits) amount("可用额度", m.credits, "额度");
+  } else if (kind === "serpentai") {
+    if (m.guest) amount("试用次数", m.guest, "次");
+    if (m.session) { const r = quotaClamp01(m.session.remain / 100); add({ label: "会话窗口", value: `剩余 ${agPctText(r)}`, ratio: r, tone: quotaToneByRatio(r), sub: m.session.resetAt > now ? `${quotaFmtTime(m.session.resetAt)} 重置` : "" }, m.session.remain, "%", 100, m.session.resetAt); }
+    if (m.week) { const r = quotaClamp01(m.week.remain / 100); add({ label: "每周窗口", windowMin: 10080, value: `剩余 ${agPctText(r)}`, ratio: r, tone: quotaToneByRatio(r), sub: m.week.resetAt > now ? `${quotaFmtTime(m.week.resetAt)} 重置` : "" }, m.week.remain, "%", 100, m.week.resetAt); }
+    if (!rows.length && m.creditsTotal > 0) amount("积分", { remain: m.creditsTotal, limit: 0, resetAt: 0 }, "积分");
+  } else if (kind === "abacus") {
+    if (m.credits) amount("可用积分", m.credits, "积分");
+  } else if (kind === "poe") {
+    if (m.points) amount("消息积分", m.points, "积分");
+  } else if (kind === "zed") {
+    if (m.edit) amount("编辑预测", m.edit, "次");
+  } else if (kind === "factory") {
+    for (const r of factoryRows(m)) {
+      if (Number.isFinite(r.remain)) add(r, r.remain, r.unit, r.total, r.resetAt);
+      else rows.push(r);
+    }
+  } else if (kind === "mira") {
+    for (const r of miraRows(m)) add(r, r.remain, r.unit, r.total, r.resetAt);
+  } else if (kind === "trae") {
+    if (m.quota) amount("可用额度", m.quota, m.quota.unit || "额度");
+  } else if (kind === "amp") {
+    if (m.free) amount("免费额度", m.free, "USD");
+    else if (m.freePct !== null) { const r = quotaClamp01(m.freePct / 100); add({ label: "免费额度", value: `剩余 ${agPctText(r)}`, ratio: r, tone: quotaToneByRatio(r) }, m.freePct, "%", 100, 0); }
+    if (m.paidLeft >= 0) amount("付费余额", { remain: m.paidLeft, limit: m.tierTotal, resetAt: 0 }, "USD");
+    if (!rows.length && m.quotaText) note = m.quotaText;
+  } else if (kind === "perplexity") {
+    if (m.remainingPro !== null) amount("Pro 次数", { remain: m.remainingPro, limit: 0, resetAt: 0 }, "次");
+    if (!rows.length && m.quotaText) note = m.quotaText;
+  } else if (kind === "github") {
+    for (const r of githubRows(m)) {
+      if (Number.isFinite(r.remain)) add(r, r.remain, r.unit, r.total, r.resetAt);
+      else rows.push(r);
+    }
   } else if (kind === "doubao") rows.push(...doubaoRows(m));
   if (exhausted) status = quotaExhaustedText(resetAt || Math.max(0, ...rows.filter((r) => r.remain === 0).map((r) => r.resetAt || 0)), resetKnown);
   else if (limited) status ||= "暂不可用";
