@@ -574,6 +574,8 @@ function ocTerminalProgressTitle(command) {
   const first = c.trim().split(/\s+/)[0] || "";
   return first && first.length <= 24 && !/[=$"'{(;|&]/.test(first) ? `运行 ${first}` : "运行命令";
 }
+const OC_NON_PROGRESS_CMD_RE = /^(?:(?:cd|pushd|popd|export|set)\s+[^;&|\n]+(?:&&|;)\s*)*(?:git\s+(?:status|diff|log|show|grep|branch|tag|rev-parse|ls-files|config|remote|stash\s+list)\b|(?:ls|dir|cat|type|head|tail|echo|printf|pwd|which|where|rg|grep|ag|fd|find|df|du|ps|tasklist|env|whoami|hostname|date|stat|wc|file|tree|Select-String|Get-ChildItem|Get-Content)\b)/i;
+const OC_REAL_PROGRESS_CMD_RE = /\b(?:curl|wget|aria2c|Invoke-WebRequest|iwr|Start-BitsTransfer|npm|pnpm|yarn|bun|pip3?|uv|poetry|conda|cargo|rustup|winget|choco|scoop|apt(?:-get)?|brew|git\s+(?:clone|fetch|pull|push|lfs)|ffmpeg|HandBrakeCLI|tar|zip|unzip|7z|7za|make|cmake|ninja|msbuild|dotnet|gradlew?|mvn|docker|podman|rsync|scp|robocopy|xcopy|esbuild|vite|webpack|tsc|rollup)\b|scripts[\\/](?:update|build-recovered|publish-runtime|export-)/i;
 function parseRealTerminalProgress(outputText, command, status) {
   if (status && status !== "running" && status !== "completed") return null;
   const raw = String(outputText || "");
@@ -590,8 +592,11 @@ function parseRealTerminalProgress(outputText, command, status) {
     if (chosen) lines.push(chosen);
   }
   if (!lines.length) return null;
-  const cmdStr = String(command || "");
+  const cmdStr = String(command || "").trim();
   const isAllDeBuild = /scripts[\\/](?:update|build-recovered|publish-runtime)\.cjs/i.test(cmdStr) || clean.includes("REA_BACKEND_PREPARED") || clean.includes("COMPILED {\"id\":");
+  if (!isAllDeBuild && cmdStr && OC_NON_PROGRESS_CMD_RE.test(cmdStr) && !OC_REAL_PROGRESS_CMD_RE.test(cmdStr)) {
+    return null;
+  }
   if (isAllDeBuild) {
     const compiledMatches = [...clean.matchAll(/COMPILED\s+\{"id":"([^"]+)"/g)];
     const compiledCount = compiledMatches.length;
@@ -641,10 +646,12 @@ function parseRealTerminalProgress(outputText, command, status) {
     const pctVal = pctM ? Number(pctM[1]) : void 0;
     const percent = pctVal !== void 0 && Number.isFinite(pctVal) && pctVal >= 0 && pctVal <= 100 ? Math.round(pctVal) : void 0;
     let step;
-    const stepM = line.match(/(?:^|[\s([:])(\d{1,6})\s*\/\s*(\d{1,6})(?=$|[\s)\],;:])/);
+    const stepM = line.match(/(?:^|([\s([:]))(\d{1,6})\s*\/\s*(\d{1,6})(?=$|[\s)\],;:])/);
     if (stepM) {
-      const cur = Number(stepM[1]), tot = Number(stepM[2]);
-      if (tot > 1 && cur <= tot && tot < 1e6 && !(cur >= 1900 && cur <= 2100 && tot <= 12)) {
+      const lead = stepM[1] || "";
+      const cur = Number(stepM[2]), tot = Number(stepM[3]);
+      const looksLikeDate = lead !== "[" && lead !== "(" && cur >= 1 && cur <= 12 && tot >= 1 && tot <= 31 && !/\b(?:step|item|file|task|chunk|part|pack|page|object|module|layer|stage|download|load|build|compile|install)s?\b|进度|下载|加载|处理|完成|构建|编译|安装|第\s*\d+/i.test(line);
+      if (tot > 1 && cur <= tot && tot < 1e6 && !(cur >= 1900 && cur <= 2100 && tot <= 12) && !looksLikeDate) {
         step = `${cur}/${tot}`;
       }
     }

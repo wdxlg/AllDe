@@ -7,7 +7,6 @@ export const LAZY_BRIDGE_CORE_TOOLS = new Set([
   "start",
   "handoff",
   "set_todos",
-  "report_progress",
   "bridge_ask_user",
   "bridge_batch",
   "read_files",

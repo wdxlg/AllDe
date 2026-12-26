@@ -3734,12 +3734,9 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         if (firstTrigger || secondTrigger) {
           ocTaskNudgeCount += 1;
           ocTaskNudgeAtTotal = totalWork;
-          const progressHint = availableToolNames.has("report_progress")
-            ? " 如当前正在批量处理或长耗时构建/测试，也请用 report_progress(id, title, current, total, status, message) 展示实时进度条。"
-            : "";
           ocTaskCardNudgeText = sessionGoal?.active && !sessionGoal?.terminal
             ? "\n\n<system-reminder>\n【AllDe 目标模式进度提醒】请用 set_todos（lifecycle=\"running\"，不传 new_task）或 allde_update_goal(action=\"progress\", steps=[...]) 记录当前模块进度，并在完成后立即继续推进下一未完成模块，切勿因单个阶段完成或非致命验证受限而停下。\n</system-reminder>"
-            : `\n\n<system-reminder>\n【AllDe 长任务卡提醒】当前已执行 ${totalWork} 步（属于明确的多阶段任务），请立即调用 set_todos(new_task=true, task_title="...", todos=[...]) 创建简体中文任务卡并随后续阶段更新，收尾前闭合终态（completed / blocked / cancelled）。${progressHint}\n</system-reminder>`;
+            : `\n\n<system-reminder>\n【AllDe 长任务卡提醒】当前已执行 ${totalWork} 步（属于明确的多阶段任务），请立即调用 set_todos(new_task=true, task_title="...", todos=[...]) 创建简体中文任务卡并随后续阶段更新，收尾前闭合终态（completed / blocked / cancelled）。\n</system-reminder>`;
         }
       }
       // Goal Mode milestone anchor: when Codex finishes a commit, handoff save, artifact delivery, or subtask card

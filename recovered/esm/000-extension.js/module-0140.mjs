@@ -228,23 +228,23 @@ var UPDATE_PLAN_TOOL = {
 };
 var REPORT_PROGRESS_TOOL = {
   name: "report_progress",
-  title: "\u62A5\u544A\u4EFB\u52A1\u8FDB\u5EA6",
-  description: "Show or update a live progress bar or timer card in the chat UI (Simplified Chinese) during batch file processing, multi-step scans, builds, tests, packaging, downloads, or long-running waits. Reuse the same `id` to update in place without spamming (`current`/`total` or `percent` for a progress bar; `mode='timer'` for indeterminate waits; `status='running'` → `'completed'`/`'failed'`). Does not mutate `set_todos`.",
+  title: "\u62A5\u544A\u5B9E\u65F6\u8FDB\u5EA6",
+  description: "Show or update a live progress bar in the chat UI (Simplified Chinese) ONLY for operations with real, actual ongoing progress—such as downloading/uploading files, loading/initializing models or data, syncing/importing assets, or non-terminal batch processing with verifiable counts (`current`/`total` or `percent`). Do NOT call for chat, Q&A, code reading/searching/investigation, routine edits, thinking, or ordinary step/status narration (use `set_todos` for multi-phase checklists, or plain prose); do NOT manually mirror `run_command` progress because AllDe auto-parses live terminal progress. Reuse the same `id` to update in place (`status='running'` → `'completed'`/`'failed'`). Does not mutate `set_todos`.",
   inputSchema: {
     type: "object",
     required: ["message"],
     properties: {
-      id: { type: "string", minLength: 1, maxLength: 80, description: "进度条/计时器唯一标识（默认 'main'）。对同一 id 多次调用会在对话面板原位更新同一个实时计时器或进度条卡片，绝不产生多行刷屏。" },
-      title: { type: "string", maxLength: 160, description: "进度条/计时器卡片标题（如『全量构建 update.cjs』、『批量处理文件』）。省略时使用 phase。" },
-      mode: { type: "string", enum: ["progress", "timer"], description: "'progress' 显示百分比/步数进度条+实时读秒计时；'timer' 显示无确定百分比的极简流光计时器（默认按是否提供 percent/total 自动判断）。" },
+      id: { type: "string", minLength: 1, maxLength: 80, description: "进度条唯一标识（默认 'main'）。对同一 id 多次调用会在对话面板原位更新同一个进度卡片，绝不产生多行刷屏。" },
+      title: { type: "string", maxLength: 160, description: "实际进度卡片标题（如『下载依赖资源』、『加载本地模型』、『批量处理 20 个文件』）。仅用于确有实际进度的操作，省略时使用 phase。" },
+      mode: { type: "string", enum: ["progress", "timer"], description: "'progress' 显示真实百分比/数量进度条（优先使用，配合 current/total 或 percent）；'timer' 仅用于确在下载/加载外部资源且暂时无法获取百分比的场景（默认按是否提供 percent/total 自动判断）。" },
       display: { type: "string", enum: ["temporary", "pinned"], description: "进度条显示方式：'temporary' 临时（默认），显示在触发它的这一步里，完成后停留约 2 秒淡出消失；'pinned' 固定，显示在本次回复最底部，完成后仍保留。" },
       status: { type: "string", enum: ["running", "completed", "failed"], description: "卡片状态：'running'（实时读秒跳动）、'completed'（完成并定格总耗时）、'failed'（失败标红）。" },
       current: { type: "number", minimum: 0, description: "当前已完成步数/数量（配合 total 自动计算百分比并显示 current/total）。" },
       total: { type: "number", minimum: 0, description: "总步数/总数量。" },
       task_id: { type: "string", minLength: 1, maxLength: 80, description: "Optional task handle to scope progress to a specific job; never completes the task." },
-      message: { type: "string", minLength: 1, maxLength: 2e3, description: "\u9762\u5411\u7528\u6237\u7684\u8FDB\u5EA6\u8BF4\u660E\uFF0C\u5FC5\u987B\u4F7F\u7528\u7B80\u4F53\u4E2D\u6587\u3002" },
-      phase: { type: "string", maxLength: 160, description: "\u53EF\u9009\u7684\u7B80\u4F53\u4E2D\u6587\u9636\u6BB5\u540D\u79F0\uFF0C\u4F8B\u5982\u300C\u6392\u67E5\u300D\u300C\u4FEE\u6539\u300D\u300C\u9A8C\u8BC1\u300D\u300C\u5B8C\u6210\u300D\u3002" },
-      percent: { type: "integer", minimum: 0, maximum: 100, description: "Optional completion estimate from 0 to 100 for the current activity/todo." },
+      message: { type: "string", minLength: 1, maxLength: 2e3, description: "\u9762\u5411\u7528\u6237\u7684\u5B9E\u9645\u8FDB\u5EA6\u8BF4\u660E\uFF0C\u5FC5\u987B\u4F7F\u7528\u7B80\u4F53\u4E2D\u6587\u3002" },
+      phase: { type: "string", maxLength: 160, description: "可选的简体中文实际进度阶段（例如「下载」「加载」「导入」「同步」）；不要用于常规排查/修改代码等非进度步骤。" },
+      percent: { type: "integer", minimum: 0, maximum: 100, description: "Real completion percentage (0 to 100) from actual ongoing progress (never fabricate)." },
       todo_id: { type: "string", minLength: 1, maxLength: 80, description: "Optional todo id from set_todos. Omit when there is exactly one in_progress todo; AllDe will link it automatically." }
     },
     additionalProperties: false
