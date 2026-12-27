@@ -54,7 +54,6 @@ function createEditorChat(owner, parent, options) {
   const widget = owner._register(services.createInstance(ChatWidget, "panel", void 0, {
     autoScroll: mode => mode !== "ask",
     readOnlyBannerAtTop: true, renderFollowups: true, supportsFileReferences: true, enableFind: true,
-    persistentContentHeight: 20,
     rendererOptions: {
       renderTextEditsAsSummary: () => true,
       referencesExpandedWhenEmptyResponse: false,
@@ -142,6 +141,10 @@ function ensureBlueprintChatStyles(doc) {
   min-height: 0 !important;
   position: relative !important;
   overflow: hidden !important;
+}
+.monaco-workbench .allde-blueprint-input[data-slot="node"] .interactive-session > .chat-suggest-next-widget:empty,
+.monaco-workbench .allde-blueprint-input[data-slot="node"] .interactive-session > .chat-suggest-next-widget:not(:has(*)) {
+  display: none !important;
 }
 .monaco-workbench .allde-blueprint-input[data-slot="node"] .interactive-session > .interactive-input-part {
   flex: none !important;
@@ -510,16 +513,11 @@ function mountBlueprintEditor(accessor, webview, mountOpts) {
         widget.listContainer.style.setProperty("display", "block", "important");
         widget.listContainer.style.removeProperty("position");
         widget.listContainer.style.removeProperty("visibility");
-        if (widget.chatSuggestNextWidget?.domNode) {
-          widget.chatSuggestNextWidget.domNode.style.removeProperty("display");
-          widget.chatSuggestNextWidget.domNode.style.removeProperty("position");
-          widget.chatSuggestNextWidget.domNode.style.removeProperty("visibility");
-        }
       } else {
-        for (const panel of [widget.listContainer, widget.chatSuggestNextWidget?.domNode].filter(Boolean)) {
-          panel.style.setProperty("display", "none", "important");
-          panel.style.setProperty("position", "absolute", "important");
-          panel.style.setProperty("visibility", "hidden", "important");
+        if (widget.listContainer) {
+          widget.listContainer.style.setProperty("display", "none", "important");
+          widget.listContainer.style.setProperty("position", "absolute", "important");
+          widget.listContainer.style.setProperty("visibility", "hidden", "important");
         }
       }
     };

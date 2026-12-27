@@ -115,13 +115,8 @@ window.mountBlueprint = function (api) {
     };
   }
 
-  function openBlueprintNodeAsk(n, item, anchor) {
-    if (!UC?.openNodeAskPopover) {
-      inspect(n.id, 'chat');
-      return;
-    }
-    UC.openNodeAskPopover({
-      anchor,
+  function makeBlueprintAskOpts(n, item) {
+    return {
       nodeName: displayNameOf(n),
       item,
       onSubmitQuestion: async ({ nativeAnswers }) => {
@@ -170,7 +165,15 @@ window.mountBlueprint = function (api) {
         await send('quickReply', { nodeId: n.id, text });
       },
       onOpenChat: () => inspect(n.id, 'chat')
-    });
+    };
+  }
+
+  function openBlueprintNodeAsk(n, item, anchor) {
+    if (!UC?.openNodeAskPopover) {
+      inspect(n.id, 'chat');
+      return;
+    }
+    UC.openNodeAskPopover({ anchor, ...makeBlueprintAskOpts(n, item) });
   }
 
   function buildProposalAskBanner(n, prop) {
@@ -198,7 +201,8 @@ window.mountBlueprint = function (api) {
       badge: '授权',
       text: pText,
       tip: `${displayNameOf(n)} · 待授权\n${pText}\n点击直接在此授权`,
-      onOpen: anchor => openBlueprintNodeAsk(n, item, anchor)
+      onOpen: anchor => openBlueprintNodeAsk(n, item, anchor),
+      dockOpts: makeBlueprintAskOpts(n, item)
     };
   }
 
@@ -213,7 +217,8 @@ window.mountBlueprint = function (api) {
         badge: isConfirm ? '授权' : '询问',
         text: qText,
         tip: `${displayNameOf(n)} · ${isConfirm ? '待授权' : '询问'}\n${qText}\n点击直接在此${isConfirm ? '授权' : '回复'}`,
-        onOpen: anchor => openBlueprintNodeAsk(n, req, anchor)
+        onOpen: anchor => openBlueprintNodeAsk(n, req, anchor),
+        dockOpts: makeBlueprintAskOpts(n, req)
       };
     }
     const propFromNode = project?.proposals?.find(pr => pr.fromNodeId === n.id);
@@ -233,7 +238,8 @@ window.mountBlueprint = function (api) {
         badge: '询问',
         text: qText,
         tip: `${displayNameOf(n)} · 询问\n${qText}\n点击直接在此回复`,
-        onOpen: anchor => openBlueprintNodeAsk(n, item, anchor)
+        onOpen: anchor => openBlueprintNodeAsk(n, item, anchor),
+        dockOpts: makeBlueprintAskOpts(n, item)
       };
     }
     return null;

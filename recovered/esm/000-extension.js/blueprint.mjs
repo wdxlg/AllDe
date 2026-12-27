@@ -1305,7 +1305,7 @@ export function createBlueprint({
     }
     return '';
   }
-  function refreshNodePendingConfirmations(p, n, hintResource) {
+  function refreshNodePendingConfirmations(p, n, hintResource, attempt = 0) {
     const resStr = resolveNodeResource(p, n, hintResource);
     void Promise.resolve(vscode.commands.executeCommand('allde.chat.pendingConfirmations')).then(resp => {
       if (disposed || !n.needsInput) {
@@ -1322,6 +1322,11 @@ export function createBlueprint({
         else if (matched[0]?.kind) n.pendingKind = 'confirm';
       } else {
         pendingConfirmByNodeId.delete(n.id);
+        if (attempt < 3) {
+          setTimeout(() => {
+            if (!disposed && n.needsInput) refreshNodePendingConfirmations(p, n, hintResource, attempt + 1);
+          }, 220).unref?.();
+        }
       }
       if (prevSig !== nextSig) publish(false);
     }).catch(() => {});

@@ -2012,17 +2012,35 @@ CommandsRegistry.registerCommand("allde.chat.resumeAfterUpdate", async (accessor
 CommandsRegistry.registerCommand("allde.chat.pendingConfirmations", (accessor) => {
   const chatService = accessor.get(IChatService);
   const items = [];
-  for (const model of chatService.chatModels?.get?.() ?? []) {
-    if (!model?.sessionResource || ocViewerModels.has(model)) continue;
+  const seen = new Set();
+  const visit = (model) => {
+    if (!model?.sessionResource || model.isDisposed || ocViewerModels.has(model)) return;
     const resource = model.sessionResource.toString();
+    if (seen.has(resource)) return;
+    seen.add(resource);
     for (const entry of ocWrPendingConfirmations(model)) items.push(ocWrDescribeConfirmation(entry, resource));
+  };
+  for (const model of chatService.chatModels?.get?.() ?? []) {
+    visit(model);
+  }
+  for (const bpEntry of globalThis.__ocBlueprintNodeSessions?.values?.() ?? []) {
+    visit(bpEntry?.ref?.object);
   }
   return { supported: true, items };
 });
 CommandsRegistry.registerCommand("allde.chat.resolveConfirmation", async (accessor, args) => {
   if (!args || typeof args.sessionResource !== "string" || typeof args.id !== "string") throw new Error("Invalid confirmation reference.");
   const chatService = accessor.get(IChatService);
-  const model = chatService.getSession(URI.parse(args.sessionResource));
+  let model = chatService.getSession(URI.parse(args.sessionResource));
+  if (!model || model.sessionResource?.toString?.() !== args.sessionResource) {
+    for (const bpEntry of globalThis.__ocBlueprintNodeSessions?.values?.() ?? []) {
+      const cand = bpEntry?.ref?.object;
+      if (cand && !cand.isDisposed && cand.sessionResource?.toString?.() === args.sessionResource) {
+        model = cand;
+        break;
+      }
+    }
+  }
   if (!model || model.sessionResource.toString() !== args.sessionResource) return false;
   const entry = ocWrPendingConfirmations(model).find((e) => ocWrDescribeConfirmation(e, args.sessionResource).id === args.id);
   if (!entry) return false;

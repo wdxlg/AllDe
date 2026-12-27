@@ -1029,6 +1029,7 @@
       onSelectCard: () => { if (selection.size) { selection.clear(); adapter.onSelectionChange?.([]); draw(); } },
       onLayoutChange: () => scheduleMinimap()
     });
+    const askDockMgr = createNodeAskDockManager(wLayer);
     if (tb.importAssetBtn) {
       tb.importAssetBtn.onclick = () => visualMgr.pickAndImportAssets?.();
     }
@@ -3480,6 +3481,7 @@
         }
       }
 
+      const askDockItems = [];
       for (const n of nodes) {
         const p = pos[n.id];
         const rows = portRowsFor(n.id);
@@ -3530,7 +3532,15 @@
           showMore: Boolean(adapter.onSaveNodeCustom),
           onOpenMore: () => openNodeMorePanel(n.id),
           liveActivity: n.liveActivity || null,
-          askBanner: n.askBanner || null,
+          askBanner: (() => {
+            const ab = n.askBanner || null;
+            if (!ab) return null;
+            if (ab.dockOpts) {
+              askDockItems.push({ nodeId: n.id, dockOpts: ab.dockOpts });
+              return { ...ab, onOpen: anchor => askDockMgr.expand(n.id, anchor, ab.dockOpts) };
+            }
+            return ab;
+          })(),
           ports: {
             inLinked: edges.some(e => e.type === 'manage' && e.to === n.id),
             outLinked: edges.some(e => e.type === 'manage' && e.from === n.id),
@@ -3608,6 +3618,7 @@
           }
           redrawEdgesOnly(drag.movedSet);
           visualMgr.updateConnectors(positionsOf());
+          askDockMgr.updatePositions(positionsOf());
           scheduleMinimap();
         };
         g.addEventListener('pointermove', ev => {
@@ -3691,6 +3702,7 @@
       drawProviders();
       drawFeeds();
       visualMgr.sync(adapter.getVisualArtifacts?.() || [], pos);
+      askDockMgr.sync(askDockItems, pos);
       applyView();
     }
 
@@ -3750,7 +3762,7 @@
     let wheelCx = 0;
     let wheelCy = 0;
     stageEl.addEventListener('wheel', ev => {
-      if (ev.target.closest?.('.tc-minimap,.cv-zoombar,.tc-wedit,.tc-morepanel,.tc-cmenu,.tc-nsearch')) return;
+      if (ev.target.closest?.('.tc-minimap,.cv-zoombar,.tc-wedit,.tc-morepanel,.tc-cmenu,.tc-nsearch,.uc-ask-dock')) return;
       ev.preventDefault();
       if (viewAnim) viewAnim.stop();
       closeMenus();
@@ -7247,6 +7259,13 @@
       .uc-ask-btn.danger { border-color: color-mix(in srgb, var(--vscode-errorForeground, #f48771) 45%, transparent); color: var(--vscode-errorForeground, #f48771); }
       .uc-ask-btn:disabled { opacity: .55; cursor: not-allowed; }
       .uc-ask-err { font-size: 11.5px; color: var(--vscode-errorForeground, #f48771); }
+      .uc-ask-dock { position: absolute; z-index: 35; width: 328px; max-height: 400px; display: flex; flex-direction: column; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--uc-ask, #e68214) 55%, var(--vscode-widget-border, rgba(128,128,128,.35))); border-left: 3px solid var(--uc-ask, #e68214); background: var(--vscode-editorWidget-background, var(--vscode-sideBar-background, #1e1e1e)); color: var(--vscode-foreground, #e5e5e5); box-shadow: 0 10px 28px rgba(0,0,0,.42); overflow: hidden; font-size: 12px; line-height: 1.48; pointer-events: auto; user-select: text; }
+      .uc-ask-dock .uc-ask-head { padding: 7px 10px; }
+      .uc-ask-dock .uc-ask-body { padding: 9px 10px; gap: 7px; }
+      .uc-ask-dock .uc-ask-foot { padding: 7px 10px; }
+      .uc-ask-dock .uc-ask-opt { padding: 6px 9px; font-size: 11.5px; }
+      .uc-ask-dock .uc-ask-input { min-height: 46px; max-height: 120px; font-size: 11.5px; }
+      .uc-ask-dock .uc-ask-btn { padding: 4px 10px; font-size: 11.5px; }
     `;
     (document.head || document.documentElement).appendChild(style);
   }
@@ -7259,11 +7278,9 @@
     try { cur.el?.remove?.(); } catch {}
   }
 
-  function openNodeAskPopover(opts) {
-    ensureNodeAskStyles();
-    closeNodeAskPopover();
+  function buildNodeAskCardDom(pop, opts, cardOpts = {}) {
+    const { onClose = null, isDock = false } = cardOpts;
     const {
-      anchor,
       nodeName = '节点',
       item = null,
       onSubmitQuestion = null,
@@ -7272,12 +7289,7 @@
       onReply = null,
       onOpenChat = null
     } = opts || {};
-    if (!item || typeof document === 'undefined') return;
-
-    const pop = document.createElement('div');
-    pop.className = 'tc-wpop uc-ask-pop';
-    pop.setAttribute('role', 'dialog');
-    pop.setAttribute('aria-label', `${nodeName} 提问`);
+    if (!item) return;
 
     const kind = item.kind === 'followup' ? 'followup' : (item.kind === 'question' ? 'question' : 'confirm');
     const badgeLabel = kind === 'confirm' ? '待授权' : '询问';
@@ -7296,9 +7308,9 @@
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
     closeBtn.className = 'uc-ask-close';
-    closeBtn.textContent = '×';
-    closeBtn.title = '关闭';
-    closeBtn.onclick = () => closeNodeAskPopover();
+    closeBtn.textContent = isDock ? '−' : '×';
+    closeBtn.title = isDock ? '收起卡片（点击节点上的提示条可再展开）' : '关闭';
+    closeBtn.onclick = () => onClose?.();
     head.append(titleWrap, closeBtn);
 
     const body = document.createElement('div');
@@ -7376,7 +7388,7 @@
             nativeAnswers: buildNativeAnswers(),
             brokerAnswers: buildBrokerAnswers()
           });
-          closeNodeAskPopover();
+          onClose?.();
         } catch (err) {
           setBusy(false);
           setError(err?.message || String(err));
@@ -7467,7 +7479,7 @@
           openBtn.type = 'button';
           openBtn.className = 'uc-ask-btn';
           openBtn.textContent = '打开对话';
-          openBtn.onclick = () => { closeNodeAskPopover(); onOpenChat(); };
+          openBtn.onclick = () => { if (!isDock) onClose?.(); onOpenChat(); };
           left.append(openBtn);
         }
         if (typeof onSkipQuestion === 'function') {
@@ -7478,7 +7490,7 @@
           skipBtn.onclick = async () => {
             setError('');
             setBusy(true);
-            try { await onSkipQuestion({ item }); closeNodeAskPopover(); }
+            try { await onSkipQuestion({ item }); onClose?.(); }
             catch (err) { setBusy(false); setError(err?.message || String(err)); }
           };
           left.append(skipBtn);
@@ -7526,7 +7538,7 @@
         if (typeof onReply !== 'function') return;
         setError('');
         setBusy(true);
-        try { await onReply({ item, text: txt }); closeNodeAskPopover(); }
+        try { await onReply({ item, text: txt }); onClose?.(); }
         catch (err) { setBusy(false); setError(err?.message || String(err)); }
       };
       ta.onkeydown = (ev) => {
@@ -7544,7 +7556,7 @@
         openBtn.type = 'button';
         openBtn.className = 'uc-ask-btn';
         openBtn.textContent = '打开对话';
-        openBtn.onclick = () => { closeNodeAskPopover(); onOpenChat(); };
+        openBtn.onclick = () => { if (!isDock) onClose?.(); onOpenChat(); };
         left.append(openBtn);
       }
       const right = document.createElement('div');
@@ -7556,7 +7568,7 @@
       sendBtn.onclick = () => void doReply();
       right.append(sendBtn);
       foot.append(left, right);
-      setTimeout(() => { try { ta.focus(); } catch {} }, 0);
+      if (!isDock) setTimeout(() => { try { ta.focus(); } catch {} }, 0);
     } else {
       const qEl = document.createElement('div');
       qEl.className = 'uc-ask-q';
@@ -7575,7 +7587,7 @@
         if (typeof onConfirm !== 'function') return;
         setError('');
         setBusy(true);
-        try { await onConfirm({ item, ...payload }); closeNodeAskPopover(); }
+        try { await onConfirm({ item, ...payload }); onClose?.(); }
         catch (err) { setBusy(false); setError(err?.message || String(err)); }
       };
 
@@ -7586,7 +7598,7 @@
         openBtn.type = 'button';
         openBtn.className = 'uc-ask-btn';
         openBtn.textContent = '打开对话';
-        openBtn.onclick = () => { closeNodeAskPopover(); onOpenChat(); };
+        openBtn.onclick = () => { if (!isDock) onClose?.(); onOpenChat(); };
         left.append(openBtn);
       }
       const right = document.createElement('div');
@@ -7623,6 +7635,19 @@
       }
       foot.append(left, right);
     }
+  }
+
+  function openNodeAskPopover(opts) {
+    ensureNodeAskStyles();
+    closeNodeAskPopover();
+    const { anchor, nodeName = '节点', item = null } = opts || {};
+    if (!item || typeof document === 'undefined') return;
+
+    const pop = document.createElement('div');
+    pop.className = 'tc-wpop uc-ask-pop';
+    pop.setAttribute('role', 'dialog');
+    pop.setAttribute('aria-label', `${nodeName} 提问`);
+    buildNodeAskCardDom(pop, opts, { onClose: closeNodeAskPopover, isDock: false });
 
     document.body.append(pop);
     const rect = anchor?.getBoundingClientRect?.() || { left: window.innerWidth / 2 - 170, top: 80, right: window.innerWidth / 2 + 170, bottom: 120 };
@@ -7655,6 +7680,123 @@
         document.removeEventListener('keydown', onDocKey, true);
       }
     };
+  }
+
+  function createNodeAskDockManager(layerEl) {
+    const entries = new Map();
+    const collapsedSigs = new Map();
+    let lastItems = [];
+    let lastPosMap = {};
+    let topZ = 35;
+
+    function sigOf(item) {
+      if (!item) return '';
+      const qPart = Array.isArray(item.questions)
+        ? item.questions.map(q => `${q.id || ''}:${q.title || q.question || ''}:${Array.isArray(q.options) ? q.options.length : 0}`).join('|')
+        : '';
+      const optPart = Array.isArray(item.options) ? item.options.map(o => `${o.id || ''}:${o.label || ''}`).join('|') : '';
+      return [
+        item.kind || '',
+        item.id || item.interactionId || item.proposalId || '',
+        item.title || '',
+        item.message || '',
+        item.text || '',
+        qPart,
+        optPart
+      ].join('::');
+    }
+
+    function place(elNode, p) {
+      if (!elNode || !p) return;
+      elNode.style.left = `${Math.round(p.x + NODE_W + 14)}px`;
+      elNode.style.top = `${Math.round(p.y - 4)}px`;
+    }
+
+    function sync(items, posMap) {
+      ensureNodeAskStyles();
+      lastItems = Array.isArray(items) ? items : [];
+      lastPosMap = posMap || {};
+      if (!layerEl) return;
+      const activeIds = new Set();
+      for (const it of lastItems) {
+        const nodeId = it?.nodeId;
+        const dockOpts = it?.dockOpts;
+        const p = nodeId ? lastPosMap[nodeId] : null;
+        if (!nodeId || !dockOpts?.item || !p) continue;
+        activeIds.add(nodeId);
+        const sig = sigOf(dockOpts.item);
+        if (collapsedSigs.get(nodeId) === sig) {
+          const existing = entries.get(nodeId);
+          if (existing) { existing.el.remove(); entries.delete(nodeId); }
+          continue;
+        }
+        const existing = entries.get(nodeId);
+        if (existing && existing.sig === sig) {
+          place(existing.el, p);
+          continue;
+        }
+        if (existing) { existing.el.remove(); entries.delete(nodeId); }
+        const dock = document.createElement('div');
+        dock.className = 'uc-ask-dock';
+        dock.dataset.nodeId = nodeId;
+        dock.setAttribute('role', 'region');
+        dock.setAttribute('aria-label', `${dockOpts.nodeName || '节点'} 交互卡片`);
+        for (const evName of ['pointerdown', 'mousedown', 'dblclick', 'contextmenu']) {
+          dock.addEventListener(evName, ev => {
+            ev.stopPropagation();
+            if (evName === 'pointerdown') dock.style.zIndex = String(++topZ);
+          });
+        }
+        buildNodeAskCardDom(dock, dockOpts, {
+          isDock: true,
+          onClose: () => {
+            collapsedSigs.set(nodeId, sig);
+            dock.remove();
+            entries.delete(nodeId);
+          }
+        });
+        place(dock, p);
+        layerEl.append(dock);
+        entries.set(nodeId, { sig, el: dock });
+      }
+      for (const [nodeId, entry] of entries.entries()) {
+        if (!activeIds.has(nodeId)) {
+          entry.el.remove();
+          entries.delete(nodeId);
+        }
+      }
+      for (const nodeId of [...collapsedSigs.keys()]) {
+        if (!activeIds.has(nodeId)) collapsedSigs.delete(nodeId);
+      }
+    }
+
+    function updatePositions(posMap) {
+      if (!posMap) return;
+      lastPosMap = posMap;
+      for (const [nodeId, entry] of entries.entries()) {
+        if (posMap[nodeId]) place(entry.el, posMap[nodeId]);
+      }
+    }
+
+    function expand(nodeId, fallbackAnchor, fallbackOpts) {
+      collapsedSigs.delete(nodeId);
+      const found = lastItems.find(it => it?.nodeId === nodeId);
+      if (found && lastPosMap[nodeId]) {
+        sync(lastItems, lastPosMap);
+        const entry = entries.get(nodeId);
+        if (entry?.el) entry.el.style.zIndex = String(++topZ);
+        return;
+      }
+      if (fallbackOpts) openNodeAskPopover({ ...fallbackOpts, anchor: fallbackAnchor });
+    }
+
+    function destroy() {
+      for (const entry of entries.values()) entry.el.remove();
+      entries.clear();
+      collapsedSigs.clear();
+    }
+
+    return { sync, updatePositions, expand, destroy };
   }
 
   window.AllDeUnifiedCanvas = {
@@ -7700,6 +7842,7 @@
     openVisualModal,
     createVisualCardsManager,
     openNodeAskPopover,
-    closeNodeAskPopover
+    closeNodeAskPopover,
+    createNodeAskDockManager
   };
 })();
