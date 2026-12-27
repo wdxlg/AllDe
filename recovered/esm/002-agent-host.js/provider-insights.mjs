@@ -2330,7 +2330,9 @@ function readTraeAccountSet(tpDir) {
     const lim = toFiniteNum(a.quota_limit);
     const exUntil = servingTsMs(a.quota_exhausted_until);
     const quotaAt = servingTsMs(a.quota_at);
-    const quota = rem !== null && rem >= 0 ? { remain: Math.max(0, rem), limit: lim > 0 ? lim : 0, unit: String(a.quota_unit || "额度"), resetAt: exUntil > now ? exUntil : 0 } : null;
+    const rawUnit = String(a.quota_unit || "额度").trim();
+    const normUnit = /^usd$/i.test(rawUnit) ? "USD" : (rawUnit || "额度");
+    const quota = rem !== null && rem >= 0 ? { remain: Math.max(0, rem), limit: lim > 0 ? lim : 0, unit: normUnit, resetAt: exUntil > now ? exUntil : 0 } : null;
     const ex = (exUntil > now) || (rem === 0 && lim > 0);
     const rawDisplay = String(a.name || a.email || a.uid || id);
     const masked = arenaTraceMask(rawDisplay);
@@ -2797,6 +2799,15 @@ function arenaPoolBaseFiles(tpDir, dataRoot) {
 }
 function arenaPoolFiles(tpDir, dataRoot) {
   const f = arenaPoolBaseFiles(tpDir, dataRoot);
+  if (tpDir) {
+    // 一号一文件存储（abacus / augment / serpentai）：NTFS 目录 mtime 不一定随子文件内容修改而变化，需直接追踪 *.json。
+    for (const sub of ["abacus", "augment", "serpentai"]) {
+      const dir = path.join(tpDir, sub, "accounts");
+      try {
+        for (const d of fs.readdirSync(dir, { withFileTypes: true })) if (d.isFile() && d.name.endsWith(".json")) f.push(path.join(dir, d.name));
+      } catch {}
+    }
+  }
   if (tpDir && dataRoot) {
     // Hark 的余额文件独立于账号配置更新。
     for (const root of [path.join(dataRoot, "数据", "分类实例-Hark"), path.join(dataRoot, "分类实例-Hark")]) {
@@ -2809,6 +2820,15 @@ function arenaPoolFiles(tpDir, dataRoot) {
 }
 async function arenaPoolFilesAsync(tpDir, dataRoot) {
   const f = arenaPoolBaseFiles(tpDir, dataRoot);
+  if (tpDir) {
+    for (const sub of ["abacus", "augment", "serpentai"]) {
+      const dir = path.join(tpDir, sub, "accounts");
+      try {
+        const entries = await fs.promises.readdir(dir, { withFileTypes: true });
+        for (const d of entries) if (d.isFile() && d.name.endsWith(".json")) f.push(path.join(dir, d.name));
+      } catch {}
+    }
+  }
   if (tpDir && dataRoot) {
     for (const root of [path.join(dataRoot, "数据", "分类实例-Hark"), path.join(dataRoot, "分类实例-Hark")]) {
       try {
@@ -4581,7 +4601,7 @@ function arenaScopeSnapshot(q, meta) {
         if (hit) { resolved.add(hit.key); cur = hit.key; }
       }
     }
-    if (!resolved.size && ["cursor", "devin"].includes(kind) && (turn.firstAt || meta.startedAt)) {
+    if (!resolved.size && ["cursor", "devin", "poe", "zed", "factory", "mira", "trae", "amp", "perplexity", "github", "abacus", "augment", "serpentai"].includes(kind) && (turn.firstAt || meta.startedAt)) {
       const since = (turn.firstAt || meta.startedAt) - 1000;
       const recent = items.filter((x) => x.key && (x.m.lastUsedAt || 0) >= since);
       if (recent.length === 1) { resolved.add(recent[0].key); cur = recent[0].key; }
@@ -5179,8 +5199,8 @@ function arenaTurnDiff(base, now, opts = {}) {
   if (!now.arenaTurn || base.arenaTurn !== now.arenaTurn || base.arenaKind !== now.arenaKind) return null;
   const before = new Map(base.metrics.map((m) => [m.id, m]));
   const selected = new Set(now.instances || []);
-  // Cursor / Devin 在网关不写 quotaInstance 时，靠本轮 calls > 0 + 账号成功计数唯一定位实际服务账号
-  if (!selected.size && now.calls > 0 && ["cursor", "devin"].includes(now.arenaKind)) {
+  // 在网关未写 quotaInstance 时，靠本轮 calls > 0 + 账号成功计数唯一定位实际服务账号
+  if (!selected.size && now.calls > 0 && ["cursor", "devin", "poe", "zed", "factory", "mira", "trae", "amp", "perplexity", "github", "abacus", "augment", "serpentai"].includes(now.arenaKind)) {
     const movedInstances = new Set();
     for (const m of now.metrics) {
       const b = before.get(m.id);
