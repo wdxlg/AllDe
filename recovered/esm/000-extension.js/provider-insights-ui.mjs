@@ -71,8 +71,8 @@ body :is(.vs-tabs,.mp-seg) button:focus-visible{outline:1px solid var(--mp-focus
  body .vs-tabs .vs-tab{padding:0 6px!important;gap:3px}
  body .vs-tabs .vs-tab.on:after{bottom:0}
 }
-body :is(#form,#insightsWrap) :is(select,input):not([type=checkbox]):not([type=radio]){border-radius:var(--ad-radius-s,6px);height:32px}
-body :is(#form,#insightsWrap) select{cursor:pointer}
+body :is(#form,#insightsWrap) :is(select,allde-select,input):not([type=checkbox]):not([type=radio]){border-radius:var(--ad-radius-s,6px);height:32px}
+body :is(#form,#insightsWrap) :is(select,allde-select){cursor:pointer}
 body[data-page=providers]:has(#form:not(.hidden)) :is(.vs-search,.vs-acts),body[data-page=insights] #arenaBanner:not(:has(#insInstance)){display:none!important}
 body[data-page=providers]:has(#form:not(.hidden)){padding-bottom:8px}
 body #form{padding:18px 20px 16px!important;gap:12px 18px;background:var(--mp-card)!important;border-radius:var(--ad-radius-l,12px)!important;border-color:var(--ad-surface-stroke,color-mix(in srgb,var(--vscode-foreground) 5.5%,transparent))!important;transition:border-color var(--ad-ease,140ms cubic-bezier(.2,0,0,1))}
@@ -83,7 +83,7 @@ body #form>.f-hd{justify-content:flex-start;flex-wrap:wrap;border:0;padding:0;ma
 #form #fPresets{margin-left:auto;width:auto!important;max-width:47%;font-size:12px}
 body #form>.mhd{border-top:1px solid var(--mp-line);padding-top:12px;margin:4px 0 0!important;flex-wrap:wrap}
 .mhd .catalog-bar{flex:0 1 380px;min-width:0}
-#form .catalog-bar select{width:110px!important}
+#form .catalog-bar :is(select,allde-select){width:110px!important}
 body #form #fFetch{border-radius:var(--ad-radius-s,6px)!important;height:32px}
 body #form #fModelList{margin:0!important;border-radius:var(--ad-radius-m,8px);border-color:var(--mp-line);max-height:clamp(174px,calc(100vh - 385px),560px);overflow:auto}
 body #fModelList>.mrow{border-top-color:var(--mp-line)!important;padding:4px 8px!important}
@@ -98,7 +98,7 @@ body #form>.f-foot{background:var(--mp-card);margin:0!important;padding:10px 0 1
 .mp-title,.ins-hd,.mp-line{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .mp-title,.mp-line{justify-content:space-between}
 .mp-title strong{font-size:16px;font-weight:600}
-.ins-hd select{min-width:0;max-width:min(235px,100%);width:auto}
+.ins-hd :is(select,allde-select){min-width:0;max-width:min(235px,100%);width:auto}
 .ins-kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));border:1px solid var(--ad-surface-stroke,color-mix(in srgb,var(--vscode-foreground) 5.5%,transparent));border-radius:var(--ad-radius-m,8px);overflow:hidden;gap:1px;background:var(--mp-line);transition:border-color var(--ad-ease,140ms cubic-bezier(.2,0,0,1))}
 .ins-kpis:hover{border-color:var(--ad-line-hover,rgba(255,255,255,.15))}
 .ins-kpis:has(>:last-child:nth-child(4)){grid-template-columns:repeat(4,minmax(0,1fr))}
@@ -170,7 +170,7 @@ body #form>.f-foot{background:var(--mp-card);margin:0!important;padding:10px 0 1
  .mp-panel{padding:10px}
  .mp-ring button small{display:none}
  #insightsWrap .mp-ring button{grid-template-columns:auto 1fr auto}
- .ins-hd select{max-width:100%;flex:1 1 140px}
+ .ins-hd :is(select,allde-select){max-width:100%;flex:1 1 140px}
 }
 `;
 
@@ -425,8 +425,10 @@ function ocRenderInsightsPanel(){
       }
       metaR="今日 "+(q.today?.requests||0)+" 次";
     }else if(q&&q.ok){
-      mainVal=q.unlimited?"无限额度":("余额 "+ocFmtMoney(q.remaining,q.symbol));
+      const keyUnlOnly=q.keyUnlimited&&(q.remaining===null||q.remaining===void 0);
+      mainVal=q.unlimited?"无限额度":keyUnlOnly?"密钥不限额":("余额 "+ocFmtMoney(q.remaining,q.symbol));
       if(Number(q.freeRemaining)>0)freeSub="赠送/免费 "+ocFmtMoney(q.freeRemaining,q.symbol);
+      else if(keyUnlOnly)freeSub=(q.used!=null&&Number.isFinite(Number(q.used))?"已用 "+ocFmtMoney(q.used,q.symbol)+" · ":"")+"以站点账户余额为准";
       else if(q.isFreeTier)freeSub="Free Tier 免费层";
       else if(Number(q.paidRemaining)>0)metaR="充值 "+ocFmtMoney(q.paidRemaining,q.symbol);
       if(q.total>0&&q.remaining!==null)ratio=Math.max(0,Math.min(1,q.remaining/q.total));

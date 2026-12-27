@@ -4065,17 +4065,64 @@ async function fetchOpenRouterBalance(apiKey) {
   };
 }
 
+const RELAY_STATUS_CACHE = new Map();
+async function fetchRelayStatusMeta(origin) {
+  const hit = RELAY_STATUS_CACHE.get(origin);
+  if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.meta;
+  let meta = null;
+  try {
+    const res = await fetch(`${origin}/api/status`, {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(4000)
+    });
+    if (res.ok) {
+      const j = await res.json().catch(() => null);
+      const d = j?.data || j;
+      if (d && typeof d === "object") {
+        const quotaPerUnit = toFiniteNum(d.quota_per_unit);
+        const displayType = String(d.quota_display_type || "").toUpperCase();
+        const customSym = String(d.custom_currency_symbol || "").trim();
+        const currency = displayType === "CNY" ? "CNY"
+          : displayType === "USD" ? "USD"
+          : displayType === "CUSTOM" ? customSym
+          : d.display_in_currency === true ? "USD" : "";
+        const symbol = displayType === "CNY" ? "¥"
+          : displayType === "USD" ? "$"
+          : displayType === "CUSTOM" && customSym ? customSym
+          : currency === "USD" ? "$" : "";
+        meta = {
+          quotaPerUnit: quotaPerUnit > 0 ? quotaPerUnit : null,
+          currency,
+          symbol
+        };
+      }
+    }
+  } catch {
+  }
+  RELAY_STATUS_CACHE.set(origin, { at: Date.now(), meta });
+  return meta;
+}
+
+// One API / New API / One Hub 等中转站在令牌设为「无限额度」时，
+// /v1/dashboard/billing/subscription 会硬编码返回 hard_limit_usd = 100000000 (1e8) 哨兵值，并非账户真实余额。
+function isRelayUnlimitedSentinelLimit(limit) {
+  const n = toFiniteNum(limit);
+  return n !== null && n >= 1e7;
+}
+
 async function fetchCompatibleRelayBilling(baseUrl, apiKey) {
   if (!apiKey) return { supported: false, ok: false, error: "未配置密钥" };
   const p = parseUrlParts(baseUrl);
   if (!p) return { supported: false, ok: false };
   const headers = { Accept: "application/json", Authorization: `Bearer ${apiKey}` };
+  let subUnlimitedFallback = null;
   try {
     const subRes = await fetch(`${p.origin}/v1/dashboard/billing/subscription`, { headers, signal: AbortSignal.timeout(5000) });
     if (subRes.ok) {
       const sub = await subRes.json().catch(() => null);
       const limit = toFiniteNum(sub?.hard_limit_usd ?? sub?.system_hard_limit_usd ?? sub?.soft_limit_usd);
-      if (limit !== null && limit > 0) {
+      const subIsUnlimited = sub?.unlimited === true || sub?.unlimited_quota === true || isRelayUnlimitedSentinelLimit(limit);
+      if (subIsUnlimited || (limit !== null && limit > 0)) {
         const end = new Date();
         const start = new Date(end.getTime() - 90 * 86400 * 1000);
         const fmt = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
@@ -4088,21 +4135,26 @@ async function fetchCompatibleRelayBilling(baseUrl, apiKey) {
           }
         } catch {
         }
-        if (used === null) throw new Error("未返回账单用量");
-        const rem = Math.max(0, limit - used);
-        return {
-          supported: true,
-          ok: true,
-          source: `${p.hostname} /v1/dashboard/billing`,
-          available: rem > 0,
-          currency: "USD",
-          symbol: "$",
-          remaining: Math.round(rem * 1000) / 1000,
-          total: Math.round(limit * 1000) / 1000,
-          used: Math.round(used * 1000) / 1000,
-          unlimited: sub?.unlimited === true,
-          fetchedAt: Date.now()
-        };
+        if (subIsUnlimited) {
+          // 命中令牌无上限/1e8 哨兵：不直接显示 $100000000，先继续探测 /api/usage/token 核实真实令牌限额与已用。
+          subUnlimitedFallback = { used: used !== null ? Math.round(used * 10000) / 10000 : null };
+        } else {
+          if (used === null) throw new Error("未返回账单用量");
+          const rem = Math.max(0, limit - used);
+          return {
+            supported: true,
+            ok: true,
+            source: `${p.hostname} /v1/dashboard/billing`,
+            available: rem > 0,
+            currency: "USD",
+            symbol: "$",
+            remaining: Math.round(rem * 1000) / 1000,
+            total: Math.round(limit * 1000) / 1000,
+            used: Math.round(used * 1000) / 1000,
+            unlimited: false,
+            fetchedAt: Date.now()
+          };
+        }
       }
     }
   } catch {
@@ -4116,27 +4168,70 @@ async function fetchCompatibleRelayBilling(baseUrl, apiKey) {
       const usedRaw = toFiniteNum(d?.total_used);
       const grantRaw = toFiniteNum(d?.total_granted);
       if (d?.unlimited_quota === true || availRaw !== null || (grantRaw !== null && usedRaw !== null)) {
-        // 不按数字大小猜单位。未声明换算率/币种时保留原生额度。
-        const perDollar = toFiniteNum(d?.quota_per_unit);
+        // 优先使用接口声明的 quota_per_unit；缺失时读取同站公开 /api/status 的官方换算率，不按数字大小猜单位。
+        let perDollar = toFiniteNum(d?.quota_per_unit);
+        let statusMeta = null;
+        if (!(perDollar > 0)) {
+          statusMeta = await fetchRelayStatusMeta(p.origin);
+          if (statusMeta?.quotaPerUnit > 0) perDollar = statusMeta.quotaPerUnit;
+        }
         const scale = perDollar > 0 ? perDollar : 1;
-        const currency = perDollar > 0 ? "USD" : String(d?.currency || "").toUpperCase();
-        const rem = availRaw !== null ? availRaw / scale : grantRaw !== null && usedRaw !== null ? Math.max(0, grantRaw - usedRaw) / scale : null;
+        const rawCurr = String(d?.currency || "").toUpperCase();
+        const currency = rawCurr || statusMeta?.currency || (perDollar > 0 ? "USD" : "");
+        const symbol = rawCurr === "USD" ? "$"
+          : rawCurr === "CNY" ? "¥"
+          : statusMeta?.symbol || (currency === "USD" ? "$" : currency === "CNY" ? "¥" : currency ? `${currency} ` : "额度 ");
         const used = usedRaw !== null ? usedRaw / scale : null;
+        const rem = availRaw !== null ? availRaw / scale : grantRaw !== null && usedRaw !== null ? Math.max(0, grantRaw - usedRaw) / scale : null;
         const tot = grantRaw !== null ? grantRaw / scale : rem !== null && used !== null ? rem + used : null;
+        const keyUnlimited = d?.unlimited_quota === true || d?.unlimited === true || isRelayUnlimitedSentinelLimit(rem) || isRelayUnlimitedSentinelLimit(tot);
+        if (keyUnlimited) {
+          const finalUsed = used !== null ? Math.round(used * 10000) / 10000 : (subUnlimitedFallback?.used ?? null);
+          return {
+            supported: true,
+            ok: true,
+            source: `${p.hostname} /api/usage/token`,
+            available: true,
+            currency: currency || "USD",
+            symbol: symbol || "$",
+            remaining: null,
+            total: null,
+            used: finalUsed,
+            keyUnlimited: true,
+            fetchedAt: Date.now()
+          };
+        }
         return {
           supported: true,
           ok: true,
           source: `${p.hostname} /api/usage/token`,
-          available: d?.unlimited_quota === true || rem > 0,
+          available: rem > 0,
           currency: currency || "QUOTA",
-          symbol: currency === "USD" ? "$" : currency === "CNY" ? "¥" : currency ? `${currency} ` : "额度 ",
-          remaining: rem, total: tot, used,
-          unlimited: d?.unlimited_quota === true,
+          symbol,
+          remaining: rem !== null ? Math.round(rem * 10000) / 10000 : null,
+          total: tot !== null ? Math.round(tot * 10000) / 10000 : null,
+          used: used !== null ? Math.round(used * 10000) / 10000 : null,
+          unlimited: false,
           fetchedAt: Date.now()
         };
       }
     }
   } catch {
+  }
+  if (subUnlimitedFallback) {
+    return {
+      supported: true,
+      ok: true,
+      source: `${p.hostname} /v1/dashboard/billing`,
+      available: true,
+      currency: "USD",
+      symbol: "$",
+      remaining: null,
+      total: null,
+      used: subUnlimitedFallback.used,
+      keyUnlimited: true,
+      fetchedAt: Date.now()
+    };
   }
   return { supported: false, ok: false };
 }
@@ -5300,7 +5395,10 @@ function buildQuotaChipView(insight, meta = {}) {
     const sym = q.symbol || (q.currency === "USD" ? "$" : "¥");
     const title = [base.providerName, q.accountName && arenaTraceMask(q.accountName)].filter(Boolean).join(" · ") || "余额";
     const others = codexWindowRows(rl);
-    if (q.keyUnlimited) others.push({ label: "密钥限额", value: "不限额" });
+    if (q.keyUnlimited) {
+      const usedNote = q.used != null && Number.isFinite(Number(q.used)) ? `已用 ${quotaFmtMoney(q.used, sym)} · ` : "";
+      others.push({ label: "密钥限额", value: "不限额", sub: q.accountBalance == null ? `${usedNote}实际余额以站点账户为准` : "" });
+    }
     if (q.accountBalance != null && q.keyLimitRemaining != null) {
       const keyBinds = q.keyLimitRemaining <= q.accountBalance;
       others.push({ label: keyBinds ? "账户余额" : "密钥剩余", value: quotaFmtMoney(keyBinds ? q.accountBalance : q.keyLimitRemaining, sym) });
