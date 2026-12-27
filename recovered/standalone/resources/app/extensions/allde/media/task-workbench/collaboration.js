@@ -1447,12 +1447,8 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
   function renderMini(){const svgEl=$('tc-mini');if(!svgEl||page!=='canvas')return;const pos=positions(canvasNodes()),r=getCanvasRect(),vw={x:-view.x/view.k,y:-view.y/view.k,w:(r.width||800)/view.k,h:(r.height||500)/view.k};
     const items=Object.entries(pos),provs=Object.entries(providerPos()),cGroups=(groupsOf()||[]).filter(g=>g&&g.w>0&&g.h>0),extra=aiRects();
     const hasAny=items.length||provs.length||cGroups.length||extra.length;$('tc-minimap').hidden=!hasAny;if(!hasAny)return;
-    const provMap=providersOf()||{},all=[...items.map(([,p])=>({x:p.x,y:p.y,w:NODE_W,h:p.h})),...provs.map(([,p])=>({x:p.x,y:p.y,w:p.w||190,h:p.h||64})),...cGroups.map(g=>({x:g.x,y:g.y,w:g.w,h:g.h})),...extra];
-    const cx1=Math.min(...all.map(p=>p.x)),cy1=Math.min(...all.map(p=>p.y)),cx2=Math.max(...all.map(p=>p.x+p.w)),cy2=Math.max(...all.map(p=>p.y+p.h));
-    const ccx=(cx1+cx2)/2,ccy=(cy1+cy2)/2,cw=Math.max(240,cx2-cx1),ch=Math.max(160,cy2-cy1);
-    const spanW=Math.max(cw+Math.max(180,cw*0.3)*2,(r.width||800)*1.8,vw.w*1.8);
-    const spanH=Math.max(ch+Math.max(140,ch*0.3)*2,(r.height||500)*1.8,vw.h*1.8);
-    const x1=ccx-spanW/2,y1=ccy-spanH/2;
+    const provMap=providersOf()||{},MINI_RANGE=3.5,spanW=vw.w*MINI_RANGE,spanH=vw.h*MINI_RANGE;
+    const x1=vw.x+vw.w/2-spanW/2,y1=vw.y+vw.h/2-spanH/2;
     const k=Math.min(MINI_W/Math.max(1,spanW),MINI_H/Math.max(1,spanH)),ox=(MINI_W-spanW*k)/2,oy=(MINI_H-spanH*k)/2;
     miniMap={x1,y1,k,ox,oy};
     const g=$('tc-mini-nodes'),existing=g.children;let ri=0;const acq=()=>{if(ri<existing.length)return existing[ri++];const created=svg('rect',{rx:1.5});g.append(created);ri++;return created;};

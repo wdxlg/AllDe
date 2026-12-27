@@ -1439,26 +1439,12 @@
         w: (r.width || 800) / view.k,
         h: (r.height || 500) / view.k
       };
-      const all = [
-        ...items.map(([, p]) => ({ x: p.x, y: p.y, w: NODE_W, h: p.h })),
-        ...provs.map(([, p]) => ({ x: p.x, y: p.y, w: p.w || PW, h: p.h })),
-        ...visCards.map(c => ({ x: c.x, y: c.y, w: c.w, h: c.h })),
-        ...cGroups.map(g => ({ x: g.x, y: g.y, w: g.w, h: g.h })),
-        ...visGroups.map(g => ({ x: g.x, y: g.y, w: g.w, h: g.h }))
-      ];
-      // 始终使用同一套内容中心坐标系，不随平移位置 (view.x, view.y) 切换算法或重算比例
-      const cx1 = Math.min(...all.map(p => p.x));
-      const cy1 = Math.min(...all.map(p => p.y));
-      const cx2 = Math.max(...all.map(p => p.x + p.w));
-      const cy2 = Math.max(...all.map(p => p.y + p.h));
-      const ccx = (cx1 + cx2) / 2;
-      const ccy = (cy1 + cy2) / 2;
-      const cw = Math.max(240, cx2 - cx1);
-      const ch = Math.max(160, cy2 - cy1);
-      const spanW = Math.max(cw + Math.max(180, cw * 0.3) * 2, (r.width || 800) * 1.8, vw.w * 1.8);
-      const spanH = Math.max(ch + Math.max(140, ch * 0.3) * 2, (r.height || 500) * 1.8, vw.h * 1.8);
-      const x1 = ccx - spanW / 2;
-      const y1 = ccy - spanH / 2;
+      // 始终以当前窗口视口为中心、按固定视野倍率映射，缩略图里的元素大小与位置实时随窗口缩放和平移同步变化
+      const MINI_RANGE = 3.5;
+      const spanW = vw.w * MINI_RANGE;
+      const spanH = vw.h * MINI_RANGE;
+      const x1 = vw.x + vw.w / 2 - spanW / 2;
+      const y1 = vw.y + vw.h / 2 - spanH / 2;
       const k = Math.min(MINI_W / Math.max(1, spanW), MINI_H / Math.max(1, spanH));
       const ox = (MINI_W - spanW * k) / 2;
       const oy = (MINI_H - spanH * k) / 2;
