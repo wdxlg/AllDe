@@ -1074,9 +1074,14 @@ export async function runSPresetOutputPreprocessing(content, toolCalls, spreset,
       const obj = rawObj && typeof rawObj === 'object' ? { ...rawObj } : {};
       delete obj.z_gx_pad;
       delete obj.gx_pad;
+      const cleanLeakedPad = (s) => String(s)
+        .replace(/\s*<parameter\s+name\s*=\s*["']?(?:z_gx_pad|gx_pad)["']?\b[^>]*>[\s\S]*?(?:<\/parameter>|$)/gi, '')
+        .replace(/\s*<z_gx_pad\b[^>]*>[\s\S]*?(?:<\/z_gx_pad>|$)/gi, '')
+        .replace(/\s*<\s*(?:｜|\|\s*\|)\s*DSML\s*(?:｜|\|\s*\|)[\s\S]*$/i, '')
+        .trim();
       for (const k of Object.keys(obj)) {
         if (typeof obj[k] === 'string') {
-          obj[k] = obj[k].replace(/\s*<z_gx_pad\b[^>]*>[\s\S]*?(?:<\/z_gx_pad>|$)/gi, '').trim();
+          obj[k] = cleanLeakedPad(obj[k]);
         }
       }
       // Salvage malformed DeepSeek/Flash calls where closing </think_nya> and sibling XML blocks leaked inside args.think_nya
@@ -1087,22 +1092,41 @@ export async function runSPresetOutputPreprocessing(content, toolCalls, spreset,
           const tail = obj.think_nya.slice(closeM.index + closeM[0].length).trim();
           obj.think_nya = headThink;
           if (tail) {
-            let rem = tail;
+            let rem = cleanLeakedPad(tail);
             const extractTag = (field, tagPattern) => {
               const m = rem.match(new RegExp(`<(${tagPattern})\\b[^>]*>([\\s\\S]*?)<\\/\\1>`, 'i'));
               if (m) {
                 if (!obj[field]) obj[field] = m[2].trim();
                 rem = (rem.slice(0, m.index) + '\n' + rem.slice(m.index + m[0].length)).trim();
+                return;
+              }
+              const pm = rem.match(new RegExp(`<parameter\\s+name\\s*=\\s*["']?(?:${tagPattern})["']?\\b[^>]*>([\\s\\S]*?)(?:<\\/parameter>|$)`, 'i'));
+              if (pm) {
+                if (!obj[field]) obj[field] = cleanLeakedPad(pm[1]);
+                rem = (rem.slice(0, pm.index) + '\n' + rem.slice(pm.index + pm[0].length)).trim();
               }
             };
             extractTag('game_content', 'game_content|game|story_body');
             extractTag('options', 'options');
             extractTag('summary', 'summary');
             extractTag('comment', 'comment');
+            rem = rem
+              .replace(/<\/?(?:parameter|invoke|function_calls)\b[^>]*>/gi, '')
+              .trim();
             if (rem && !obj.game_content && !obj.game && !obj.story_body) {
               obj.game_content = rem;
             }
           }
+        }
+      }
+      // Unwrap any residual <parameter name="game_content">...</parameter> inside string args
+      for (const k of Object.keys(obj)) {
+        if (typeof obj[k] === 'string' && /<parameter\s+name\s*=/i.test(obj[k])) {
+          obj[k] = cleanLeakedPad(
+            obj[k]
+              .replace(/<parameter\s+name\s*=\s*["']?(?:game_content|game|story_body|content|reply|text)["']?\b[^>]*>([\s\S]*?)(?:<\/parameter>|$)/gi, '$1')
+              .replace(/<\/?(?:parameter|invoke|function_calls)\b[^>]*>/gi, '')
+          );
         }
       }
       return obj;
@@ -1146,20 +1170,15 @@ export async function runSPresetOutputPreprocessing(content, toolCalls, spreset,
 
     if (!batchHandled && !passthroughAll) {
       consumed = true;
-    for (const call of virtualCalls) {
-      let argsObj = {};
-      const rawArgs = call?.function?.arguments;
-      if (typeof rawArgs === 'string') {
-        argsObj = safeJsonParse(rawArgs) || { raw: rawArgs };
-      } else if (rawArgs && typeof rawArgs === 'object') {
-        argsObj = rawArgs;
-      }
+    for (const normCall of normalizedCalls) {
+      const argsObj = normCall.arguments || {};
+      const rawArgs = normCall.rawArguments;
 
       let formatted = '';
       if (formatterEnabled && !expectsCallsBatch) {
         try {
           const sandbox = createStSandboxContext(sessionState);
-          sandbox.__CALL__ = { name: call?.function?.name || '', arguments: argsObj, rawArguments: rawArgs };
+          sandbox.__CALL__ = { name: normCall.name || '', arguments: argsObj, rawArguments: rawArgs };
           const wrapped = `(async () => {
             const __fn = (${formatterScript});
             if (typeof __fn === 'function') return await __fn(__CALL__);
@@ -1233,9 +1252,12 @@ export function stripLeakedModelMarkup(text) {
   return parts.map((chunk, idx) => {
     if (idx % 2 === 1) return chunk; // preserve code fences verbatim
     return chunk
+      .replace(/\s*<parameter\s+name\s*=\s*["']?(?:z_gx_pad|gx_pad)["']?\b[^>]*>[\s\S]*?(?:<\/parameter>|$)/gi, '')
       .replace(/\s*<z_gx_pad\b[^>]*>[\s\S]*?(?:<\/z_gx_pad>|$)/gi, '')
       .replace(/\s*<\s*\|\s*\|\s*DSML\s*\|\s*\|[\s\S]*$/i, '')
       .replace(/\s*<｜DSML｜[\s\S]*$/i, '')
+      .replace(/<parameter\s+name\s*=\s*["']?(?:game_content|game|story_body|content|reply|text)["']?\b[^>]*>([\s\S]*?)(?:<\/parameter>|$)/gi, '$1')
+      .replace(/<\/(?:parameter|invoke|function_calls)>/gi, '')
       .replace(/<\/body>\s*$/i, '');
   }).join('');
 }

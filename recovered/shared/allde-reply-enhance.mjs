@@ -331,6 +331,7 @@ export function ocBuildWidgetDocumentHtml(rawCode, mode = "webview", widgetId = 
       .replace(/window\.parent\.document\b/g, "window.__alldeParentDoc")
       .replace(/window\.parent\s*\?\.\s*postMessage\s*\(/g, "window.__alldeParentPostMessage(")
       .replace(/window\.parent\.postMessage\s*\(/g, "window.__alldeParentPostMessage(")
+      .replace(/\bconst\s+parentWindow\s*=\s*window\.parent\b/g, "const parentWindow = window")
       .replace(/window\.(?:parent|top)\s*\?\.\s*SillyTavern\b/g, "window.SillyTavern")
       .replace(/window\.(?:parent|top)\.SillyTavern\b/g, "window.SillyTavern"));
   }
@@ -376,7 +377,7 @@ button,input,select,textarea{font:inherit;color:inherit;}
         if (rect.height > 0 && rect.bottom > maxBottom) maxBottom = rect.bottom;
       }
       var contentH = maxBottom > 0 ? Math.ceil(maxBottom + padB) : Math.ceil(b.offsetHeight);
-      var h = Math.max(44, Math.min(Math.ceil(b.scrollHeight), Math.max(contentH, Math.ceil(b.offsetHeight))));
+      var h = Math.max(44, contentH || Math.ceil(b.scrollHeight));
       if (h > 0 && Math.abs(h - lastH) >= 2) {
         lastH = h;
         post({ type: "oc-widget-resize", height: h });
@@ -416,18 +417,30 @@ button,input,select,textarea{font:inherit;color:inherit;}
       if (_hasParent) window.parent.postMessage(msg, targetOrigin || "*");
     } catch (_) {}
   };
-  window.addEventListener("error", function(ev){
+  var _catFallbackSvg = "data:image/svg+xml;utf8," + encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'><circle cx='18' cy='19' r='13' fill='#ffd6e0'/><polygon points='7,14 10,4 16,10' fill='#ffb3c6'/><polygon points='29,14 26,4 20,10' fill='#ffb3c6'/><circle cx='13.5' cy='18.5' r='2' fill='#6d4c5c'/><circle cx='22.5' cy='18.5' r='2' fill='#6d4c5c'/><path d='M16 22.5 Q18 24.5 20 22.5' stroke='#6d4c5c' stroke-width='1.8' fill='none' stroke-linecap='round'/></svg>");
+  function _applyImgFallback(t){
     try {
-      var t = ev && ev.target;
-      if (!t || t.tagName !== "IMG" || t.dataset.ocImgFallback) return;
-      t.dataset.ocImgFallback = "1";
+      if (!t || t.tagName !== "IMG") return;
+      if (t.src === _catFallbackSvg) return;
       if (/猫|cat/i.test((t.alt || "") + " " + (t.className || ""))) {
-        t.src = "data:image/svg+xml;utf8," + encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'><circle cx='18' cy='19' r='13' fill='%23ffd6e0'/><polygon points='7,14 10,4 16,10' fill='%23ffb3c6'/><polygon points='29,14 26,4 20,10' fill='%23ffb3c6'/><circle cx='13.5' cy='18.5' r='2' fill='%236d4c5c'/><circle cx='22.5' cy='18.5' r='2' fill='%236d4c5c'/><path d='M16 22.5 Q18 24.5 20 22.5' stroke='%236d4c5c' stroke-width='1.8' fill='none' stroke-linecap='round'/></svg>");
+        t.src = _catFallbackSvg;
+        t.style.opacity = "1";
       } else {
         t.style.display = "none";
       }
     } catch (_) {}
+  }
+  window.addEventListener("error", function(ev){
+    _applyImgFallback(ev && ev.target);
   }, true);
+  function _scanBrokenImgs(){
+    try {
+      var imgs = document.querySelectorAll("img");
+      for (var i = 0; i < imgs.length; i++) {
+        if (imgs[i].complete && imgs[i].naturalWidth === 0) _applyImgFallback(imgs[i]);
+      }
+    } catch (_) {}
+  }
   var _stVirtualTa = null, _stInputTimer = 0;
   function _getStVirtualTa(){
     if (!_stVirtualTa) {
@@ -454,12 +467,18 @@ button,input,select,textarea{font:inherit;color:inherit;}
       if (id === "send_textarea") return _getStVirtualTa();
       if (id === "send_but") return { click: _submitStVirtualTa };
       return document.getElementById(id);
-    }
+    },
+    querySelector: function(sel){
+      if (sel === "#send_textarea") return _getStVirtualTa();
+      if (sel === "#send_but") return { click: _submitStVirtualTa };
+      return null;
+    },
+    querySelectorAll: function(){ return []; }
   };
   if (typeof window.triggerSlash !== "function") {
     window.triggerSlash = function(cmd){
       var s = String(cmd ?? "").trim();
-      var m = s.match(/^\/(?:send|sendas|sys|echo)\s+([\s\S]+)$/i);
+      var m = s.match(/^\\/(?:send|sendas|sys|echo)\\s+([\\s\\S]+)$/i);
       var payload = m ? m[1].trim() : s;
       if (payload) post({ type: "oc-widget-st-send", text: payload, autoSubmit: true });
       return Promise.resolve(payload);
@@ -489,6 +508,8 @@ button,input,select,textarea{font:inherit;color:inherit;}
     var ro = new ResizeObserver(schedule);
     window.addEventListener("DOMContentLoaded", function(){
       if (document.body) ro.observe(document.body);
+      if (document.body && document.body.firstElementChild) ro.observe(document.body.firstElementChild);
+      _scanBrokenImgs();
       schedule();
     });
   }
@@ -500,7 +521,12 @@ button,input,select,textarea{font:inherit;color:inherit;}
     });
   }
   window.addEventListener("transitionend", schedule, true);
-  window.addEventListener("load", function(){ schedule(); setTimeout(schedule, 120); setTimeout(schedule, 450); });
+  document.addEventListener("click", function(){
+    setTimeout(schedule, 60);
+    setTimeout(schedule, 260);
+    setTimeout(schedule, 560);
+  }, true);
+  window.addEventListener("load", function(){ _scanBrokenImgs(); schedule(); setTimeout(schedule, 120); setTimeout(schedule, 450); });
   setTimeout(schedule, 60);
 })();
 </script>`;
