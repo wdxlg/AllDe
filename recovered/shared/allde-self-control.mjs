@@ -1376,7 +1376,7 @@ export function createAllDeSelfControlHost(deps = {}) {
             } catch {}
           }
           return okResult({
-            library: lib.map((p) => ({ id: p.id, name: p.name, text: p.text, ...(p.userPrefix ? { userPrefix: p.userPrefix } : {}), ...(p.userSuffix ? { userSuffix: p.userSuffix } : {}), ...(p.rawSystem ? { rawSystem: true } : {}), ...(p.format && p.format !== "plain" ? { format: p.format } : {}), version: p.version, updatedAt: p.updatedAt })),
+            library: lib.map((p) => ({ id: p.id, name: p.name, text: p.text, ...(p.userPrefix ? { userPrefix: p.userPrefix } : {}), ...(p.userSuffix ? { userSuffix: p.userSuffix } : {}), ...(p.format && p.format !== "plain" ? { format: p.format } : {}), version: p.version, updatedAt: p.updatedAt })),
             selection: state.personaSelection || {},
             currentSessionPersona: sessionPersona
           });
@@ -1389,7 +1389,6 @@ export function createAllDeSelfControlHost(deps = {}) {
           const finalText = args.text !== undefined ? String(args.text).trim() : (existing?.text || "");
           const rawUserPrefix = args.userPrefix !== undefined ? args.userPrefix : args.user_prefix;
           const rawUserSuffix = args.userSuffix !== undefined ? args.userSuffix : args.user_suffix;
-          const rawSysOpt = args.rawSystem !== undefined ? args.rawSystem : args.raw_system;
           if (!finalName || !finalText) throw new Error("保存人设需要提供 name 和 text（人设系统提示词）。");
 
           await requireApproval(callCtx, {
@@ -1413,8 +1412,7 @@ export function createAllDeSelfControlHost(deps = {}) {
             name: finalName,
             text: finalText,
             ...(rawUserPrefix !== undefined ? { userPrefix: String(rawUserPrefix ?? "") } : {}),
-            ...(rawUserSuffix !== undefined ? { userSuffix: String(rawUserSuffix ?? "") } : {}),
-            ...(rawSysOpt !== undefined ? { rawSystem: Boolean(rawSysOpt) } : {})
+            ...(rawUserSuffix !== undefined ? { userSuffix: String(rawUserSuffix ?? "") } : {})
           });
 
           if (args.activate_for) {

@@ -161,11 +161,10 @@ function attachRuntimeContext(messages, currentUserMessage, env) {
   return true;
 }
 
-function formatPersonaBlock(persona, rawSystem = false) {
+function formatPersonaBlock(persona) {
   const text = typeof persona === "string" ? persona.trim() : "";
   if (!text || text === "<<allde:no-persona>>") return "";
-  if (rawSystem) return text;
-  return `<persona>\n${text}\n</persona>`;
+  return text;
 }
 
 // Arena renders some Hark requests as a single text message. Keep workspace
@@ -240,7 +239,7 @@ function buildFreshTurnMessages(messages, env, deps) {
   const { ALLDE_CHAT_BEHAVIOR_CONTRACT, userMessageContent, selectHistoryWithinTokenBudget, MAX_GENERIC_HISTORY_ITEMS, contextHistoryHash, summarizeEvictedHistory } = deps;
   cs.runtimeContext = runtimeContextText(input2);
   const harkChat = isArenaHarkChat(input2);
-  const personaBlock = harkChat ? "" : formatPersonaBlock(input2.persona, Boolean(input2.personaRawSystem));
+  const personaBlock = harkChat ? "" : formatPersonaBlock(input2.persona);
   // The runtime context refers to <rules> by name. Preserve that section and
   // its contents even when no Chat persona is sent.
   const rules = typeof input2.systemRules === "string" ? input2.systemRules.trim() : "";

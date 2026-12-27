@@ -233,7 +233,6 @@ export function createCollabAgentEngine(deps) {
         persona: options.persona || '',
         ...(options.personaUserPrefix ? { personaUserPrefix: options.personaUserPrefix } : {}),
         ...(options.personaUserSuffix ? { personaUserSuffix: options.personaUserSuffix } : {}),
-        ...(options.personaRawSystem === true ? { personaRawSystem: true } : {}),
         ...(options.stPreset ? { stPreset: options.stPreset } : {}),
         memberPersona: options.memberPersona || '',
         systemRules: options.systemRules || '',

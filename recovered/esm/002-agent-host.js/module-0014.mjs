@@ -419,7 +419,6 @@ function parseAgentRunInput(params) {
     persona: typeof row.persona === "string" && row.persona.trim() ? row.persona.slice(0, 5e5) : void 0,
     personaUserPrefix: typeof row.personaUserPrefix === "string" && row.personaUserPrefix.trim() ? row.personaUserPrefix.slice(0, 8000) : void 0,
     personaUserSuffix: typeof row.personaUserSuffix === "string" && row.personaUserSuffix.trim() ? row.personaUserSuffix.slice(0, 8000) : void 0,
-    personaRawSystem: row.personaRawSystem === true,
     stPreset: row.stPreset && typeof row.stPreset === "object" && row.stPreset.presetData ? row.stPreset : void 0,
     systemRules: typeof row.systemRules === "string" && row.systemRules.trim() ? row.systemRules.slice(0, 2e5) : void 0,
     // collab-on-chat-engine: 协作成员自己的设定（接在行为契约后面，不替换它）；所有工具都交给扩展执行
