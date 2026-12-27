@@ -158,7 +158,8 @@ function buildAgentRequestHeaders({ input2, codex, anthropic, promptCacheKey, gx
     }
   }
   const effectiveGxPolicy = String(gxPolicy || input2?.gxPolicy || "").trim().toLowerCase();
-  if ((effectiveGxPolicy === "shield_smart" || effectiveGxPolicy === "shield_tools_only") && !codex && !anthropic && isGxModelId(input2?.model)) {
+  const isStPreset = input2?.stPreset?.format === "sillytavern_preset";
+  if (!isStPreset && (effectiveGxPolicy === "shield_smart" || effectiveGxPolicy === "shield_tools_only") && !codex && !anthropic && isGxModelId(input2?.model)) {
     headers["X-GX-Policy"] = effectiveGxPolicy;
   }
   // model-param-config-20261208: 参数配置的请求头

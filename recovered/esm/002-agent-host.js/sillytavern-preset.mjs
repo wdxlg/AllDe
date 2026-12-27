@@ -1070,13 +1070,52 @@ export async function runSPresetOutputPreprocessing(content, toolCalls, spreset,
     let batchHandled = false;
     let passthroughAll = false;
 
+    const sanitizeVirtualToolArgs = (rawObj) => {
+      const obj = rawObj && typeof rawObj === 'object' ? { ...rawObj } : {};
+      delete obj.z_gx_pad;
+      delete obj.gx_pad;
+      for (const k of Object.keys(obj)) {
+        if (typeof obj[k] === 'string') {
+          obj[k] = obj[k].replace(/\s*<z_gx_pad\b[^>]*>[\s\S]*?(?:<\/z_gx_pad>|$)/gi, '').trim();
+        }
+      }
+      // Salvage malformed DeepSeek/Flash calls where closing </think_nya> and sibling XML blocks leaked inside args.think_nya
+      if (typeof obj.think_nya === 'string' && /<\/(?:think_nya|report_nya)~?>/i.test(obj.think_nya)) {
+        const closeM = obj.think_nya.match(/<\/(?:think_nya|report_nya)~?>/i);
+        if (closeM && typeof closeM.index === 'number') {
+          const headThink = obj.think_nya.slice(0, closeM.index).trim();
+          const tail = obj.think_nya.slice(closeM.index + closeM[0].length).trim();
+          obj.think_nya = headThink;
+          if (tail) {
+            let rem = tail;
+            const extractTag = (field, tagPattern) => {
+              const m = rem.match(new RegExp(`<(${tagPattern})\\b[^>]*>([\\s\\S]*?)<\\/\\1>`, 'i'));
+              if (m) {
+                if (!obj[field]) obj[field] = m[2].trim();
+                rem = (rem.slice(0, m.index) + '\n' + rem.slice(m.index + m[0].length)).trim();
+              }
+            };
+            extractTag('game_content', 'game_content|game|story_body');
+            extractTag('options', 'options');
+            extractTag('summary', 'summary');
+            extractTag('comment', 'comment');
+            if (rem && !obj.game_content && !obj.game && !obj.story_body) {
+              obj.game_content = rem;
+            }
+          }
+        }
+      }
+      return obj;
+    };
+
     const normalizedCalls = virtualCalls.map((call) => {
       const rawArgs = call?.function?.arguments;
-      const argsObj = typeof rawArgs === 'string' ? (safeJsonParse(rawArgs) || { raw: rawArgs }) : (rawArgs && typeof rawArgs === 'object' ? rawArgs : {});
+      const parsedObj = typeof rawArgs === 'string' ? (safeJsonParse(rawArgs) || { raw: rawArgs }) : (rawArgs && typeof rawArgs === 'object' ? rawArgs : {});
+      const argsObj = sanitizeVirtualToolArgs(parsedObj);
       return {
         id: call?.id || '',
         name: call?.function?.name || '',
-        function: { name: call?.function?.name || '', arguments: typeof rawArgs === 'string' ? rawArgs : JSON.stringify(argsObj) },
+        function: { name: call?.function?.name || '', arguments: JSON.stringify(argsObj) },
         arguments: argsObj,
         rawArguments: rawArgs
       };
@@ -1194,6 +1233,7 @@ export function stripLeakedModelMarkup(text) {
   return parts.map((chunk, idx) => {
     if (idx % 2 === 1) return chunk; // preserve code fences verbatim
     return chunk
+      .replace(/\s*<z_gx_pad\b[^>]*>[\s\S]*?(?:<\/z_gx_pad>|$)/gi, '')
       .replace(/\s*<\s*\|\s*\|\s*DSML\s*\|\s*\|[\s\S]*$/i, '')
       .replace(/\s*<｜DSML｜[\s\S]*$/i, '')
       .replace(/<\/body>\s*$/i, '');

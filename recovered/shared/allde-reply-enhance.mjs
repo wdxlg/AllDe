@@ -405,21 +405,29 @@ button,input,select,textarea{font:inherit;color:inherit;}
       window.alldeWidget.resize(Number(d.height));
     }
   });
-  var _origParentPost = window.parent && window.parent !== window ? window.parent.postMessage.bind(window.parent) : null;
-  if (_origParentPost) {
-    try {
-      Object.defineProperty(window, "__alldeParentPost", { value: _origParentPost });
-    } catch (_) {}
-  }
+  var _hasParent = false;
+  try { _hasParent = Boolean(window.parent && window.parent !== window); } catch (_) {}
   window.__alldeParentPostMessage = function(msg, targetOrigin){
     try {
       if (msg && typeof msg === "object" && msg.type === "resizeIframe" && Number.isFinite(Number(msg.height))) {
         window.alldeWidget.resize(Number(msg.height));
         return;
       }
-      if (_origParentPost) _origParentPost(msg, targetOrigin || "*");
+      if (_hasParent) window.parent.postMessage(msg, targetOrigin || "*");
     } catch (_) {}
   };
+  window.addEventListener("error", function(ev){
+    try {
+      var t = ev && ev.target;
+      if (!t || t.tagName !== "IMG" || t.dataset.ocImgFallback) return;
+      t.dataset.ocImgFallback = "1";
+      if (/猫|cat/i.test((t.alt || "") + " " + (t.className || ""))) {
+        t.src = "data:image/svg+xml;utf8," + encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'><circle cx='18' cy='19' r='13' fill='%23ffd6e0'/><polygon points='7,14 10,4 16,10' fill='%23ffb3c6'/><polygon points='29,14 26,4 20,10' fill='%23ffb3c6'/><circle cx='13.5' cy='18.5' r='2' fill='%236d4c5c'/><circle cx='22.5' cy='18.5' r='2' fill='%236d4c5c'/><path d='M16 22.5 Q18 24.5 20 22.5' stroke='%236d4c5c' stroke-width='1.8' fill='none' stroke-linecap='round'/></svg>");
+      } else {
+        t.style.display = "none";
+      }
+    } catch (_) {}
+  }, true);
   var _stVirtualTa = null, _stInputTimer = 0;
   function _getStVirtualTa(){
     if (!_stVirtualTa) {
@@ -491,6 +499,7 @@ button,input,select,textarea{font:inherit;color:inherit;}
       }
     });
   }
+  window.addEventListener("transitionend", schedule, true);
   window.addEventListener("load", function(){ schedule(); setTimeout(schedule, 120); setTimeout(schedule, 450); });
   setTimeout(schedule, 60);
 })();
