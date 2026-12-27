@@ -485,16 +485,31 @@ function safeReadJson(file) {
   }
 }
 
+function linuxArenaDataRootCandidates() {
+  const home = os.homedir();
+  let ptr = "";
+  try {
+    const f = path.join(home, ".local", "share", "Arena模型助手-配置", "data-root.txt");
+    if (fs.existsSync(f)) ptr = fs.readFileSync(f, "utf8").replace(/^\uFEFF/, "").trim();
+  } catch {}
+  return [process.env.ARENA_DATA_ROOT, ptr, "/opt/arena-cloud/data", path.join(home, ".local", "share", "ArenaCompanion"), path.join(home, "arena-cloud", "data")].filter(Boolean);
+}
+
 function locateArenaDataRoot() {
   const la = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
   const ptr = path.join(la, "Arena模型助手-配置", "data-root.txt");
   try {
-    if (!fs.existsSync(ptr)) return "";
-    const root = fs.readFileSync(ptr, "utf8").replace(/^\uFEFF/, "").trim();
-    return root && fs.existsSync(root) ? root : "";
-  } catch {
-    return "";
+    if (fs.existsSync(ptr)) {
+      const root = fs.readFileSync(ptr, "utf8").replace(/^\uFEFF/, "").trim();
+      if (root && fs.existsSync(root)) return root;
+    }
+  } catch {}
+  if (process.platform !== "win32") {
+    for (const cand of linuxArenaDataRootCandidates()) {
+      if (fs.existsSync(cand)) return cand;
+    }
   }
+  return "";
 }
 
 // multi-assistant-import-20261207: 所有模型助手构建（Arena 模型助手、Dia助手等品牌版）的数据目录：%LOCALAPPDATA%\*-配置\data-root.txt
@@ -504,17 +519,27 @@ function locateAssistantDataRoots() {
   try { dirs = fs.readdirSync(la, { withFileTypes: true }).filter((d) => d.isDirectory() && /-配置$/.test(d.name)).map((d) => d.name); } catch {}
   dirs.sort((x, y) => x === "Arena模型助手-配置" ? -1 : y === "Arena模型助手-配置" ? 1 : x.localeCompare(y));
   const out = [], seen = new Set();
+  const tryAdd = (rootPath, raw) => {
+    const root = String(rootPath || "").trim();
+    if (!root || !fs.existsSync(root)) return;
+    const resolved = path.resolve(root);
+    const key = process.platform === "win32" ? resolved.toLowerCase() : resolved;
+    if (seen.has(key)) return;
+    const tp = arenaThirdPartyDir(resolved);
+    if (!tp || !fs.existsSync(path.join(tp, "global-api.json"))) return;
+    seen.add(key);
+    out.push({ root: resolved, raw, brand: raw === "Arena模型助手" ? "Arena 模型助手" : raw });
+  };
   for (const d of dirs) {
     let root = "";
     try { root = fs.readFileSync(path.join(la, d, "data-root.txt"), "utf8").replace(/^\uFEFF/, "").trim(); } catch {}
-    if (!root || !fs.existsSync(root)) continue;
-    const key = path.resolve(root).toLowerCase();
-    if (seen.has(key)) continue;
-    const tp = arenaThirdPartyDir(root);
-    if (!tp || !fs.existsSync(path.join(tp, "global-api.json"))) continue;
-    seen.add(key);
     const raw = d.replace(/-配置$/, "");
-    out.push({ root, raw, brand: raw === "Arena模型助手" ? "Arena 模型助手" : raw });
+    tryAdd(root, raw);
+  }
+  if (process.platform !== "win32") {
+    for (const cand of linuxArenaDataRootCandidates()) {
+      tryAdd(cand, "Arena模型助手");
+    }
   }
   return out;
 }
@@ -1154,11 +1179,153 @@ function arenaDpapiRun(kind, file, entropy) {
     } catch { resolve(null); }
   });
 }
+function arenaLdpFindMasterKey(tpDir) {
+  const envHex = String(process.env.ARENA_MASTER_KEY_HEX || "").trim();
+  if (/^[0-9a-f]{64}$/i.test(envHex)) return Buffer.from(envHex, "hex");
+  const cands = [path.dirname(tpDir), path.dirname(path.dirname(tpDir))];
+  for (const dir of cands) {
+    try {
+      const f = path.join(dir, ".arena-master.key");
+      if (!fs.existsSync(f)) continue;
+      const hex = fs.readFileSync(f, "ascii").trim();
+      if (/^[0-9a-f]{64}$/i.test(hex)) return Buffer.from(hex, "hex");
+    } catch {}
+  }
+  return null;
+}
+function arenaLdpUnprotectBuf(buf, entropy, masterKey) {
+  if (!buf || !masterKey || buf.length < 74) return null;
+  if (buf.subarray(0, 10).toString("ascii") !== "ARENA_LDP1") return null;
+  const salt = buf.subarray(10, 26);
+  const iv = buf.subarray(26, 42);
+  const tag = buf.subarray(42, 74);
+  const cipher = buf.subarray(74);
+  const aad = entropy ? Buffer.from(String(entropy), "utf8") : Buffer.alloc(0);
+  const encKey = crypto.createHmac("sha256", masterKey).update(Buffer.concat([Buffer.from([0x45, 0x4e, 0x43, 1]), salt, aad])).digest();
+  const macKey = crypto.createHmac("sha256", masterKey).update(Buffer.concat([Buffer.from([0x4d, 0x41, 0x43, 2]), salt, aad])).digest();
+  const expectedTag = crypto.createHmac("sha256", macKey).update(buf.subarray(0, 42)).update(cipher).digest();
+  if (!crypto.timingSafeEqual(tag, expectedTag)) return null;
+  const dec = crypto.createDecipheriv("aes-256-cbc", encKey, iv);
+  return Buffer.concat([dec.update(cipher), dec.final()]);
+}
+function arenaMaskEmailJs(e) {
+  const s = String(e || "").trim();
+  if (!s) return "";
+  const at = s.indexOf("@");
+  if (at > 2) return s.slice(0, 2) + "***" + s.slice(at);
+  if (s.length > 10) return s.slice(0, 4) + "\u2026" + s.slice(-3);
+  return s;
+}
+function arenaTsJs(v) {
+  if (!v) return 0;
+  if (typeof v === "number") return v;
+  const ms = Date.parse(String(v));
+  if (Number.isFinite(ms) && new Date(ms).getUTCFullYear() >= 1971) return ms;
+  return String(v);
+}
+function arenaNumJs(o, x, y) {
+  if (!o) return 0;
+  const v = o[x] !== undefined && o[x] !== null ? o[x] : o[y];
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+}
+function arenaLdpReadLinuxSync(kind, file, entropy, tpDir) {
+  try {
+    const mk = arenaLdpFindMasterKey(tpDir);
+    if (!mk) return null;
+    const raw = fs.readFileSync(file);
+    const clear = arenaLdpUnprotectBuf(raw, entropy, mk);
+    if (!clear) return null;
+    const doc = JSON.parse(clear.toString("utf8").replace(/^\uFEFF/, ""));
+    const out = [];
+    if (kind === "antigravity") {
+      for (const a of Array.isArray(doc) ? doc : []) {
+        if (!a) continue;
+        const mods = {};
+        if (a.Models && typeof a.Models === "object") {
+          for (const [k, q] of Object.entries(a.Models)) {
+            if (!q) continue;
+            mods[k] = [Math.trunc(Number(q.RemainingPercent) || 0), Boolean(q.HasQuotaInfo), String(q.ResetTime || "")];
+          }
+        }
+        const lims = {};
+        if (a.FamilyLimits && typeof a.FamilyLimits === "object") {
+          for (const [k, l] of Object.entries(a.FamilyLimits)) {
+            if (!l) continue;
+            lims[k] = { k: String(l.Kind || ""), u: String(l.UntilUtc || ""), rk: Boolean(l.ResetKnown) };
+          }
+        }
+        const grps = (Array.isArray(a.Groups) ? a.Groups : []).filter(Boolean).map((g) => ({
+          n: String(g.DisplayName || ""),
+          ids: (Array.isArray(g.ModelIds) ? g.ModelIds : []).map((x) => String(x || "")),
+          b: (Array.isArray(g.Buckets) ? g.Buckets : []).filter((b) => b && b.RemainingFraction !== null && b.RemainingFraction !== undefined).map((b) => ({
+            w: String(b.Window || ""),
+            f: Number(b.RemainingFraction) || 0,
+            k: b.Known !== false,
+            r: String(b.ResetTime || "")
+          }))
+        }));
+        out.push({ id: String(a.Id || ""), name: arenaMaskEmailJs(a.Email), tier: String(a.Tier || ""), dis: Boolean(a.Disabled), vb: Boolean(a.ValidationBlocked), agy: a.AgyLoggedIn, lu: arenaTsJs(a.LastUsedUtc), lq: arenaTsJs(a.LastQuotaRefreshUtc), cd: arenaTsJs(a.CooldownUntilUtc), lim: lims, grp: grps, mod: mods });
+      }
+      return { ok: 1, accounts: out };
+    }
+    if (kind.startsWith("agent2api")) {
+      for (const a of Array.isArray(doc?.accounts) ? doc.accounts : []) {
+        if (!a) continue;
+        const nm = String(a.label || a.name || a.email || a.id || "");
+        out.push({ id: String(a.id || ""), prov: String(a.provider || ""), en: a.enabled !== false, name: arenaMaskEmailJs(nm) });
+      }
+      return { ok: 1, accounts: out };
+    }
+    const cfg = doc?.Config || {};
+    for (const a of Array.isArray(doc?.Accounts) ? doc.Accounts : []) {
+      if (!a) continue;
+      const u = a.Usage || null;
+      let row = null;
+      if (u && Array.isArray(u.usageBreakdownList)) {
+        for (const r of u.usageBreakdownList) {
+          if (!r) continue;
+          const rt = String(r.resourceType || r.type || "");
+          if (/^CREDIT$/i.test(rt) || /^Credits$/i.test(String(r.displayName || ""))) { row = r; break; }
+          if (!row) row = r;
+        }
+      }
+      let used = 0, lim = 0, ovc = 0, ovcap = 0, ove = false;
+      if (row) {
+        used = arenaNumJs(row, "currentUsageWithPrecision", "currentUsage");
+        lim = arenaNumJs(row, "usageLimitWithPrecision", "usageLimit");
+        const ft = row.freeTrialInfo || row.freeTrialUsage;
+        if (ft && /^ACTIVE$/i.test(String(ft.freeTrialStatus || ""))) {
+          used += arenaNumJs(ft, "currentUsageWithPrecision", "currentUsage");
+          lim += arenaNumJs(ft, "usageLimitWithPrecision", "usageLimit");
+        }
+        for (const b of Array.isArray(row.bonuses) ? row.bonuses : []) {
+          if (!b) continue;
+          const st = String(b.status || "");
+          if (st && !/^ACTIVE$/i.test(st)) continue;
+          used += arenaNumJs(b, "currentUsageWithPrecision", "currentUsage");
+          lim += arenaNumJs(b, "usageLimitWithPrecision", "usageLimit");
+        }
+        ovc = arenaNumJs(row, "currentOveragesWithPrecision", "currentOverages");
+        ovcap = arenaNumJs(row, "overageCapWithPrecision", "overageCap");
+        for (const o of [u, row]) {
+          if (!o) continue;
+          for (const k of ["overageConfiguration", "overageSettings"]) {
+            if (o[k] && /^ENABLED$/i.test(String(o[k].overageStatus || ""))) ove = true;
+          }
+        }
+      }
+      const sub = u && u.subscriptionInfo ? String(u.subscriptionInfo.subscriptionTitle || "") : "";
+      out.push({ id: String(a.Id || ""), name: arenaMaskEmailJs(a.Email), dis: Boolean(a.Disabled), ak: Boolean(a.ApiKey), grp: String(a.Group || ""), cd: arenaTsJs(a.CooldownUtc), cdk: String(a.CooldownKind || ""), ua: arenaTsJs(a.LastUsageRefreshUtc), err: Boolean(String(a.LastError || "")), has: Boolean(row), used, lim, ovc, ovcap, ove, ndr: u ? String(u.nextDateReset || "") : "", sub });
+    }
+    return { ok: 1, routing: String(cfg.RoutingMode || ""), group: String(cfg.Group || ""), sel: (Array.isArray(cfg.SelectedIds) ? cfg.SelectedIds : []).map((x) => String(x || "")), accounts: out };
+  } catch { return null; }
+}
 // 同步取缓存；需要时在后台重读，读完通知界面。返回 { data, pending }
 // allde-quota-patch-20261215: opts.force 跳过「同一文件至少隔 60 秒」的节流（只给本轮消耗的最终读数用，文件没变时照样不重读）
 function arenaDpapiRead(kind, tpDir, opts = {}) {
   const spec = ARENA_DPAPI_SPECS[kind];
-  if (!spec || !tpDir || process.platform !== "win32") return { data: null, pending: null };
+  if (!spec || !tpDir) return { data: null, pending: null };
   const file = path.join(tpDir, ...spec.rel);
   let st = null;
   try { st = fs.statSync(file); } catch {}
@@ -1169,11 +1336,16 @@ function arenaDpapiRead(kind, tpDir, opts = {}) {
   const now = Date.now();
   if (e.sig !== sig && !e.pending && now - e.spawnAt >= (opts.force ? 0 : 10e3) && now - e.failAt >= 60e3) {
     e.spawnAt = now;
-    e.pending = arenaDpapiRun(kind, file, spec.entropy).then((j) => {
-      e.pending = null;
+    if (process.platform !== "win32") {
+      const j = arenaLdpReadLinuxSync(kind, file, spec.entropy, tpDir);
       if (j) { e.sig = sig; e.data = j; arenaDpapiChanged(); } else e.failAt = Date.now();
-      return j;
-    });
+    } else {
+      e.pending = arenaDpapiRun(kind, file, spec.entropy).then((j) => {
+        e.pending = null;
+        if (j) { e.sig = sig; e.data = j; arenaDpapiChanged(); } else e.failAt = Date.now();
+        return j;
+      });
+    }
   }
   return { data: e.data, pending: e.pending };
 }

@@ -104,6 +104,8 @@ function loadConfig(argv = process.argv.slice(2), env = process.env) {
 		vscodeServerCommit: OFFICIAL_SERVER_COMMIT,
 		autoDownloadServer: true,
 		disableVscodeServer: false,
+		testStationEnabled: true,
+		testStationToken: '',
 		maxFileBytes: 25 * 1024 * 1024,
 		ignoreDirs: DEFAULT_IGNORE_DIRS,
 		https: { cert: '', key: '', pfx: '', passphrase: '' }
@@ -120,6 +122,10 @@ function loadConfig(argv = process.argv.slice(2), env = process.env) {
 		cfg.token = env.ALLDE_CLOUD_TOKEN || generateToken();
 		dirty = true;
 	}
+	if (!/^[a-f0-9]{24}$/.test(String(cfg.testStationToken || ''))) {
+		cfg.testStationToken = crypto.randomBytes(12).toString('hex');
+		dirty = true;
+	}
 	if (env.ALLDE_CLOUD_HOST) cfg.host = env.ALLDE_CLOUD_HOST;
 	if (env.ALLDE_CLOUD_PORT !== undefined && env.ALLDE_CLOUD_PORT !== '') {
 		const ep = Number(env.ALLDE_CLOUD_PORT);
@@ -131,6 +137,11 @@ function loadConfig(argv = process.argv.slice(2), env = process.env) {
 	if (env.ALLDE_CLOUD_HTTPS_KEY) cfg.https.key = env.ALLDE_CLOUD_HTTPS_KEY;
 	if (env.ALLDE_CLOUD_VSCODE_SERVER) cfg.vscodeServerDir = env.ALLDE_CLOUD_VSCODE_SERVER;
 	if (env.ALLDE_CLOUD_DISABLE_VSCODE === '1') cfg.disableVscodeServer = true;
+	if (env.ALLDE_CLOUD_TEST_STATION === '0' || env.ALLDE_CLOUD_TEST_STATION === 'false') cfg.testStationEnabled = false;
+	if (env.ALLDE_CLOUD_TEST_STATION_TOKEN && /^[a-f0-9]{24}$/.test(env.ALLDE_CLOUD_TEST_STATION_TOKEN)) {
+		cfg.testStationToken = env.ALLDE_CLOUD_TEST_STATION_TOKEN;
+		dirty = true;
+	}
 
 	if (opts.host) cfg.host = opts.host;
 	if (opts.port !== undefined) {
@@ -147,6 +158,11 @@ function loadConfig(argv = process.argv.slice(2), env = process.env) {
 	if (opts['https-passphrase']) cfg.https.passphrase = opts['https-passphrase'];
 	if (flags.has('no-vscode-server')) cfg.disableVscodeServer = true;
 	if (flags.has('no-auto-download')) cfg.autoDownloadServer = false;
+	if (flags.has('no-test-station')) cfg.testStationEnabled = false;
+	if (opts['test-station-token'] && /^[a-f0-9]{24}$/.test(opts['test-station-token'])) {
+		cfg.testStationToken = opts['test-station-token'];
+		dirty = true;
+	}
 
 	const parsedPort = Number(cfg.port);
 	cfg.port = Number.isFinite(parsedPort) ? Math.max(0, Math.min(65535, Math.trunc(parsedPort))) : 8760;

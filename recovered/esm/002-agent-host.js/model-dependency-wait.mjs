@@ -128,28 +128,40 @@ export function discoverAssistantConfigs() {
     dirs = readdirSync(la, { withFileTypes: true })
       .filter(d => d.isDirectory() && /-配置$/.test(d.name))
       .map(d => d.name);
-  } catch { return []; }
+  } catch {}
   dirs.sort((x, y) => x === 'Arena模型助手-配置' ? -1 : y === 'Arena模型助手-配置' ? 1 : x.localeCompare(y));
   const out = [], seen = new Set();
-  for (const dir of dirs) {
-    let root = '';
-    try { root = readFileSync(join(la, dir, 'data-root.txt'), 'utf8').replace(/^\uFEFF/, '').trim(); } catch {}
-    if (!root) continue;
-    const key = resolvePath(root).toLowerCase();
-    if (seen.has(key)) continue;
+  const tryAdd = (rootPath, raw) => {
+    const root = String(rootPath || '').trim();
+    if (!root) return;
+    const resolved = resolvePath(root);
+    const key = process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+    if (seen.has(key)) return;
     let g = null;
-    for (const file of [join(root, '数据', '第三方', 'global-api.json'), join(root, '第三方', 'global-api.json')]) {
+    for (const file of [join(resolved, '数据', '第三方', 'global-api.json'), join(resolved, '第三方', 'global-api.json')]) {
       if (existsSync(file) && (g = readJsonFile(file))) break;
     }
-    if (!g) continue;
+    if (!g) return;
     seen.add(key);
-    const raw = dir.replace(/-配置$/, '');
     const ports = [];
     for (const p of [g.port, g.webLanPort, raw === 'Arena模型助手' ? 18426 : 0]) {
       const n = Number(p);
       if (Number.isInteger(n) && n > 0 && n < 65536 && !ports.includes(n)) ports.push(n);
     }
     if (ports.length) out.push({ raw, brandKey: brandKey(raw), ports });
+  };
+  for (const dir of dirs) {
+    let root = '';
+    try { root = readFileSync(join(la, dir, 'data-root.txt'), 'utf8').replace(/^\uFEFF/, '').trim(); } catch {}
+    tryAdd(root, dir.replace(/-配置$/, ''));
+  }
+  if (process.platform !== 'win32') {
+    const home = homedir();
+    let ptr = '';
+    try { ptr = readFileSync(join(home, '.local', 'share', 'Arena模型助手-配置', 'data-root.txt'), 'utf8').replace(/^\uFEFF/, '').trim(); } catch {}
+    for (const cand of [process.env.ARENA_DATA_ROOT, ptr, '/opt/arena-cloud/data', join(home, '.local', 'share', 'ArenaCompanion'), join(home, 'arena-cloud', 'data')]) {
+      tryAdd(cand, 'Arena模型助手');
+    }
   }
   return out;
 }

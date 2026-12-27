@@ -1213,25 +1213,66 @@ function ocArenaIsBuiltinProvider(p) {
 // multi-assistant-import-20261207: 不只认 Arena 模型助手——任何按同一约定构建的模型助手（品牌版如 Dia助手、其他改名版本）都识别：
 // 扫描 %LOCALAPPDATA%\*-配置\data-root.txt，数据目录里有全局 API 配置或第三方模型文件就算；按各自的数据目录分组，互不混淆。
 function ocArenaBrandKey(name) { return String(name || "").replace(/\s+/g, "").toLowerCase(); }
+function ocArenaLdpMasterKey(dataRoot) {
+  const envHex = String(process.env.ARENA_MASTER_KEY_HEX || "").trim();
+  if (/^[0-9a-f]{64}$/i.test(envHex)) return Buffer.from(envHex, "hex");
+  if (!dataRoot) return null;
+  try {
+    const hex = String(ocFs.readFileSync(ocPath.join(dataRoot, ".arena-master.key"), "ascii") || "").trim();
+    if (/^[0-9a-f]{64}$/i.test(hex)) return Buffer.from(hex, "hex");
+  } catch {}
+  return null;
+}
+function ocArenaLdpUnprotect(b64, entropy, masterKey) {
+  if (!b64 || !masterKey) return "";
+  try {
+    const crypto = require("node:crypto");
+    const buf = Buffer.from(String(b64).trim(), "base64");
+    if (buf.length < 74 || buf.subarray(0, 10).toString("ascii") !== "ARENA_LDP1") return "";
+    const salt = buf.subarray(10, 26);
+    const iv = buf.subarray(26, 42);
+    const tag = buf.subarray(42, 74);
+    const cipher = buf.subarray(74);
+    const aad = entropy ? Buffer.from(String(entropy), "utf8") : Buffer.alloc(0);
+    const encKey = crypto.createHmac("sha256", masterKey).update(Buffer.concat([Buffer.from([0x45, 0x4e, 0x43, 1]), salt, aad])).digest();
+    const macKey = crypto.createHmac("sha256", masterKey).update(Buffer.concat([Buffer.from([0x4d, 0x41, 0x43, 2]), salt, aad])).digest();
+    const expectedTag = crypto.createHmac("sha256", macKey).update(buf.subarray(0, 42)).update(cipher).digest();
+    if (!crypto.timingSafeEqual(tag, expectedTag)) return "";
+    const dec = crypto.createDecipheriv("aes-256-cbc", encKey, iv);
+    return Buffer.concat([dec.update(cipher), dec.final()]).toString("utf8");
+  } catch { return ""; }
+}
 function ocArenaRoots() {
   const la = process.env.LOCALAPPDATA || ocPath.join(ocOs.homedir(), "AppData", "Local");
   let dirs = [];
   try { dirs = ocFs.readdirSync(la, { withFileTypes: true }).filter((d) => d.isDirectory() && /-配置$/.test(d.name)).map((d) => d.name); } catch {}
   dirs.sort((x, y) => x === "Arena模型助手-配置" ? -1 : y === "Arena模型助手-配置" ? 1 : x.localeCompare(y));
   const out = [], seen = new Set();
+  const tryAdd = (rootPath, raw) => {
+    const root = String(rootPath || "").trim();
+    if (!root) return;
+    const resolved = ocPath.resolve(root);
+    const key = process.platform === "win32" ? resolved.toLowerCase() : resolved;
+    if (seen.has(key)) return;
+    let g;
+    for (const f of [ocPath.join(resolved, "数据", "第三方", "global-api.json"), ocPath.join(resolved, "第三方", "global-api.json")]) if (g = ocReadJson(f)) break;
+    let ext;
+    for (const f of [ocPath.join(resolved, "第三方", "external-models.json"), ocPath.join(resolved, "数据", "第三方", "external-models.json")]) if (ext = ocReadJson(f)) break;
+    if (!g && !ext) return;
+    seen.add(key);
+    out.push({ root: key, dataRoot: resolved, raw, brand: raw === "Arena模型助手" ? "Arena 模型助手" : raw, g, ext });
+  };
   for (const d of dirs) {
     const root = (ocReadText(ocPath.join(la, d, "data-root.txt")) || "").trim();
-    if (!root) continue;
-    const key = ocPath.resolve(root).toLowerCase();
-    if (seen.has(key)) continue;
-    let g;
-    for (const f of [ocPath.join(root, "数据", "第三方", "global-api.json"), ocPath.join(root, "第三方", "global-api.json")]) if (g = ocReadJson(f)) break;
-    let ext;
-    for (const f of [ocPath.join(root, "第三方", "external-models.json"), ocPath.join(root, "数据", "第三方", "external-models.json")]) if (ext = ocReadJson(f)) break;
-    if (!g && !ext) continue;
-    seen.add(key);
     const raw = d.replace(/-配置$/, "");
-    out.push({ root: key, raw, brand: raw === "Arena模型助手" ? "Arena 模型助手" : raw, g, ext });
+    tryAdd(root, raw);
+  }
+  if (process.platform !== "win32") {
+    const home = ocOs.homedir();
+    const ptr = (ocReadText(ocPath.join(home, ".local", "share", "Arena模型助手-配置", "data-root.txt")) || "").trim();
+    for (const cand of [process.env.ARENA_DATA_ROOT, ptr, "/opt/arena-cloud/data", ocPath.join(home, ".local", "share", "ArenaCompanion"), ocPath.join(home, "arena-cloud", "data")]) {
+      tryAdd(cand, "Arena模型助手");
+    }
   }
   return out;
 }
@@ -1268,7 +1309,13 @@ function ocDetectArenaRoot(found, r) {
     targets.push({ name: brand + " · " + (p.Name || p.ProviderName || "第三方模型"), baseUrl: ocFixBase(base), models, note: "设置 → 模型" });
     jobs.push({ c: p.ProtectedApiKey || p.protectedApiKey || "", e: "ArenaCompanion.ExternalModels.v1" });
   }
-  const keys = ocDpapi(jobs.map((j) => j.c ? j : { c: "", e: "" }));
+  let keys;
+  if (process.platform === "win32") {
+    keys = ocDpapi(jobs.map((j) => j.c ? j : { c: "", e: "" }));
+  } else {
+    const mk = ocArenaLdpMasterKey(r.dataRoot || r.root);
+    keys = jobs.map((j) => j.c ? ocArenaLdpUnprotect(j.c, j.e || "", mk) : "");
+  }
   targets.forEach((t, i) => {
     const apiKey = keys[i] || "";
     if (!t.arenaKind && ocArenaIsAnyLoopback(t.baseUrl) && /^sk-arena-/i.test(apiKey)) return;

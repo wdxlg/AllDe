@@ -23,6 +23,7 @@ const { createVscodeServerManager } = require('./lib/vscode-server.cjs');
 const { createVscodeTunnel } = require('./lib/vscode-tunnel.cjs');
 const { createSyncService } = require('./lib/sync-service.cjs');
 const { createEnvSyncService } = require('./lib/env-sync.cjs');
+const { createCloudTestStation } = require('./lib/test-station.cjs');
 
 function readRequestBody(req, maxBytes) {
 	return new Promise((resolve, reject) => {
@@ -99,6 +100,39 @@ function createCloudServer(options = {}) {
 	const sync = createSyncService({ home, cfg, log });
 	const envSync = createEnvSyncService({ home, cfg, log, alldeHomeOverride: options.alldeHomeOverride || process.env.ALLDE_CLOUD_ALLDE_HOME || '' });
 	const continuity = require('./lib/continuity.cjs').createContinuity(home);
+	const testStation = createCloudTestStation({
+		getToken: () => cfg.testStationToken,
+		isEnabled: () => cfg.testStationEnabled !== false,
+		dataDir: path.join(home, 'test-station'),
+		log
+	});
+	let activeListenPort = cfg.port;
+	let activeListenProto = 'http';
+	const homeDiscoveryFile = path.join(home, 'test-station-discovery.json');
+	const tmpDiscoveryFile = process.platform !== 'win32' ? '/tmp/allde-cloud-test-station.json' : '';
+
+	function writeTestStationDiscovery(port, proto) {
+		if (cfg.testStationEnabled === false || !cfg.testStationToken) return;
+		const payload = JSON.stringify({
+			protocol: 1,
+			pid: process.pid,
+			port,
+			proto,
+			token: cfg.testStationToken,
+			baseUrl: `${proto}://127.0.0.1:${port}/lab/${cfg.testStationToken}/`,
+			home,
+			updated: Date.now()
+		}, null, 2) + '\n';
+		for (const f of [homeDiscoveryFile, tmpDiscoveryFile].filter(Boolean)) {
+			try { fs.writeFileSync(f, payload, { mode: 0o600 }); } catch {}
+		}
+	}
+
+	function removeTestStationDiscovery() {
+		for (const f of [homeDiscoveryFile, tmpDiscoveryFile].filter(Boolean)) {
+			try { fs.rmSync(f, { force: true }); } catch {}
+		}
+	}
 
 	function telemetry() {
 		const totalMem = os.totalmem();
@@ -125,7 +159,12 @@ function createCloudServer(options = {}) {
 			activeTunnels: tunnel.getActiveTunnelCount(),
 			...continuity.status(),
 			envSync: envSync.getStatus(),
-			vscodeServer: vscodeServer.status()
+			vscodeServer: vscodeServer.status(),
+			testStation: {
+				enabled: cfg.testStationEnabled !== false,
+				localUrl: cfg.testStationEnabled !== false && cfg.testStationToken ? `${activeListenProto}://127.0.0.1:${activeListenPort}/lab/${cfg.testStationToken}/` : '',
+				results: testStation.count()
+			}
 		};
 	}
 
@@ -137,6 +176,9 @@ function createCloudServer(options = {}) {
 		if (p === '/healthz' && req.method === 'GET') {
 			return sendJson(res, 200, { ok: true, service: 'allde-cloud-server' });
 		}
+
+		// 内置 /lab/<令牌>/ 测试站（令牌本身鉴权，与桌面版 AllDe 完全一致，供同机 ArenaCloudServer 与远程评测直连）
+		if (testStation.handle(req, res)) return;
 
 		// All /__oc_cloud/* endpoints require Bearer token authentication
 		const authResult = auth.check(req, urlObj);
@@ -305,12 +347,20 @@ function createCloudServer(options = {}) {
 		const addr = httpServer.address();
 		const port = typeof addr === 'object' && addr ? addr.port : cfg.port;
 		const proto = tls ? 'https' : 'http';
+		activeListenPort = port;
+		activeListenProto = proto;
 		try { fs.writeFileSync(state.pidFile, String(process.pid)); } catch { }
+		writeTestStationDiscovery(port, proto);
 		log(`[cloud-server] listening on ${proto}://${cfg.host}:${port} (projects=${cfg.projectsRoot})`);
+		if (cfg.testStationEnabled !== false && cfg.testStationToken) {
+			log(`[cloud-server] test-station ready at ${proto}://127.0.0.1:${port}/lab/${cfg.testStationToken}/`);
+		}
 		return { port, host: cfg.host, proto, token: cfg.token, home };
 	}
 
 	async function stop() {
+		testStation.stop();
+		removeTestStationDiscovery();
 		sync.stopAllWatchers();
 		tunnel.closeAll();
 		vscodeServer.stop();
