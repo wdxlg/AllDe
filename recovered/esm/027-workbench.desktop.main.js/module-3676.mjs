@@ -123,26 +123,8 @@ var SyncScroll = class extends Disposable {
   }
   // Actions & Commands
   toggleStatusbarItem(active) {
-    if (active) {
-      if (!this.statusBarEntry.value) {
-        const text2 = localize(18957, null);
-        const tooltip = localize(18956, null);
-        this.statusBarEntry.value = this.statusbarService.addEntry({
-          name: text2,
-          text: text2,
-          tooltip,
-          ariaLabel: text2,
-          command: {
-            id: "workbench.action.toggleLockedScrolling",
-            title: ""
-          },
-          kind: "prominent",
-          showInAllWindows: true
-        }, "status.scrollLockingEnabled", 1 /* RIGHT */, 102);
-      }
-    } else {
-      this.statusBarEntry.clear();
-    }
+    // AllDe: 彻底移除 VS Code 底座同步滚动锁定状态栏项
+    this.statusBarEntry.clear();
   }
   registerActions() {
     const $this = this;

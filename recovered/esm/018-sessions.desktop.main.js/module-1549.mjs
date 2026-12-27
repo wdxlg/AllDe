@@ -359,56 +359,16 @@ var EditorStatus = class extends Disposable {
     return action?.run();
   }
   updateTabFocusModeElement(visible) {
-    if (visible) {
-      if (!this.tabFocusModeElement.value) {
-        const text2 = localize(6746, null);
-        this.tabFocusModeElement.value = this.statusbarService.addEntry({
-          name: localize(6745, null),
-          text: text2,
-          ariaLabel: text2,
-          tooltip: localize(6700, null),
-          command: "editor.action.toggleTabFocusMode",
-          kind: "prominent"
-        }, "status.editor.tabFocusMode", 1 /* RIGHT */, 100.7);
-      }
-    } else {
-      this.tabFocusModeElement.clear();
-    }
+    // AllDe: 彻底移除 VS Code 底座 Tab 移动焦点状态栏项
+    this.tabFocusModeElement.clear();
   }
   updateInputModeElement(inputMode) {
-    if (inputMode === "overtype") {
-      if (!this.inputModeElement.value) {
-        const text2 = localize(6708, null);
-        const name = localize(6738, null);
-        this.inputModeElement.value = this.statusbarService.addEntry({
-          name,
-          text: text2,
-          ariaLabel: text2,
-          tooltip: name,
-          command: "editor.action.toggleOvertypeInsertMode",
-          kind: "prominent"
-        }, "status.editor.inputMode", 1 /* RIGHT */, 100.6);
-      }
-    } else {
-      this.inputModeElement.clear();
-    }
+    // AllDe: 彻底移除 VS Code 底座改写输入模式状态栏项
+    this.inputModeElement.clear();
   }
   updateColumnSelectionModeElement(visible) {
-    if (visible) {
-      if (!this.columnSelectionModeElement.value) {
-        const text2 = localize(6694, null);
-        this.columnSelectionModeElement.value = this.statusbarService.addEntry({
-          name: localize(6737, null),
-          text: text2,
-          ariaLabel: text2,
-          tooltip: localize(6699, null),
-          command: "editor.action.toggleColumnSelection",
-          kind: "prominent"
-        }, "status.editor.columnSelectionMode", 1 /* RIGHT */, 100.8);
-      }
-    } else {
-      this.columnSelectionModeElement.clear();
-    }
+    // AllDe: 彻底移除 VS Code 底座列选择模式状态栏项
+    this.columnSelectionModeElement.clear();
   }
   updateSelectionElement(text2) {
     if (!text2) {

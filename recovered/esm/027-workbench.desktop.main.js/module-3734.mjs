@@ -978,14 +978,8 @@ var ZoomStatusEntry = class extends Disposable {
     this.zoomLevelLabel = void 0;
   }
   updateZoomEntry(visibleOrText, targetWindowId) {
-    if (typeof visibleOrText === "string") {
-      if (!this.disposable.value) {
-        this.createZoomEntry(visibleOrText);
-      }
-      this.updateZoomLevelLabel(targetWindowId);
-    } else {
-      this.disposable.clear();
-    }
+    // AllDe: 彻底移除 VS Code 底座窗口缩放状态栏项
+    this.disposable.clear();
   }
   createZoomEntry(visibleOrText) {
     const disposables = new DisposableStore();

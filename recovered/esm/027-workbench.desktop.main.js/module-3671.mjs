@@ -24,19 +24,8 @@ var MeteredConnectionStatusContribution = class extends Disposable {
     this.ID = "workbench.contrib.meteredConnectionStatus";
   }
   updateStatusBarEntry(isMetered) {
-    if (isMetered) {
-      if (!this.statusBarEntry.value) {
-        this.statusBarEntry.value = this.statusbarService.addEntry(
-          this.getStatusBarEntry(),
-          MeteredConnectionStatusContribution.ID,
-          1 /* RIGHT */,
-          -Number.MAX_VALUE
-          // Show at the far right
-        );
-      }
-    } else {
-      this.statusBarEntry.clear();
-    }
+    // AllDe: 彻底移除 VS Code 底座按流量计费连接状态栏项
+    this.statusBarEntry.clear();
   }
   getStatusBarEntry() {
     return {

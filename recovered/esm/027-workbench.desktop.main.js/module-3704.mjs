@@ -28,28 +28,7 @@ var AiStatsStatusBar = class extends Disposable {
     this._statusbarService = _statusbarService;
     this._commandService = _commandService;
     this._telemetryService = _telemetryService;
-    this._register(autorun((reader) => {
-      const statusBarItem = this._createStatusBar().keepUpdated(reader.store);
-      const store = this._register(new DisposableStore());
-      reader.store.add(this._statusbarService.addEntry({
-        name: localize(14962, null),
-        ariaLabel: localize(14963, null),
-        text: "",
-        tooltip: {
-          element: async (_token) => {
-            this._sendHoverTelemetry();
-            store.clear();
-            const elem = createAiStatsHover({
-              data: this._aiStatsFeature,
-              onOpenSettings: () => openSettingsCommand2({ ids: [AI_STATS_SETTING_ID] }).run(this._commandService)
-            });
-            return elem.keepUpdated(store).element;
-          },
-          markdownNotSupportedFallback: void 0
-        },
-        content: statusBarItem.element
-      }, "aiStatsStatusBar", 1 /* RIGHT */, 100));
-    }));
+    // AllDe: 彻底移除 VS Code 底座 AI 统计状态栏项
   }
   static {
     this.hot = createHotClass(this);

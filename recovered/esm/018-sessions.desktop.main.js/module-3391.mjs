@@ -73,21 +73,8 @@ var AccessibilityStatus = class extends Disposable {
     Event2.once(this.screenReaderNotification.onDidClose)(() => this.screenReaderNotification = null);
   }
   updateScreenReaderModeElement(visible) {
-    if (visible) {
-      if (!this.screenReaderModeElement.value) {
-        const text2 = localize(7752, null);
-        this.screenReaderModeElement.value = this.statusbarService.addEntry({
-          name: localize(7757, null),
-          text: text2,
-          ariaLabel: text2,
-          command: "showEditorScreenReaderNotification",
-          kind: "prominent",
-          showInAllWindows: true
-        }, "status.editor.screenReaderMode", 1 /* RIGHT */, 100.6);
-      }
-    } else {
-      this.screenReaderModeElement.clear();
-    }
+    // AllDe: 彻底移除 VS Code 底座屏幕阅读器模式状态栏项
+    this.screenReaderModeElement.clear();
   }
   onScreenReaderModeChange() {
     const screenReaderDetected = this.accessibilityService.isScreenReaderOptimized();

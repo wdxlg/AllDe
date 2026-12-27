@@ -955,37 +955,8 @@ var ZoomStatusEntry = class extends Disposable {
     }
   }
   createZoomEntry(visibleOrText) {
-    const disposables = new DisposableStore();
-    this.disposable.value = disposables;
-    const container2 = $(".zoom-status");
-    const left = $(".zoom-status-left");
-    container2.appendChild(left);
-    const zoomOutAction = disposables.add(new Action("workbench.action.zoomOut", localize(22566, null), ThemeIcon.asClassName(Codicon.remove), true, () => this.commandService.executeCommand(zoomOutAction.id)));
-    const zoomInAction = disposables.add(new Action("workbench.action.zoomIn", localize(22564, null), ThemeIcon.asClassName(Codicon.plus), true, () => this.commandService.executeCommand(zoomInAction.id)));
-    const zoomResetAction = disposables.add(new Action("workbench.action.zoomReset", localize(22567, null), void 0, true, () => this.commandService.executeCommand(zoomResetAction.id)));
-    zoomResetAction.tooltip = this.keybindingService.appendKeybinding(zoomResetAction.label, zoomResetAction.id);
-    const zoomSettingsAction = disposables.add(new Action("workbench.action.openSettings", localize(22568, null), ThemeIcon.asClassName(Codicon.settingsGear), true, () => this.commandService.executeCommand(zoomSettingsAction.id, "window.zoom")));
-    const zoomLevelLabel = disposables.add(new Action("zoomLabel", void 0, void 0, false));
-    this.zoomLevelLabel = zoomLevelLabel;
-    disposables.add(toDisposable(() => this.zoomLevelLabel = void 0));
-    const actionBarLeft = disposables.add(new ActionBar(left, { hoverDelegate: nativeHoverDelegate }));
-    actionBarLeft.push(zoomOutAction, { icon: true, label: false, keybinding: this.keybindingService.lookupKeybinding(zoomOutAction.id)?.getLabel() });
-    actionBarLeft.push(this.zoomLevelLabel, { icon: false, label: true });
-    actionBarLeft.push(zoomInAction, { icon: true, label: false, keybinding: this.keybindingService.lookupKeybinding(zoomInAction.id)?.getLabel() });
-    const right = $(".zoom-status-right");
-    container2.appendChild(right);
-    const actionBarRight = disposables.add(new ActionBar(right, { hoverDelegate: nativeHoverDelegate }));
-    actionBarRight.push(zoomResetAction, { icon: false, label: true });
-    actionBarRight.push(zoomSettingsAction, { icon: true, label: false, keybinding: this.keybindingService.lookupKeybinding(zoomSettingsAction.id)?.getLabel() });
-    const name = localize(22560, null);
-    disposables.add(this.statusbarService.addEntry({
-      name,
-      text: visibleOrText,
-      tooltip: container2,
-      ariaLabel: name,
-      command: ShowTooltipCommand,
-      kind: "prominent"
-    }, "status.windowZoom", 1 /* RIGHT */, 102));
+    // AllDe: 彻底移除 VS Code 底座窗口缩放状态栏项
+    this.disposable.clear();
   }
   updateZoomLevelLabel(targetWindowId) {
     if (this.zoomLevelLabel) {

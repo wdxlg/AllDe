@@ -101,6 +101,8 @@ var EditTrackingFeature = class extends Disposable {
       }).recomputeInitiallyAndOnChange(reader.store);
     }));
     this._register(autorun((reader) => {
+      // AllDe: 彻底移除 VS Code 底座编辑源追踪状态栏项
+      return;
       if (!this._editSourceTrackingShowStatusBar.read(reader)) {
         return;
       }

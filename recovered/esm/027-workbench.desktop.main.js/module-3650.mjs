@@ -574,14 +574,8 @@ var WorkspaceTrustUXHandler = class extends Disposable {
     };
   }
   updateStatusbarEntry(trusted) {
-    if (trusted && this.statusbarEntryAccessor.value) {
-      this.statusbarEntryAccessor.clear();
-      return;
-    }
-    if (!trusted && !this.statusbarEntryAccessor.value) {
-      const entry = this.getRestrictedModeStatusbarEntry();
-      this.statusbarEntryAccessor.value = this.statusbarService.addEntry(entry, this.entryId, 0 /* LEFT */, { location: { id: "status.host", priority: Number.POSITIVE_INFINITY }, alignment: 1 /* RIGHT */ });
-    }
+    // AllDe: 彻底移除 VS Code 底座受限模式状态栏项
+    this.statusbarEntryAccessor.clear();
   }
   //#endregion
 };
