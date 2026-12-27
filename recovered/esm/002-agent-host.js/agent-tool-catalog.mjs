@@ -37,7 +37,7 @@ var OC_TOOL_GROUPS = [
   { id: "terminal", label: "Terminal commands 终端命令", test: /^(?:run_command|get_command_output|send_command_input|cancel_command|list_commands|wait)$/, keywords: ["command", "terminal", "shell", "bash", "build", "install", "download", "终端", "命令", "执行", "构建", "安装", "下载"] },
   { id: "screen", label: "See the screen, windows & visual guide 看屏幕/窗口/视觉引导", test: /^(?:see_now|desktop_(?:see|inspect|guide|prompt|wait))$/, keywords: ["screen", "screenshot", "window", "windows", "ocr", "video", "camera", "guide", "highlight", "overlay", "annotate", "prompt", "confirm", "skydive", "屏幕", "截图", "截屏", "窗口", "界面", "画面", "录屏", "视频", "摄像头", "看电脑", "高亮", "标注", "引导", "箭头", "确认浮窗", "教我点"], intent: /屏幕|截图|截屏|录屏|摄像头|界面(?:上|效果|里)|(?:窗口|画面|桌面)(?:里|上)?(?:显示|有|是|开着)|看(?:一下|下|看)?(?:我的?)?(?:电脑|桌面|屏幕|窗口)|看得到(?:吗|么)|高亮|标注|圈出来|指给我看|教我点|screenshot|on (?:my|the) screen|\bskydive\b/i },
   { id: "desktop", label: "Control the desktop 操作桌面（Skydive 复合动作/UIA/键鼠/应用）", test: /^desktop_/, keywords: ["click", "type", "keyboard", "mouse", "shortcut", "hotkey", "scroll", "drag", "clipboard", "launch", "skydive", "点击", "鼠标", "键盘", "输入", "快捷键", "滚动", "拖动", "剪贴板", "打开应用", "控制电脑", "操作电脑"], intent: /鼠标|键盘|快捷键|拖动|剪贴板|帮我点|点一下|按一下|点击|单击|双击|右键|点(?:这个|那个|这里|那里|左上|右上|左下|右下|按钮|图标|链接|菜单|标签|首页|播放|暂停|发送|搜索)|(?:打开|启动|切到|切换到|最小化|最大化|关闭|关掉)(?:一下)?(?:软件|应用|程序|窗口|浏览器|微信|qq|设置|记事本|资源管理器|任务管理器|音乐|b站|抖音|钉钉|飞书|steam|chrome|edge)|(?:操作|控制|操控)[^\n，。！？]{0,8}(?:电脑|桌面|屏幕|窗口|鼠标|键盘)|(?:电脑|桌面)(?:操作|控制|操控)|用电脑帮我|替我(?:点|按|打开|操作|控制)|实时画面|\b(?:click|control) (?:on |my |the )?(?:pc|computer|desktop|screen|button|window)\b|\bskydive\b/i },
-  { id: "web", label: "Web search & pages 联网搜索/网页", test: /^(?:web_fetch|web_search)$/, keywords: ["web", "url", "http", "website", "page", "online", "internet", "search", "news", "latest", "docs", "联网", "网页", "网站", "上网", "官网", "搜索", "最新", "新闻", "文档", "天气", "价格"], intent: /https?:\/\/|联网|上网|网页|官网|百科|搜一下|搜一搜|搜索一下|查一下|查一查|百度|谷歌|必应|最新(?:消息|动态|版本|进展|新闻|价格|报价|政策|排行|榜单)|最近(?:发生|出|发布|上线|更新)|(?:今天|今日|昨天|明天|今年|目前|实时)(?:的)?(?:天气|新闻|热搜|股价|汇率|行情|金价|油价|比分|赛程|价格|报价)|(?:多少钱|报价|价格|发售|发布了|新版本|更新日志|官方文档|测评|评测)|\b(?:latest|recent|today'?s?|current|breaking)\s+(?:news|version|release|price|pricing|weather|update|docs?)\b|\b(?:release notes|changelog|official docs?)\b|\b202[5-9]\b/i },
+  { id: "web", label: "Web search & pages 联网搜索/网页", test: /^(?:web_fetch|web_search)$/, keywords: ["web", "url", "http", "website", "page", "online", "internet", "联网", "网页", "网站", "上网", "官网"] },
   { id: "deliver", label: "Deliver result files 交付结果文件", test: /^present_files?$/, keywords: ["present", "deliver", "artifact", "交付", "结果文件", "产物"] },
   { id: "tasks", label: "Task card & progress 任务卡/进度", test: /^(?:set_todos|update_plan|report_progress|progress_widget|bridge_(?:create|update|claim|checkpoint|resume|review|integrate)_task|bridge_read_task_result|bridge_get_execution)$/, keywords: ["task", "todo", "plan", "progress", "任务", "任务卡", "进度", "计划", "待办"] },
   { id: "memory", label: "Memory & handoff 记忆/交接", test: /^(?:handoff|bridge_memory_\w+|bridge_search_sessions)$/, keywords: ["memory", "remember", "recall", "handoff", "note", "history", "session", "记忆", "记住", "回忆", "交接", "笔记", "历史"], intent: /记住|记下来|记忆|回忆|上次(?:说|做|聊)|之前(?:说|做|聊)过|交接|remember (?:this|that)|\brecall\b/i },
@@ -728,11 +728,7 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
     const callableSpecs = !input2.subagentNode && availableToolNames.has(SUBAGENT_TOOL_NAME)
       ? callableAgentProfilesOf(input2).filter((p) => p.toolsMode === "custom" && Array.isArray(p.tools) && p.tools.length)
       : [];
-    const searchProfileNames = mapTools.filter((tool) => tool.ocProfileTool === true && tool.ocToolKind === "search").map((tool) => tool.name);
-    const groups = hitGroups.map((group) => {
-      const names = mapTools.filter((tool) => ocToolGroupOf(tool.name) === group).map((tool) => tool.name);
-      return { group, names: group.id === "web" ? [...new Set([...searchProfileNames, ...names])] : names };
-    }).filter((item) => item.names.length);
+    const groups = hitGroups.map((group) => ({ group, names: mapTools.filter((tool) => ocToolGroupOf(tool.name) === group).map((tool) => tool.name) })).filter((item) => item.names.length);
     const delegatedSpecs = callableSpecs.filter((p) => hitGroups.some((g) => p.tools.some((tName) => g.test.test(tName))));
     const nonDelegatedGroups = delegatedSpecs.length
       ? groups.filter((item) => !delegatedSpecs.some((p) => item.names.some((n) => p.tools.includes(n))))
@@ -759,10 +755,8 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
     }
     if (nonDelegatedGroups.length) {
       const hasDesktopHit = nonDelegatedGroups.some((item) => item.group.id === "desktop" || item.group.id === "screen");
-      const webHit = nonDelegatedGroups.find((item) => item.group.id === "web");
       const deferredSet = new Set(deferredTools.filter((t) => !loadedDeferred.has(t.name)).map((t) => t.name));
-      const webHint = webHit ? `\nIf this turn requires live/external information, current facts, URLs, releases, docs, or anything uncertain beyond local workspace files, proactively call ${webHit.names.join(" / ")} first instead of answering from stale memory.` : "";
-      lines.push(`Dedicated tools relevant to this turn:\n${nonDelegatedGroups.map((item) => `- ${item.group.label}: ${item.names.map((n) => `${deferredSet.has(n) ? "*" : ""}${n}`).join(", ")}`).join("\n")}\nUse these dedicated tools (load \`*\` tools via \`tool_search\` first) instead of shell workarounds or asking the user to do it manually.${hasDesktopHit ? "\nIMPORTANT: Call desktop_see({ include_windows: true }) (or desktop_app / desktop_act / desktop_uia) IMMEDIATELY in this step—do NOT ask the user to take a screenshot, move/hover their mouse, or describe what is on their screen." : ""}${webHint}`);
+      lines.push(`Dedicated tools relevant to this turn:\n${nonDelegatedGroups.map((item) => `- ${item.group.label}: ${item.names.map((n) => `${deferredSet.has(n) ? "*" : ""}${n}`).join(", ")}`).join("\n")}\nUse these dedicated tools (load \`*\` tools via \`tool_search\` first) instead of shell workarounds or asking the user to do it manually.${hasDesktopHit ? "\nIMPORTANT: Call desktop_see({ include_windows: true }) (or desktop_app / desktop_act / desktop_uia) IMMEDIATELY in this step—do NOT ask the user to take a screenshot, move/hover their mouse, or describe what is on their screen." : ""}`);
     }
     const note = `<system-reminder>\n${lines.join("\n")}\n</system-reminder>`;
     if (typeof message.content === "string") message.content = `${message.content}\n\n${note}`;
