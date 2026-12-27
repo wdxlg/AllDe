@@ -867,6 +867,9 @@ CommandsRegistry.registerCommand("allde.chat.blueprintNodeSession", async (acces
     if (spec.fromGoalResource) goalSubmissions.delete(spec.fromGoalResource);
     if (spec.cancelCurrent && entry.ref.object.requestInProgress.get()) {
       await chat.cancelCurrentRequestForSession(entry.ref.object.sessionResource, "blueprintSend");
+      for (let w = 0; w < 12 && entry.ref.object.requestInProgress.get(); w++) {
+        await new Promise((r) => setTimeout(r, 25));
+      }
     }
     const promptText = String(spec.prompt ?? "").trim();
     if (!promptText) return { ok: false };
@@ -883,11 +886,13 @@ CommandsRegistry.registerCommand("allde.chat.blueprintNodeSession", async (acces
       attachedContext.push(peerAttachment);
     }
     const beforeCount = entry.ref.object.getRequests().length;
+    const stillInProgress = entry.ref.object.requestInProgress.get() || entry.ref.object.hasActiveRequest?.get?.();
     const sent = await chat.sendRequest(entry.ref.object.sessionResource, promptText, {
       ...(modelId ? { userSelectedModelId: modelId } : {}),
       ...(modelConfig ? { userSelectedModelConfiguration: modelConfig } : {}),
       ...(attachedContext.length ? { attachedContext } : {}),
       ...(spec.isSystemInitiated ? { isSystemInitiated: true } : {}),
+      ...(stillInProgress ? { queue: spec.queue === "queued" ? "queued" : "steering" } : {}),
       location: "panel",
       modeInfo: { isBuiltin: true, telemetryModeId: "agent", kind: "agent" },
       parserContext: { mode: "agent" }

@@ -975,14 +975,15 @@ CommandsRegistry.registerCommand("allde.chat.desktopTemporary", async (accessor,
       for (let w = 0; w < 12 && (model.requestInProgress.get() || model.hasActiveRequest?.get?.()); w++) {
         await new Promise(r => setTimeout(r, 25));
       }
-    } else if (!input.steer) {
+    } else if (!input.steer && !input.queue) {
       if (ocWrPendingConfirmations(model).length) throw new Error("请先处理当前确认项。");
       throw new Error("请等待当前回复结束。");
     }
   }
   const target = ocRemoteChatTarget(chats, widgetService, lms, resource);
   if (!target || target.model !== model) throw new Error("对话不可用。");
-  const opts = { attachedContext: [], modeInfo: { isBuiltin: true, telemetryModeId: "agent", kind: "agent" }, ...(input.steer ? { isSteering: true } : {}) };
+  const viewerStillRunning = model.requestInProgress.get() || model.hasActiveRequest?.get?.();
+  const opts = { attachedContext: [], modeInfo: { isBuiltin: true, telemetryModeId: "agent", kind: "agent" }, ...(viewerStillRunning && (input.steer || input.queue || input.interrupt) ? { queue: input.queue === "queued" ? "queued" : "steering" } : {}) };
   const pictures = input.images ?? (input.image !== undefined ? [input.image] : []);
   if (!Array.isArray(pictures) || pictures.length > 8) throw Error('最多附加 8 张图片。');
   let total = 0;
@@ -1429,7 +1430,16 @@ CommandsRegistry.registerCommand("allde.chat.floatBall", async (accessor, args) 
     if (!a.sessionResource || a.sessionResource !== reply.sessionResource) throw new Error("目标对话的标识已改变，未发送消息。");
     const res0 = URI.parse(reply.sessionResource);
     const existing = chatService.getSession(res0);
-    if (existing?.requestInProgress.get()) throw new Error("\u8FD9\u4E2A\u5BF9\u8BDD\u8FD8\u5728\u751F\u6210\uFF0C\u7B49\u5B83\u7ED3\u675F\u540E\u518D\u53D1\u3002");
+    if (existing?.requestInProgress.get() || existing?.hasActiveRequest?.get?.()) {
+      if (a.interrupt) {
+        await chatService.cancelCurrentRequestForSession(existing.sessionResource, "floatBallInterrupt");
+        for (let w = 0; w < 12 && (existing.requestInProgress.get() || existing.hasActiveRequest?.get?.()); w++) {
+          await new Promise((r) => setTimeout(r, 25));
+        }
+      } else if (!a.steer && !a.queue) {
+        throw new Error("\u8FD9\u4E2A\u5BF9\u8BDD\u8FD8\u5728\u751F\u6210\uFF0C\u7B49\u5B83\u7ED3\u675F\u540E\u518D\u53D1\u3002");
+      }
+    }
     if (existing && reply.wasOwner) {
       resource = existing.sessionResource;
     } else {
@@ -1477,8 +1487,9 @@ CommandsRegistry.registerCommand("allde.chat.floatBall", async (accessor, args) 
     attachedContext.push(peerAttachment);
   }
   const opts = { attachedContext };
-  if (action === "sendTemporary" && (a.steer || a.interrupt) && (temporary.requestInProgress.get() || temporary.hasActiveRequest?.get?.())) {
-    opts.queue = "steering";
+  const targetInFlight = target.model.requestInProgress?.get?.() || target.model.hasActiveRequest?.get?.();
+  if ((a.steer || a.queue || a.interrupt) && targetInFlight) {
+    opts.queue = a.queue === "queued" ? "queued" : "steering";
   }
   let modelId = "";
   if (a.model && typeof a.model === "object" && (a.model.vendor || a.model.id)) {

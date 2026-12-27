@@ -1845,13 +1845,15 @@ function ocCreateWebRemoteCore(deps) {
       const text = String(body.text || "").trim();
       if (!text) throw new OcWrHttpError(400, "消息为空。");
       if (text.length > 2e5) throw new OcWrHttpError(413, "消息太长。");
+      const steer = body.steer === true;
+      const interrupt = body.interrupt === true;
       const { record, resource, view, listed } = await sessionTarget(key);
-      if (view.active || listed?.status === "running") throw new OcWrHttpError(409, "这个对话还在生成，等它结束后再发。");
-      const sent = await deps.chat.send(key, text, cleanModel(body.model, session), resource);
+      if ((view.active || listed?.status === "running") && !steer && !interrupt) throw new OcWrHttpError(409, "这个对话还在生成，等它结束后再发。");
+      const sent = await deps.chat.send(key, text, cleanModel(body.model, session), resource, { steer, interrupt });
       const actual = /^[a-f0-9]{64}$/.test(sent?.key || "") ? sent.key : sent?.sessionResource === record.sessionResource ? key : null;
       noteWebSend(text, actual);
       if (actual && actual !== key) log(`chat continued as ${actual.slice(0, 8)} (was ${key.slice(0, 8)})`);
-      return sendJson(response, 200, { ok: true, key: actual });
+      return sendJson(response, 200, { ok: true, key: actual, ...(steer ? { steered: true } : {}) });
     }
     if (action === "stop" && method === "POST") {
       checkCsrf(request);
@@ -3857,8 +3859,8 @@ function ocRegisterWebRemote(context, bridge, output2, apiModelProvider) {
       }
       return null;
     },
-    send: (key, text, model, sessionResource) => serial(async () => {
-      const sent = await exec("allde.chat.floatBall", { action: "send", key, sessionResource, text, model: model || null });
+    send: (key, text, model, sessionResource, opts) => serial(async () => {
+      const sent = await exec("allde.chat.floatBall", { action: "send", key, sessionResource, text, model: model || null, ...(opts?.steer ? { steer: true } : {}), ...(opts?.interrupt ? { interrupt: true } : {}) });
       const resource = String(sent?.sessionResource || "");
       return { sessionResource: resource, key: await chat.keyForSentResource(resource) };
     }),

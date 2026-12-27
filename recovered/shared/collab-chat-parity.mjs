@@ -2740,6 +2740,18 @@ export async function runCollabMemberTurn({
         isCancelled: () => cts.token.isCancellationRequested
       });
     }
+  } catch (err) {
+    if (!cts.token.isCancellationRequested) throw err;
+    closeActiveThink();
+    turnStatus = 'interrupted';
+    interruptionInfo = { kind: 'user_canceled' };
+    const partial = String(streamedText || '').trim();
+    const doneTools = traceItems.filter(x => x.k === 'tool' && !x.running).map(x => `${x.name}${x.error ? '(失败)' : ''}`);
+    if (partial) {
+      finalAnswer = `${partial}\n\n> *[已手动停止，发送「继续」可从此处续接]*`;
+    } else if (doneTools.length) {
+      finalAnswer = `> *[已手动停止；此前已完成 ${doneTools.length} 次工具调用：${doneTools.slice(-6).join('、')}，发送「继续」可接着推进]*`;
+    }
   } finally {
     exMap.delete(owner);
     if (chatTask) {
@@ -2772,6 +2784,12 @@ export async function runCollabMemberTurn({
   if (aiExchanges.length && !cleanTrace.some((x) => x.k === 'ai_exchange')) {
     const cardsMd = aiExchanges.map(ex => formatAiExchangeMarkdownCard(ex)).join('');
     finalAnswer = finalAnswer ? `${cardsMd.trim()}\n\n${finalAnswer}` : cardsMd.trim();
+  }
+  if (!finalAnswer && yieldState?.yieldRequested) {
+    const doneTools = cleanTrace.filter(x => x.k === 'tool').map(x => `${x.name}${x.error ? '(失败)' : ''}`);
+    if (doneTools.length) {
+      finalAnswer = `> *[收到插话，已暂停当前步骤；此前已完成 ${doneTools.length} 次工具调用：${doneTools.slice(-6).join('、')}]*`;
+    }
   }
 
   const { changedFiles, artifacts, relatedFiles, diffs } = diffTracker.finalize();

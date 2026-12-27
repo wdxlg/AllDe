@@ -2124,20 +2124,27 @@
     const b = $("bSend");
     const can = (!S.key || S.chat?.key === S.key && S.chat.own) && !!($("input").value.trim() || S.atts.length);
     // fix37：轮询时每次都会调到这里；状态没变就不动按钮，免得按钮里的图标节点每 0.7 秒重建一次
-    const want = S.running ? "stop" : (can && !S.sending ? "ready" : "") + (S.sending ? "sending" : "");
+    const canSteer = S.running && can && !S.sending;
+    const want = canSteer ? "steer" : S.running ? "stop" : (can && !S.sending ? "ready" : "") + (S.sending ? "sending" : "");
     if (b.dataset.st === want) return;
     b.dataset.st = want;
-    if (S.running) { b.className = "send stop"; b.title = "停止生成"; b.innerHTML = VI.stop; }
+    if (canSteer) { b.className = "send ready"; b.title = "插话发送（Enter）"; b.innerHTML = VI.send; }
+    else if (S.running) { b.className = "send stop"; b.title = "停止生成"; b.innerHTML = VI.stop; }
     else { b.className = "send" + (can && !S.sending ? " ready" : ""); b.title = "发送（Enter）"; b.innerHTML = S.sending ? VI.sendSpin : VI.send; }
   }
-  async function send() {
-    if (S.running) return stop();
+  async function send(fromEnter = false) {
     const owner = panelOwner(), flight = panelFlight();
-    if (flights.has(flight) || (owner.key && (S.chat?.key !== owner.key || !S.chat.own))) return;
     const text = composeText();
-    if (!text.trim()) return;
+    if (S.running) {
+      if (!text.trim()) return fromEnter ? void 0 : stop();
+      if (flights.has(flight) || (owner.key && (S.chat?.key !== owner.key || !S.chat.own))) return;
+    } else {
+      if (flights.has(flight) || (owner.key && (S.chat?.key !== owner.key || !S.chat.own))) return;
+      if (!text.trim()) return;
+    }
+    const isSteer = !!S.running;
     const mSel = curModel();
-    const body = { key: owner.key, text, ...(viewer && !owner.key && mSel ? { draftConfig: draftOptions.get(mSel.identifier) } : {}), ...(mSel ? { model: { vendor: mSel.vendor, id: mSel.id } } : {}), attachments: S.atts.filter((a) => a.kind === "image" || a.kind === "file").map((a) => ({ path: a.path, name: a.name, kind: a.kind })), contexts: S.atts.filter((a) => a.kind === "ctx").map((a) => a.ctx) };
+    const body = { key: owner.key, text, ...(isSteer ? { steer: true } : {}), ...(viewer && !owner.key && mSel ? { draftConfig: draftOptions.get(mSel.identifier) } : {}), ...(mSel ? { model: { vendor: mSel.vendor, id: mSel.id } } : {}), attachments: S.atts.filter((a) => a.kind === "image" || a.kind === "file").map((a) => ({ path: a.path, name: a.name, kind: a.kind })), contexts: S.atts.filter((a) => a.kind === "ctx").map((a) => a.ctx) };
     flights.add(flight); S.sending = true; updateSend();
     const keepText = $("input").value, keepAtts = S.atts.slice();
     $("input").value = ""; S.atts = []; renderAtts(); autosize();
@@ -2186,9 +2193,9 @@
   function autosize() { const t = $("input"); t.style.height = "auto"; t.style.height = Math.min(180, t.scrollHeight) + "px"; updateSend(); }
   $("input").addEventListener("input", autosize);
   $("input").addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); send(); }
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); send(true); }
   });
-  $("bSend").onclick = () => send();
+  $("bSend").onclick = () => send(false);
 
   // ---------- 标题栏拖动（光标显示为移动） ----------
   function bindPanelDrag(title, surface) {

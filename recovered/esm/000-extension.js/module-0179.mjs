@@ -229,10 +229,18 @@ function ocCompactInterruptedTurnSummary(turn) {
     lines.push("Most recent actions:");
     for (const act of recentActions.slice(-8)) lines.push(`- ${act}`);
   }
-  if (lastThink) lines.push(`Last reasoning state: ${lastThink.slice(0, 260)}`);
-  if (partialAnswer) lines.push(`Partial visible reply: ${partialAnswer.slice(0, 400)}`);
-  lines.push("Do NOT restart exploration from scratch. If the user's next message asks what you were doing, asks for status, or redirects you, address it directly first.");
-  return lines.join("\n").slice(0, 2200);
+  if (lastThink) {
+    const thinkSnippet = lastThink.length > 320 ? `…${lastThink.slice(-320)}` : lastThink;
+    lines.push(`Last reasoning state: ${thinkSnippet}`);
+  }
+  if (partialAnswer) {
+    const answerSnippet = partialAnswer.length > 1600
+      ? `${partialAnswer.slice(0, 500)}\n…[middle omitted]…\n${partialAnswer.slice(-1000)}`
+      : partialAnswer;
+    lines.push(`Partial visible reply (ended here when stopped):\n${answerSnippet}`);
+  }
+  lines.push("Do NOT restart exploration from scratch or repeat already-written output. If the user asks to continue, pick up seamlessly from the exact end of the partial reply / completed actions; if they ask for status or redirect you, address it directly first.");
+  return lines.join("\n").slice(0, 3600);
 }
 function assistantHistoryContent(turn) {
   const response = asRecord5(turn)?.response;

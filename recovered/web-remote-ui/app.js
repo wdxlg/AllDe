@@ -3545,11 +3545,13 @@ window.OC_MP_EXTERNAL_CSS = true;
     else if (c && !c.own) { disabled = true; msg = "其它工作区的对话，只读"; }
     input.disabled = disabled;
     const working = !!(c && c.active);
-    const sendOff = disabled || sendsInFlight.has(flightKey()) || working || !input.value.trim();
+    const hasText = !!input.value.trim();
+    const canSteer = working && !!(c && c.own) && hasText;
+    const sendOff = disabled || sendsInFlight.has(flightKey()) || (working && !canSteer) || !hasText;
     $("send-btn").disabled = sendOff;
     $("send-btn").classList.toggle("disabled", sendOff);
     $("send-btn").parentElement.classList.toggle("disabled", sendOff);
-    $("send-btn").parentElement.classList.toggle("hidden", working && !!(c && c.own));
+    $("send-btn").parentElement.classList.toggle("hidden", working && !!(c && c.own) && !hasText);
     $("stop-item").classList.toggle("hidden", !(working && c.own));
     $("composer-box").classList.toggle("working", working);
     $("composer-part").classList.toggle("oc-wr-working", working);
@@ -3596,7 +3598,8 @@ window.OC_MP_EXTERNAL_CSS = true;
   async function sendText(text, fromComposer) {
     const input = $("composer-input");
     const owner = viewToken(), flight = flightKey();
-    if (!text || sendsInFlight.has(flight) || (owner.key && (!actionView(owner) || S.chat.active))) return;
+    if (!text || sendsInFlight.has(flight) || (owner.key && !actionView(owner))) return;
+    const isSteer = !!(owner.key && S.chat && S.chat.active && S.chat.own);
     { const kind = secretKind(text); if (kind && !(await wrConfirm("要发送的内容里像有" + kind + "。\n对话会保存在电脑上并发给模型服务商；密钥/令牌一旦发出就应当视为已泄露。\n\n仍然发送？"))) { status("已取消发送：请先删掉里面的密钥/令牌"); return; } }
     sendsInFlight.add(flight); updateComposer();
     const model = chosenModel();
@@ -3605,10 +3608,10 @@ window.OC_MP_EXTERNAL_CSS = true;
         const key = S.chatKey;
         if (fromComposer) { input.value = ""; autosize(); }
         let r;
-        try { r = await api("sessions/" + key + "/send", { method: "POST", body: { text, model } }); }
+        try { r = await api("sessions/" + key + "/send", { method: "POST", body: { text, model, ...(isSteer ? { steer: true } : {}) } }); }
         catch (e) { if (fromComposer && sameView(owner) && !input.value) { input.value = text; autosize(); } throw e; }
         if (!sameView(owner)) return;
-        stick = true; status(r?.key ? "已发送到电脑" : "已发送；目标会话标识尚未同步，未切换对话。");
+        stick = true; status(isSteer ? "已插话发送，等待当前步骤交接" : r?.key ? "已发送到电脑" : "已发送；目标会话标识尚未同步，未切换对话。");
         // 电脑上接着生成的是另一个会话（例如另起的「· 恢复」会话）：跟过去，停在聊天里
         if (r && r.key && r.key !== key && S.chatKey === key) { openChat(r.key, { keep: true }); loadChats(); }
       } else {

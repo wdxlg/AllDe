@@ -419,7 +419,10 @@ function ocPushAssistantHistory(result, turn) {
   }
   const response = Array.isArray(turn?.response) ? turn.response : [];
   const plainAnswer = response.filter((part) => !(part && typeof part === "object" && (part.toolSpecificData || part.kind === "thinking" || part.kind === "toolInvocationSerialized"))).map(responsePartText).filter(Boolean).join("\n").replace(/\r\n/g, "\n").replace(/\r/g, "\n").trim();
-  const isCanceledOrUnfinished = Boolean(turn?.result?.metadata?.canceled === true || (!plainAnswer && response.some((p) => p && typeof p === "object" && (p.kind === "toolInvocationSerialized" || p.toolSpecificData || p.toolId))));
+  const hasToolParts = response.some((p) => p && typeof p === "object" && (p.kind === "toolInvocationSerialized" || p.toolSpecificData || p.toolId));
+  const hasThinkingParts = response.some((p) => p && typeof p === "object" && p.kind === "thinking");
+  const metadataDiscarded = turn?.result?.metadata?.allde !== true;
+  const isCanceledOrUnfinished = Boolean(turn?.result?.metadata?.canceled === true || (metadataDiscarded && (hasToolParts || hasThinkingParts || Boolean(plainAnswer))) || (!plainAnswer && (hasToolParts || hasThinkingParts)));
   // replay-fix-20261208 + cancel-summary-20261226: 失败/中断轮次没有 alldeReplay：
   // 若被中断且工具回放体积过大，改用紧凑中断摘要（≤2.2KB），避免撑爆历史预算被整段驱逐导致下一轮失忆重跑。
   const toolReplay = turn?.result?.metadata?.alldeToolReplay;
@@ -433,7 +436,7 @@ function ocPushAssistantHistory(result, turn) {
       }
     }
     const failed = turn?.result?.errorDetails?.message;
-    const cancelNote = turn?.result?.metadata?.canceled === true ? "[This turn was interrupted by the user before finishing. Address the user's follow-up directly instead of restarting from scratch.]" : "";
+    const cancelNote = isCanceledOrUnfinished ? "[This turn was interrupted by the user before finishing. Continue seamlessly from where it stopped or address the user's follow-up directly instead of restarting from scratch.]" : "";
     const tail = [plainAnswer, failed ? `[This turn stopped with an error: ${String(failed).slice(0, 300)}]` : "", cancelNote].filter(Boolean).join("\n\n");
     result.push({ role: "assistant", content: plainAnswer || ocCompactInterruptedTurnSummary(turn) || "(empty answer)", replay: [...toolReplay.messages, ...tail ? [{ role: "assistant", content: tail }] : []], replayModel: typeof toolReplay.model === "string" ? toolReplay.model : void 0 });
     return;
@@ -444,6 +447,10 @@ function ocPushAssistantHistory(result, turn) {
     const compact = ocCompactInterruptedTurnSummary(turn);
     if (compact) {
       result.push({ role: "assistant", content: compact });
+      return;
+    }
+    if (turn?.result?.metadata?.canceled === true) {
+      result.push({ role: "assistant", content: "[This turn was stopped by the user before any output was produced.]" });
       return;
     }
   }
