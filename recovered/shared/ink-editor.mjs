@@ -44,12 +44,13 @@
     svg{width:16px;height:16px;stroke:currentColor;stroke-width:1.45;stroke-linecap:round;stroke-linejoin:round;fill:none}
     :host{color-scheme:light dark;min-width:0;min-height:0;isolation:isolate}
     article{flex:1 1 0;min-width:0;min-height:0;display:flex;overflow:auto;overscroll-behavior:contain;contain:strict;background:color-mix(in srgb,var(--paper) 92%,#777)}
-    article,output{scrollbar-width:thin;scrollbar-color:var(--vscode-scrollbarSlider-background,#8887) transparent}
-    article:hover{scrollbar-color:var(--vscode-scrollbarSlider-hoverBackground,#888a) transparent}
     article.fitted{overflow:hidden;scrollbar-width:none}
-    article::-webkit-scrollbar,output::-webkit-scrollbar{width:7px;height:7px;background:transparent}
-    article::-webkit-scrollbar-thumb,output::-webkit-scrollbar-thumb{background:var(--vscode-scrollbarSlider-background,#85858566)}
-    article::-webkit-scrollbar-corner{background:transparent}
+    article::-webkit-scrollbar,output::-webkit-scrollbar{width:10px;height:10px;background:transparent}
+    article::-webkit-scrollbar-button,output::-webkit-scrollbar-button{display:none;width:0;height:0}
+    article::-webkit-scrollbar-track,article::-webkit-scrollbar-corner,output::-webkit-scrollbar-track,output::-webkit-scrollbar-corner{background:transparent;border:0}
+    article::-webkit-scrollbar-thumb,output::-webkit-scrollbar-thumb{min-height:24px;min-width:24px;border:2px solid transparent;border-radius:999px;background-clip:padding-box;background-color:var(--vscode-scrollbarSlider-background,rgba(121,121,121,.4))}
+    article::-webkit-scrollbar-thumb:hover,output::-webkit-scrollbar-thumb:hover{border-width:1px;background-color:var(--vscode-scrollbarSlider-hoverBackground,rgba(100,100,100,.7))}
+    article::-webkit-scrollbar-thumb:active,output::-webkit-scrollbar-thumb:active{border-width:1px;background-color:var(--vscode-scrollbarSlider-activeBackground,rgba(191,191,191,.4))}
     article.panning canvas{cursor:grab!important}article.panning:active canvas{cursor:grabbing!important}
     figure{flex:none;position:relative;margin:auto;box-shadow:0 0 0 1px var(--rule);background:repeating-conic-gradient(var(--paper) 0 25%,var(--bar) 0 50%) 0 0/16px 16px}
     canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair;user-select:none}
