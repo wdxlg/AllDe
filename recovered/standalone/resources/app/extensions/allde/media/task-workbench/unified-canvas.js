@@ -1450,21 +1450,26 @@
       if (miniFrozen) {
         ({ x1, y1, k, ox, oy } = miniFrozen);
       } else {
-        // 锚定画布内容包围盒（留出呼吸边距），避免把当前视口 vw 并入包围盒导致蓝框贴死边缘、拖动画布时蓝框不动
+        // 锚定画布内容中心，并保证小地图世界跨度始终明显大于当前视口 vw，
+        // 避免单节点/缩小时蓝框超出 180×116 被四边裁掉导致“中间移动不动”的死区
         const cx1 = Math.min(...all.map(p => p.x));
         const cy1 = Math.min(...all.map(p => p.y));
         const cx2 = Math.max(...all.map(p => p.x + p.w));
         const cy2 = Math.max(...all.map(p => p.y + p.h));
+        const ccx = (cx1 + cx2) / 2;
+        const ccy = (cy1 + cy2) / 2;
         const cw = Math.max(240, cx2 - cx1);
         const ch = Math.max(160, cy2 - cy1);
-        const padX = Math.max(180, cw * 0.3);
-        const padY = Math.max(140, ch * 0.3);
-        x1 = cx1 - padX;
-        y1 = cy1 - padY;
-        let x2 = cx2 + padX;
-        let y2 = cy2 + padY;
-        // 仅当视口完全拖出内容区时才适度扩展，保证能看清当前位置并点回内容区
-        if (vw.x + vw.w < x1 || vw.x > x2 || vw.y + vw.h < y1 || vw.y > y2) {
+        const baseW = Math.max(cw + Math.max(180, cw * 0.3) * 2, (r.width || 800) * 1.8);
+        const baseH = Math.max(ch + Math.max(140, ch * 0.3) * 2, (r.height || 500) * 1.8);
+        const spanW = Math.max(baseW, vw.w * 1.65);
+        const spanH = Math.max(baseH, vw.h * 1.65);
+        x1 = ccx - spanW / 2;
+        y1 = ccy - spanH / 2;
+        let x2 = ccx + spanW / 2;
+        let y2 = ccy + spanH / 2;
+        // 仅当视口几乎完全拖出小地图视野时才适度扩展，确保不丢失当前位置
+        if (vw.x + vw.w < x1 + 40 || vw.x > x2 - 40 || vw.y + vw.h < y1 + 40 || vw.y > y2 - 40) {
           x1 = Math.min(x1, vw.x - 60);
           y1 = Math.min(y1, vw.y - 60);
           x2 = Math.max(x2, vw.x + vw.w + 60);
@@ -7493,30 +7498,6 @@
         }
         body.append(errBox);
 
-        const left = document.createElement('div');
-        left.className = 'uc-ask-foot-left';
-        if (typeof onOpenChat === 'function') {
-          const openBtn = document.createElement('button');
-          openBtn.type = 'button';
-          openBtn.className = 'uc-ask-btn';
-          openBtn.textContent = '打开对话';
-          openBtn.onclick = () => { if (!isDock) onClose?.(); onOpenChat(); };
-          left.append(openBtn);
-        }
-        if (typeof onSkipQuestion === 'function') {
-          const skipBtn = document.createElement('button');
-          skipBtn.type = 'button';
-          skipBtn.className = 'uc-ask-btn';
-          skipBtn.textContent = '跳过';
-          skipBtn.onclick = async () => {
-            setError('');
-            setBusy(true);
-            try { await onSkipQuestion({ item }); onClose?.(); }
-            catch (err) { setBusy(false); setError(err?.message || String(err)); }
-          };
-          left.append(skipBtn);
-        }
-
         const right = document.createElement('div');
         right.className = 'uc-ask-foot-right';
         if (idx > 0) {
@@ -7530,13 +7511,14 @@
         const nextBtn = document.createElement('button');
         nextBtn.type = 'button';
         nextBtn.className = 'uc-ask-btn primary';
-        nextBtn.textContent = idx < qs.length - 1 ? '下一题' : '提交回答';
+        nextBtn.textContent = idx < qs.length - 1 ? '下一题' : '提交';
         nextBtn.onclick = () => {
           if (idx < qs.length - 1) { idx++; paint(); }
           else void submitAll();
         };
         right.append(nextBtn);
-        foot.append(left, right);
+        foot.style.justifyContent = 'flex-end';
+        foot.append(right);
       };
       paint();
     } else if (kind === 'followup') {
@@ -7570,25 +7552,16 @@
       };
       body.append(ta, errBox);
 
-      const left = document.createElement('div');
-      left.className = 'uc-ask-foot-left';
-      if (typeof onOpenChat === 'function') {
-        const openBtn = document.createElement('button');
-        openBtn.type = 'button';
-        openBtn.className = 'uc-ask-btn';
-        openBtn.textContent = '打开对话';
-        openBtn.onclick = () => { if (!isDock) onClose?.(); onOpenChat(); };
-        left.append(openBtn);
-      }
       const right = document.createElement('div');
       right.className = 'uc-ask-foot-right';
       const sendBtn = document.createElement('button');
       sendBtn.type = 'button';
       sendBtn.className = 'uc-ask-btn primary';
-      sendBtn.textContent = '直接回答';
+      sendBtn.textContent = '提交';
       sendBtn.onclick = () => void doReply();
       right.append(sendBtn);
-      foot.append(left, right);
+      foot.style.justifyContent = 'flex-end';
+      foot.append(right);
       if (!isDock) setTimeout(() => { try { ta.focus(); } catch {} }, 0);
     } else {
       const qEl = document.createElement('div');
@@ -7612,18 +7585,8 @@
         catch (err) { setBusy(false); setError(err?.message || String(err)); }
       };
 
-      const left = document.createElement('div');
-      left.className = 'uc-ask-foot-left';
-      if (typeof onOpenChat === 'function') {
-        const openBtn = document.createElement('button');
-        openBtn.type = 'button';
-        openBtn.className = 'uc-ask-btn';
-        openBtn.textContent = '打开对话';
-        openBtn.onclick = () => { if (!isDock) onClose?.(); onOpenChat(); };
-        left.append(openBtn);
-      }
-      const right = document.createElement('div');
-      right.className = 'uc-ask-foot-right';
+      const actions = document.createElement('div');
+      actions.className = 'uc-ask-foot-left';
       if (item.customOptions && Array.isArray(item.options) && item.options.length) {
         for (const o of item.options.slice(0, 6)) {
           const b = document.createElement('button');
@@ -7631,30 +7594,32 @@
           b.className = 'uc-ask-btn ' + (o.kind === 'deny' ? 'danger' : 'primary');
           b.textContent = o.label || o.id;
           b.onclick = () => void runConfirm({ allow: o.kind !== 'deny', decision: o.kind === 'deny' ? 'deny' : 'allow_once', option: o.id });
-          right.append(b);
+          actions.append(b);
         }
       } else {
+        const allowBtn = document.createElement('button');
+        allowBtn.type = 'button';
+        allowBtn.className = 'uc-ask-btn primary';
+        allowBtn.textContent = '允许一次';
+        allowBtn.onclick = () => void runConfirm({ allow: true, decision: 'allow_once' });
+        actions.append(allowBtn);
+        if (item.canAlwaysAllow || item.source === 'broker') {
+          const alwaysBtn = document.createElement('button');
+          alwaysBtn.type = 'button';
+          alwaysBtn.className = 'uc-ask-btn primary';
+          alwaysBtn.textContent = '始终允许';
+          alwaysBtn.onclick = () => void runConfirm({ allow: true, alwaysAllow: true, decision: item.source === 'broker' ? 'allow_session' : 'allow_always' });
+          actions.append(alwaysBtn);
+        }
         const denyBtn = document.createElement('button');
         denyBtn.type = 'button';
         denyBtn.className = 'uc-ask-btn danger';
         denyBtn.textContent = '拒绝';
         denyBtn.onclick = () => void runConfirm({ allow: false, decision: 'deny' });
-        const allowBtn = document.createElement('button');
-        allowBtn.type = 'button';
-        allowBtn.className = 'uc-ask-btn primary';
-        allowBtn.textContent = '允许本次';
-        allowBtn.onclick = () => void runConfirm({ allow: true, decision: 'allow_once' });
-        right.append(denyBtn, allowBtn);
-        if (item.source === 'broker') {
-          const sessBtn = document.createElement('button');
-          sessBtn.type = 'button';
-          sessBtn.className = 'uc-ask-btn';
-          sessBtn.textContent = '同类免问';
-          sessBtn.onclick = () => void runConfirm({ allow: true, decision: 'allow_session' });
-          right.insertBefore(sessBtn, allowBtn);
-        }
+        actions.append(denyBtn);
       }
-      foot.append(left, right);
+      foot.style.justifyContent = 'flex-start';
+      foot.append(actions);
     }
   }
 
@@ -7722,6 +7687,7 @@
         item.title || '',
         item.message || '',
         item.text || '',
+        item.canAlwaysAllow ? '1' : '0',
         qPart,
         optPart
       ].join('::');

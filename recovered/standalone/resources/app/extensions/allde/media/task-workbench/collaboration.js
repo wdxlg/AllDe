@@ -247,8 +247,8 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
         await act('teamRespondInteraction',{source:item.source||'broker',interactionId:item.id,sessionResource:item.sessionResource||'',channel:targetCh,allow:false,payload:{skipped:true}});
         notice(`已跳过「${m.name}」的提问`);
       },
-      onConfirm:async({allow,decision,option})=>{
-        await act('teamRespondInteraction',{source:item.source||'broker',interactionId:item.id,sessionResource:item.sessionResource||'',channel:targetCh,allow:allow!==false,...(typeof option==='string'?{option}:{}),payload:{decision:decision||(allow!==false?'allow_once':'deny')}});
+      onConfirm:async({allow,alwaysAllow,decision,option})=>{
+        await act('teamRespondInteraction',{source:item.source||'broker',interactionId:item.id,sessionResource:item.sessionResource||'',channel:targetCh,allow:allow!==false,...(alwaysAllow===true||decision==='allow_always'||decision==='allow_session'?{alwaysAllow:true}:{}),...(typeof decision==='string'?{decision}:{}),...(typeof option==='string'?{option}:{}),payload:{decision:decision||(allow!==false?'allow_once':'deny')}});
         notice(allow!==false?`已确认「${m.name}」的请求`:`已拒绝「${m.name}」的请求`);
       },
       onReply:async({text})=>{
@@ -1452,9 +1452,11 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     if(miniFrozen){({x1,y1,k,ox,oy}=miniFrozen);}
     else{
       const cx1=Math.min(...all.map(p=>p.x)),cy1=Math.min(...all.map(p=>p.y)),cx2=Math.max(...all.map(p=>p.x+p.w)),cy2=Math.max(...all.map(p=>p.y+p.h));
-      const cw=Math.max(240,cx2-cx1),ch=Math.max(160,cy2-cy1),padX=Math.max(180,cw*0.3),padY=Math.max(140,ch*0.3);
-      x1=cx1-padX;y1=cy1-padY;let x2=cx2+padX,y2=cy2+padY;
-      if(vw.x+vw.w<x1||vw.x>x2||vw.y+vw.h<y1||vw.y>y2){x1=Math.min(x1,vw.x-60);y1=Math.min(y1,vw.y-60);x2=Math.max(x2,vw.x+vw.w+60);y2=Math.max(y2,vw.y+vw.h+60);}
+      const ccx=(cx1+cx2)/2,ccy=(cy1+cy2)/2,cw=Math.max(240,cx2-cx1),ch=Math.max(160,cy2-cy1);
+      const baseW=Math.max(cw+Math.max(180,cw*0.3)*2,(r.width||800)*1.8),baseH=Math.max(ch+Math.max(140,ch*0.3)*2,(r.height||500)*1.8);
+      const spanW=Math.max(baseW,vw.w*1.65),spanH=Math.max(baseH,vw.h*1.65);
+      x1=ccx-spanW/2;y1=ccy-spanH/2;let x2=ccx+spanW/2,y2=ccy+spanH/2;
+      if(vw.x+vw.w<x1+40||vw.x>x2-40||vw.y+vw.h<y1+40||vw.y>y2-40){x1=Math.min(x1,vw.x-60);y1=Math.min(y1,vw.y-60);x2=Math.max(x2,vw.x+vw.w+60);y2=Math.max(y2,vw.y+vw.h+60);}
       k=Math.min(MINI_W/Math.max(1,x2-x1),MINI_H/Math.max(1,y2-y1));ox=(MINI_W-(x2-x1)*k)/2;oy=(MINI_H-(y2-y1)*k)/2;miniMap={x1,y1,k,ox,oy};
     }
     const g=$('tc-mini-nodes'),existing=g.children;let ri=0;const acq=()=>{if(ri<existing.length)return existing[ri++];const created=svg('rect',{rx:1.5});g.append(created);ri++;return created;};
