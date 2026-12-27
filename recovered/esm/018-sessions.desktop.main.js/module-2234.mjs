@@ -1004,14 +1004,13 @@ var ChatOcArtifactsContentPart = class extends Disposable {
     this._htmlCollapsedKeys = /* @__PURE__ */ new Set();
     this._artifactsExpanded = false;
     this._changesExpanded = false;
-    this._webSourcesCollapsed = false;
+    this._webSourcesCollapsed = true;
     this._webSourcesShowAll = false;
     this._relatedCollapsed = false;
     this._relatedExpanded = false;
     this._artifacts = [];
     this._relatedFiles = [];
     this._edits = Array.isArray(content2.edits) ? content2.edits : [];
-    this._changesExpanded = this._edits.length > 0 && this._edits.length <= 10;
     this._presented = Array.isArray(content2.artifacts) ? content2.artifacts : [];
     this._webSources = Array.isArray(content2.webSources) ? content2.webSources : [];
     this._relatedUris = Array.isArray(content2.relatedUris) ? content2.relatedUris : [];

@@ -1065,14 +1065,24 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
   const stepCursorsById = /* @__PURE__ */ new Map();
   const trackEdits = vscode19.workspace.getConfiguration("allde.chat").get("trackEdits", true) !== false;
   const writeTools = new Set(["apply_patch", "write_files", "write_file", "edit_file", "create_file"]);
-  const readOnlyTools = new Set(["read_files", "read_file", "view_file", "search_files", "find_files", "list_directory", "get_diagnostics", "lsp", "get_command_output", "wait_result", "cancel_command", "list_skills", "tool_search", "tool_describe", "start", "bridge_memory_recall", "bridge_memory_search", "web_search", "fetch_url", "set_todos", "update_plan", "report_progress", "progress_widget", "ask_user", "bridge_ask_user", "present_files", "workspace_changes", "allde_ai_chat", "handoff"]);
+  const readOnlyTools = new Set(["read_files", "read_file", "view_file", "search_files", "find_files", "list_directory", "get_diagnostics", "lsp", "get_command_output", "wait_result", "cancel_command", "list_skills", "skill", "load_skill", "get_skill_resources", "list_agents", "wait_agent", "interrupt_agent", "list_subagent_models", "send_message", "allde_control", "glob", "grep", "ls", "list_dir", "cat", "web_fetch", "webfetch", "fetch_page", "send_notification", "tool_search", "tool_describe", "start", "bridge_memory_recall", "bridge_memory_search", "web_search", "fetch_url", "set_todos", "update_plan", "report_progress", "progress_widget", "ask_user", "bridge_ask_user", "present_files", "workspace_changes", "allde_ai_chat", "handoff"]);
   const shellToolNames = new Set(["run_command", "allde_run_command", "bash", "sh", "terminal", "exec"]);
-  const shellMutationCmdRe = /\b(?:node\s+(?:--test|scripts\/|\S+\.(?:c?m?js|ts))|python(?:3)?\s+\S+|powershell|pwsh|sed\s+-i|perl\s+-i|git\s+(?:commit|apply|cherry-pick|merge|revert|checkout|restore|reset|stash|mv|rm)|Set-Content\b|Out-File\b|Add-Content\b|Remove-Item\b|Move-Item\b|Copy-Item\b|New-Item\b|fs\.(?:writeFile|appendFile|rm|unlink|rename|copyFile|mkdir|truncate|createWriteStream)|writeFileSync|appendFileSync|unlinkSync|rmSync|renameSync|copyFileSync|mv\s|cp\s|rm\s|tee\b|touch\b|mkdir\b)\b/i;
+  const subagentMutationTools = new Set(["subagent", "subagent_fork", "spawn_agent", "delegate_agent"]);
+  const explicitMutationToolRe = /(?:^|[_:-])(?:write|edit|patch|create|delete|remove|rename|move|replace|apply)(?:$|[_:-])/i;
+  const gitHeadMutationRe = /\bgit\s+(?:commit|apply|cherry-pick|merge|revert|pull|rebase)\b/i;
+  const shellMutationCmdRe = /\b(?:node\s+(?:--test|scripts\/|\S+\.(?:c?m?js|ts))|python(?:3)?\s+\S+|sed\s+-i|perl\s+-i|git\s+(?:commit|apply|cherry-pick|merge|revert|checkout|restore|reset|stash|mv|rm)|Set-Content\b|Out-File\b|Add-Content\b|Remove-Item\b|Move-Item\b|Copy-Item\b|New-Item\b|fs\.(?:writeFile|appendFile|rm|unlink|rename|copyFile|mkdir|truncate|createWriteStream)|writeFileSync|appendFileSync|unlinkSync|rmSync|renameSync|copyFileSync|mv\s|cp\s|rm\s|tee\b|touch\b|mkdir\b)\b/i;
+  const mutatedRepoKeys = /* @__PURE__ */ new Set();
   let writeReported = false;
   let shellMutationRan = false;
+  let gitHeadMutationRan = false;
+  let subagentMutationRan = false;
   let mayHaveMutated = false;
   let lastLiveSig = "";
   const normKey = (fsP) => String(fsP || "").replace(/\\/g, "/").replace(/^\/([a-z]:\/)/i, "$1").toLowerCase();
+  const bareToolName = (name) => {
+    const raw = String(name || "").trim();
+    return raw.includes(":") ? raw.slice(raw.lastIndexOf(":") + 1) : raw;
+  };
   const stripQuotes = (s) => {
     const str = String(s ?? "");
     let out = "", q = "";
@@ -1100,7 +1110,7 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
     return /(?:^|[^0-9&>])>>?(?!=)/.test(unquoted);
   };
   const isStepPossiblyMutating = (name, a) => {
-    const t = String(name || "").trim();
+    const t = bareToolName(name);
     if (!t || readOnlyTools.has(t)) return false;
     if (t === "bridge_batch" && Array.isArray(a?.calls)) {
       return a.calls.some((step) => isStepPossiblyMutating(step?.tool ?? step?.name, step?.arguments ?? step?.args));
@@ -1112,7 +1122,8 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
       const cmd = String(a?.command ?? a?.cmd ?? "");
       return Boolean(cmd && isShellMutationCmd(cmd));
     }
-    return true;
+    if (writeTools.has(t) || presentationKind(t) === "edit" || subagentMutationTools.has(t)) return true;
+    return explicitMutationToolRe.test(t);
   };
   const parseArgsObj = (rawInput, rawArgs) => {
     if (rawInput && typeof rawInput === "object") return rawInput;
@@ -1207,7 +1218,7 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
     lastLiveSig = sig;
     try { onUpdate(st); } catch {}
   };
-  const captureStepCursor = (repoRoot) => {
+  const captureStepCursor = (repoRoot, gitHeadMutation = false) => {
     if (!repoRoot) return void 0;
     try {
       const headRes = ocGitExecChecked(repoRoot, ["rev-parse", "--verify", "HEAD"], 2000);
@@ -1230,7 +1241,7 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
         const n = wtNum.get(rel);
         meta.set(rel, { xy, mtimeMs, size, added: n?.added ?? 0, removed: n?.removed ?? 0 });
       }
-      return { repoRoot, head, meta, beforePaths };
+      return { repoRoot, head, meta, beforePaths, gitHeadMutation: Boolean(gitHeadMutation) };
     } catch {
       return void 0;
     }
@@ -1241,24 +1252,26 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
     const basePaths = baselines.get(normKey(repoRoot))?.prePaths;
     let changed = false;
     try {
-      const afterHead = ocGitExecLines(repoRoot, ["rev-parse", "--verify", "HEAD"], 1500).trim();
-      if (beforeHead && afterHead && beforeHead !== afterHead) {
-        const commitNum = ocParseGitNumstat(ocGitExecLines(repoRoot, ["diff", "--numstat", beforeHead, afterHead], 3000));
-        const nameSt = ocGitExecLines(repoRoot, ["diff", "--name-status", beforeHead, afterHead], 3000);
-        for (const ln of nameSt.split(/\r?\n/)) {
-          const m = /^([AMDRTC])\d*\t(.+)$/.exec(ln.trim());
-          if (!m) continue;
-          const rel = m[2].split("\t").pop().trim().replace(/\\/g, "/");
-          if (!rel || OC_NOISY_CHANGE_PATH_RE.test(rel)) continue;
-          const abs = import_node_path_mm.default.join(repoRoot, rel);
-          const k = normKey(abs);
-          if (reportedFsPaths.has(k)) continue;
-          const st = commitNum.get(rel) || { added: 0, removed: 0 };
-          if (st.added + st.removed <= 0) continue;
-          const prev = extraChanges.get(k);
-          if (!prev || prev.added < st.added || prev.removed < st.removed) {
-            extraChanges.set(k, { path: rel, absolutePath: abs, added: Math.max(prev?.added ?? 0, st.added), removed: Math.max(prev?.removed ?? 0, st.removed) });
-            changed = true;
+      if (cursor.gitHeadMutation === true) {
+        const afterHead = ocGitExecLines(repoRoot, ["rev-parse", "--verify", "HEAD"], 1500).trim();
+        if (beforeHead && afterHead && beforeHead !== afterHead) {
+          const commitNum = ocParseGitNumstat(ocGitExecLines(repoRoot, ["diff", "--numstat", beforeHead, afterHead], 3000));
+          const nameSt = ocGitExecLines(repoRoot, ["diff", "--name-status", beforeHead, afterHead], 3000);
+          for (const ln of nameSt.split(/\r?\n/)) {
+            const m = /^([AMDRTC])\d*\t(.+)$/.exec(ln.trim());
+            if (!m) continue;
+            const rel = m[2].split("\t").pop().trim().replace(/\\/g, "/");
+            if (!rel || OC_NOISY_CHANGE_PATH_RE.test(rel)) continue;
+            const abs = import_node_path_mm.default.join(repoRoot, rel);
+            const k = normKey(abs);
+            if (reportedFsPaths.has(k)) continue;
+            const st = commitNum.get(rel) || { added: 0, removed: 0 };
+            if (st.added + st.removed <= 0) continue;
+            const prev = extraChanges.get(k);
+            if (!prev || prev.added < st.added || prev.removed < st.removed) {
+              extraChanges.set(k, { path: rel, absolutePath: abs, added: Math.max(prev?.added ?? 0, st.added), removed: Math.max(prev?.removed ?? 0, st.removed) });
+              changed = true;
+            }
           }
         }
       }
@@ -1382,10 +1395,13 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
         version: 2,
         writeReported: Boolean(writeReported),
         shellMutationRan: Boolean(shellMutationRan),
+        gitHeadMutationRan: Boolean(gitHeadMutationRan),
+        subagentMutationRan: Boolean(subagentMutationRan),
         mayHaveMutated: Boolean(mayHaveMutated),
         receipts: [...receipts.entries()].slice(-200),
         extraChanges: [...extraChanges.entries()].slice(-200),
         reportedFsPaths: [...reportedFsPaths].slice(-400),
+        mutatedRepoKeys: [...mutatedRepoKeys].slice(0, 8),
         baselines: baseList.slice(0, 4)
       };
     },
@@ -1393,7 +1409,12 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
       if (!snap || typeof snap !== "object") return;
       if (snap.writeReported === true) writeReported = true;
       if (snap.shellMutationRan === true) shellMutationRan = true;
+      if (snap.gitHeadMutationRan === true) gitHeadMutationRan = true;
+      if (snap.subagentMutationRan === true) subagentMutationRan = true;
       if (snap.mayHaveMutated === true) mayHaveMutated = true;
+      if (Array.isArray(snap.mutatedRepoKeys)) {
+        for (const k of snap.mutatedRepoKeys) if (typeof k === "string" && k) mutatedRepoKeys.add(k);
+      }
       if (Array.isArray(snap.receipts)) {
         for (const entry of snap.receipts) {
           if (!Array.isArray(entry) || typeof entry[0] !== "string" || !Array.isArray(entry[1]) || receipts.has(entry[0])) continue;
@@ -1438,7 +1459,7 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
       return shellMutationRan;
     },
     hasPossibleMutation() {
-      return Boolean(writeReported || shellMutationRan || mayHaveMutated);
+      return Boolean(shellMutationRan || subagentMutationRan || (mayHaveMutated && receipts.size === 0));
     },
     recordExtraChanges(items) {
       if (!trackEdits || !Array.isArray(items)) return;
@@ -1499,26 +1520,54 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
         if (callArgsById.size > 300) callArgsById.delete(callArgsById.keys().next().value);
       }
       if (isStepPossiblyMutating(tName, args)) mayHaveMutated = true;
-      const checkMutatingShell = (name, a) => {
-        if (!shellToolNames.has(name)) return null;
-        const cmd = String(a?.command ?? a?.cmd ?? "");
-        if (!cmd || !isShellMutationCmd(cmd)) return null;
-        return typeof a?.cwd === "string" && a.cwd.trim() ? a.cwd.trim() : "";
+      const markMutatedRepo = (cand) => {
+        const target = cand || rootUri?.fsPath || [...baselines.values()][0]?.repoRoot || "";
+        const repoRoot = target ? api.ensureBaseline(target) : "";
+        if (repoRoot) mutatedRepoKeys.add(normKey(repoRoot));
+        return repoRoot;
       };
-      let mutCwd = null;
-      if (tName === "bridge_batch" && Array.isArray(args?.calls)) {
-        for (const step of args.calls) {
-          const hit = checkMutatingShell(step?.tool ?? step?.name, step?.arguments ?? step?.args);
-          if (hit !== null) { mutCwd = hit || mutCwd || ""; break; }
+      let shellHit = null;
+      const inspectStep = (name, a) => {
+        const t = bareToolName(name);
+        if (!t || readOnlyTools.has(t)) return;
+        if (t === "bridge_batch" && Array.isArray(a?.calls)) {
+          for (const step of a.calls) inspectStep(step?.tool ?? step?.name, step?.arguments ?? step?.args);
+          return;
         }
-      } else {
-        mutCwd = checkMutatingShell(tName, args);
-      }
-      if (mutCwd !== null && id) {
-        shellMutationRan = true;
-        const cand = mutCwd || rootUri?.fsPath || [...baselines.values()][0]?.repoRoot || "";
-        const repoRoot = cand ? api.ensureBaseline(cand) : "";
-        const cursor = repoRoot ? captureStepCursor(repoRoot) : void 0;
+        if (t === "tool_call" && typeof a?.name === "string") {
+          inspectStep(a.name, a.arguments);
+          return;
+        }
+        if (shellToolNames.has(t)) {
+          const cmd = String(a?.command ?? a?.cmd ?? "");
+          if (!cmd || !isShellMutationCmd(cmd)) return;
+          const cwd = typeof a?.cwd === "string" && a.cwd.trim() ? a.cwd.trim() : "";
+          const gitHead = gitHeadMutationRe.test(cmd);
+          if (gitHead) gitHeadMutationRan = true;
+          shellMutationRan = true;
+          const repoRoot = markMutatedRepo(cwd);
+          if (!shellHit) {
+            shellHit = { repoRoot, gitHead };
+          } else {
+            if (!shellHit.repoRoot && repoRoot) shellHit.repoRoot = repoRoot;
+            if (gitHead) shellHit.gitHead = true;
+          }
+          return;
+        }
+        if (subagentMutationTools.has(t)) {
+          subagentMutationRan = true;
+          const cand = typeof a?.cwd === "string" && a.cwd.trim() ? a.cwd.trim() : "";
+          markMutatedRepo(cand);
+          return;
+        }
+        if (!writeTools.has(t) && (presentationKind(t) === "edit" || explicitMutationToolRe.test(t))) {
+          const cand = typeof a?.cwd === "string" && a.cwd.trim() ? a.cwd.trim() : typeof a?.path === "string" && a.path.trim() ? a.path.trim() : "";
+          markMutatedRepo(cand);
+        }
+      };
+      inspectStep(tName, args);
+      if (shellHit && id && shellHit.repoRoot) {
+        const cursor = captureStepCursor(shellHit.repoRoot, shellHit.gitHead);
         if (cursor) {
           stepCursorsById.set(id, cursor);
           if (stepCursorsById.size > 80) stepCursorsById.delete(stepCursorsById.keys().next().value);
@@ -1555,24 +1604,27 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
     },
     collectUnreported() {
       const found = /* @__PURE__ */ new Map();
-      for (const { repoRoot, head: beforeHead, preMeta, prePaths } of baselines.values()) {
+      for (const [baseKey, { repoRoot, head: beforeHead, preMeta, prePaths }] of baselines.entries()) {
+        if (!mutatedRepoKeys.has(baseKey)) continue;
         try {
-          const afterHead = ocGitExecLines(repoRoot, ["rev-parse", "--verify", "HEAD"], 2000).trim();
-          if (beforeHead && afterHead && beforeHead !== afterHead) {
-            const commitNum = ocParseGitNumstat(ocGitExecLines(repoRoot, ["diff", "--numstat", beforeHead, afterHead], 3500));
-            const nameSt = ocGitExecLines(repoRoot, ["diff", "--name-status", beforeHead, afterHead], 3500);
-            for (const ln of nameSt.split(/\r?\n/)) {
-              const m = /^([AMDRTC])\d*\t(.+)$/.exec(ln.trim());
-              if (!m) continue;
-              const code = m[1];
-              const rel = m[2].split("\t").pop().trim().replace(/\\/g, "/");
-              if (!rel || OC_NOISY_CHANGE_PATH_RE.test(rel)) continue;
-              const abs = import_node_path_mm.default.join(repoRoot, rel);
-              const k = normKey(abs);
-              if (reportedFsPaths.has(k)) continue;
-              const st = commitNum.get(rel) || { added: 0, removed: 0 };
-              const action = code === "A" ? "added" : code === "D" ? "deleted" : "updated";
-              found.set(k, { path: rel, absolutePath: abs, action, added: st.added, removed: st.removed });
+          if (gitHeadMutationRan) {
+            const afterHead = ocGitExecLines(repoRoot, ["rev-parse", "--verify", "HEAD"], 2000).trim();
+            if (beforeHead && afterHead && beforeHead !== afterHead) {
+              const commitNum = ocParseGitNumstat(ocGitExecLines(repoRoot, ["diff", "--numstat", beforeHead, afterHead], 3500));
+              const nameSt = ocGitExecLines(repoRoot, ["diff", "--name-status", beforeHead, afterHead], 3500);
+              for (const ln of nameSt.split(/\r?\n/)) {
+                const m = /^([AMDRTC])\d*\t(.+)$/.exec(ln.trim());
+                if (!m) continue;
+                const code = m[1];
+                const rel = m[2].split("\t").pop().trim().replace(/\\/g, "/");
+                if (!rel || OC_NOISY_CHANGE_PATH_RE.test(rel)) continue;
+                const abs = import_node_path_mm.default.join(repoRoot, rel);
+                const k = normKey(abs);
+                if (reportedFsPaths.has(k)) continue;
+                const st = commitNum.get(rel) || { added: 0, removed: 0 };
+                const action = code === "A" ? "added" : code === "D" ? "deleted" : "updated";
+                found.set(k, { path: rel, absolutePath: abs, action, added: st.added, removed: st.removed });
+              }
             }
           }
           const postStatusRes = ocGitExecChecked(repoRoot, ["status", "--porcelain=v1", "-uall"], 3000);
