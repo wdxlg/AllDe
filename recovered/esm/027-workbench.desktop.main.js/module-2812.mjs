@@ -88,15 +88,15 @@ var OC_PERMISSION_CATEGORY_OF = /* @__PURE__ */ new Map([
 ]);
 // 无需权限的工具（与扩展 module-0140 的 OC_PERMISSION_ALWAYS_ALLOWED 一致）：读取文件、搜索与列目录、诊断与 LSP、读取记忆与技能、任务卡与计划，三种模式都允许；旧的类别 / 单工具设置忽略
 // 含反问用户的交互工具（bridge_ask_user / ask_user）、技能与只读查询工具，以及内置提问/待办工具，在只读模式下也始终放行且不额外弹出审批
-var OC_PERMISSION_ALWAYS_NAMES = /* @__PURE__ */ new Set(["get_command_output", "wait", "bridge_ask_user", "ask_user", "allde_control", "allde_ai_chat", "skill", "tool_search", "tool_describe", "web_search", "web_fetch", ...["read_files", "read_image", "present_files", "find_files", "search_files", "list_directory", "get_diagnostics", "lsp", "bridge_memory_recall", "bridge_memory_search", "bridge_memory_status", "bridge_memory_digest", "list_skills", "bridge_search_sessions", "list_workspace_tasks", "set_todos", "report_progress", "send_notification"]]);
+var OC_PERMISSION_ALWAYS_NAMES = /* @__PURE__ */ new Set(["get_command_output", "list_commands", "wait", "wait_for_event", "handoff", "start", "bridge_ask_user", "ask_user", "allde_control", "allde_ai_chat", "skill", "tool_search", "tool_describe", "web_search", "web_fetch", "bridge_get_collaboration", "bridge_get_execution", "bridge_list_messages", "bridge_get_tool_gates", "work_list", "work_get", "automation_list", "workflow_list", "workflow_get", "workflow_status", ...["read_files", "read_image", "present_files", "find_files", "search_files", "list_directory", "get_diagnostics", "lsp", "bridge_memory_recall", "bridge_memory_search", "bridge_memory_status", "bridge_memory_digest", "list_skills", "bridge_search_sessions", "list_workspace_tasks", "set_todos", "report_progress", "send_notification"]]);
 var OC_PERMISSION_BUILTIN_ALWAYS_IDS = /* @__PURE__ */ new Set(["vscode_askQuestions", "copilot_askQuestions", "ask_user", "AskUserQuestion", "request_user_input", "manage_todo_list", "bridge_ask_user", "allde_control", "allde_ai_chat"]);
 var OC_PERMISSION_MODE_DEFAULTS = {
-  ask: { danger: "ask", terminal: "ask", edit: "ask", screen: "allow", desktop: "ask", mcpConfig: "ask", alldeControl: "ask", alldeSensitive: "ask", mcp: "ask", other: "ask" },
+  ask: { danger: "ask", terminal: "ask", edit: "ask", screen: "allow", desktop: "ask", mcpConfig: "ask", alldeControl: "ask", alldeSensitive: "ask", mcp: "ask", other: "allow" },
   // allde-highrisk-autoallow-20261215: 自动允许下危险操作与大多数 AllDe 操控默认放行；规则/人设等核心配置（alldeSensitive）需全自动才自动允许
   auto: { danger: "allow", terminal: "allow", edit: "allow", screen: "allow", desktop: "allow", mcpConfig: "allow", alldeControl: "allow", alldeSensitive: "ask", mcp: "allow", other: "allow" },
   // 全自动：所有类别（含规则/人设等核心配置）默认放行
   fullAuto: { danger: "allow", terminal: "allow", edit: "allow", screen: "allow", desktop: "allow", mcpConfig: "allow", alldeControl: "allow", alldeSensitive: "allow", mcp: "allow", other: "allow" },
-  readonly: { danger: "deny", terminal: "deny", edit: "deny", screen: "deny", desktop: "deny", mcpConfig: "deny", alldeControl: "deny", alldeSensitive: "deny", mcp: "deny", other: "deny" }
+  readonly: { danger: "deny", terminal: "deny", edit: "deny", screen: "allow", desktop: "deny", mcpConfig: "deny", alldeControl: "deny", alldeSensitive: "deny", mcp: "deny", other: "deny" }
 };
 var OC_PERMISSION_CATEGORY_LABEL = { danger: "\u5371\u9669\u64cd\u4f5c", terminal: "\u7ec8\u7aef\u547d\u4ee4", edit: "\u4fee\u6539\u6587\u4ef6", screen: "\u5c4f\u5e55/\u6444\u50cf\u5934\u67e5\u770b", desktop: "\u684c\u9762\u63a7\u5236\uff08\u952e\u9f20/\u7a97\u53e3\uff09", mcpConfig: "\u914d\u7f6e MCP \u670d\u52a1\u5668", alldeControl: "AllDe \u64cd\u63a7\uff08\u56e2\u961f/\u753b\u5e03/\u84dd\u56fe/\u8bbe\u7f6e\uff09", alldeSensitive: "AllDe \u6838\u5fc3\u914d\u7f6e\uff08\u89c4\u5219/\u4eba\u8bbe/\u5b89\u5168\uff09", mcp: "MCP \u5de5\u5177" };
 var OC_PERMISSION_RANK = { allow: 0, ask: 1, deny: 2 };
@@ -182,6 +182,13 @@ function ocCommandAutoApproval(configurationService, parameters) {
   }
   return viaAllowlist ? "AllDe \u547d\u4ee4\u767d\u540d\u5355\uff1a\u81ea\u52a8\u5141\u8bb8" : "AllDe \u53ea\u8bfb\u547d\u4ee4\uff1a\u81ea\u52a8\u5141\u8bb8";
 }
+function ocIsReadOnlyCommand(rawCommand) {
+  const command = typeof rawCommand === "string" ? rawCommand.trim() : "";
+  if (!command || command.length > 2000 || /[\r\n]/.test(command)) return false;
+  const segments = ocSplitCommand(command);
+  if (!segments) return false;
+  return segments.every((words) => ocSegmentReadOnly(words));
+}
 // AllDe p27: 原决策改名为 Base，外层 ocToolPermissionDecision 叠加高风险检查
 function ocToolPermissionDecisionBase(configurationService, toolData, parameters) {
   if (!toolData) return void 0;
@@ -236,6 +243,12 @@ function ocToolPermissionDecisionBase(configurationService, toolData, parameters
     if (name === "run_command" && parameters && ocBase?.decision === "ask") {
       const ocAuto = ocCommandAutoApproval(configurationService, parameters);
       if (ocAuto) return { decision: "allow", reason: ocAuto };
+    }
+    if (name === "run_command" && mode === "readonly" && ocBase?.decision === "deny" && !ocNormalizePermission(categories.terminal)) {
+      if (ocIsReadOnlyCommand(parameters?.command)) {
+        return { decision: "allow", reason: "AllDe \u53ea\u8bfb\u6a21\u5f0f\uff1a\u653e\u884c\u53ea\u8bfb\u547d\u4ee4" };
+      }
+      return { decision: "deny", reason: "AllDe \u6743\u9650\u6a21\u5f0f\uff1a\u53ea\u8bfb\uff08\u4ec5\u5141\u8bb8\u53ea\u8bfb\u547d\u4ee4\u5982 git status/log/diff\u3001ls\u3001rg\u3001--version\uff1b\u5199\u5165\u6216\u590d\u5408\u547d\u4ee4\u5df2\u62e6\u622a\uff09" };
     }
     return ocBase;
   }

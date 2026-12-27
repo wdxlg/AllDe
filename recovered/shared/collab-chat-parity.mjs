@@ -1377,10 +1377,11 @@ export function classifyCollabToolCategory(name) {
   if (n.startsWith('custom__')) return 'custom';
   if (n.startsWith('ext__') || mcpServerOf(n) || /^mcp_/.test(n)) return 'mcp';
   const bare = n.split('__').pop();
-  if (/^desktop_|^see_now$/.test(bare)) return 'desktop';
+  if (/^see_now$|^desktop_(?:see|inspect|guide|prompt|wait)$/.test(bare)) return 'screen';
+  if (/^desktop_/.test(bare)) return 'desktop';
   if (['run_command', 'send_command_input', 'cancel_command'].includes(bare)) return 'command';
   if (['apply_patch', 'write_file', 'edit_file', 'create_file'].includes(bare)) return 'edit';
-  if (['team_inspect', 'read_files', 'read_image', 'find_files', 'search_files', 'codebase_search', 'list_directory', 'get_diagnostics', 'lsp', 'get_command_output', 'present_files', 'list_skills', 'skill', 'bridge_memory_brief', 'bridge_memory_recall', 'bridge_search_sessions', 'list_workspace_tasks'].includes(bare)) return 'read';
+  if (['team_inspect', 'read_files', 'read_image', 'find_files', 'search_files', 'codebase_search', 'list_directory', 'get_diagnostics', 'lsp', 'get_command_output', 'list_commands', 'present_files', 'list_skills', 'skill', 'tool_search', 'tool_describe', 'web_search', 'web_fetch', 'handoff', 'start', 'bridge_memory_brief', 'bridge_memory_recall', 'bridge_memory_search', 'bridge_memory_status', 'bridge_memory_digest', 'bridge_search_sessions', 'list_workspace_tasks', 'bridge_get_collaboration', 'bridge_get_execution', 'bridge_list_messages', 'bridge_get_tool_gates', 'work_list', 'work_get', 'automation_list', 'workflow_list', 'workflow_get', 'workflow_status'].includes(bare)) return 'read';
   if (['set_todos', 'update_plan', 'report_progress', 'send_notification', 'bridge_ask_user', 'wait', 'wait_for_event', 'subagent', 'subagent_fork', 'send_message', 'list_agents', 'wait_agent', 'interrupt_agent', 'list_subagent_models', 'allde_control', 'allde_ai_chat'].includes(bare)) return 'control';
   return toolCategory(n) || 'other';
 }
@@ -1404,13 +1405,13 @@ export async function collectCollabChatTools({ bridge, workspaceRoot, team, memb
     const nativeRule = permRules?.resolve?.(tool.name, cat, meta.via);
     if (member && !nativeRule) {
       if (cat === 'mcp' || cat === 'desktop') return;
-      if (member.readOnly === true && cat !== 'read' && cat !== 'control') return;
+      if (member.readOnly === true && cat !== 'read' && cat !== 'control' && cat !== 'screen') return;
     }
     // Per-channel permission rules check: explicit 'deny' removes tool from offer list
     const ruleDecision = nativeRule?.decision || permRules?.tools?.[tool.name] || permRules?.categories?.[cat] || '';
     if (ruleDecision === 'deny') return;
-    // Read-only mode: only offer read & control tools unless explicitly allowed by rule
-    if (permMode === 'readonly' && cat !== 'read' && cat !== 'control' && ruleDecision !== 'allow' && ruleDecision !== 'ask') {
+    // Read-only mode: only offer read, screen & control tools unless explicitly allowed by rule
+    if (permMode === 'readonly' && cat !== 'read' && cat !== 'control' && cat !== 'screen' && ruleDecision !== 'allow' && ruleDecision !== 'ask') {
       return;
     }
     seen.add(tool.name);
@@ -1470,6 +1471,7 @@ export async function buildCollabToolGroups({ bridge, workspaceRoot, team }) {
     edit: '编辑与补丁（内置）',
     command: '终端与命令（内置）',
     control: '计划、提问与记忆（内置）',
+    screen: '屏幕与窗口查看（内置）',
     desktop: '屏幕与桌面控制（内置）',
     custom: '项目自定义工具（.allde/tools）',
     other: '其他工具'

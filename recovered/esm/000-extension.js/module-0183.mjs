@@ -3,7 +3,7 @@
 // Original module marker: extensions/allde/src/runtime-client.ts
 import { SubagentChats } from "./subagent-chats.mjs";
 import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
-import { CHAT_BRIDGE_CONTROL_TOOL_NAMES, OC_PERMISSION_CATEGORY_LABELS, ocChatToolCategory, ocDangerDecision, ocDangerExplicit, ocDangerousToolCall, readOcChatPermissionSettings, resolveOcChatToolPermission, strictestOcPermission } from "./module-0140.mjs";
+import { CHAT_BRIDGE_CONTROL_TOOL_NAMES, OC_PERMISSION_CATEGORY_LABELS, isOcReadOnlyCommand, ocChatToolCategory, ocDangerDecision, ocDangerExplicit, ocDangerousToolCall, readOcChatPermissionSettings, resolveOcChatToolPermission, strictestOcPermission } from "./module-0140.mjs";
 import { fetchWithExtensionHostPolicyOnce } from "./module-0106.mjs";
 import { ocApprovalMatch, ocApprovalLearn, ocApprovalRefreshOwn, ocApprovalEnabled } from './oc-approval-rules.mjs';
 import { globalSkillsDirectory } from "./module-0025.mjs";
@@ -517,7 +517,11 @@ var RuntimeClient = class {
       const rows = calls.map((call) => {
         const tool = typeof call?.tool === "string" ? call.tool : "";
         const verdict = resolveOcChatToolPermission(settings, tool, { ...options, browserArgs: call.arguments });
-        return { tool, decision: verdict.decision === "own" ? "allow" : verdict.decision, category: verdict.category };
+        let resolvedDecision = verdict.decision === "own" ? "allow" : verdict.decision;
+        if (settings.mode === "readonly" && tool === "run_command" && resolvedDecision === "deny" && verdict.source === "mode" && isOcReadOnlyCommand(call?.arguments?.command)) {
+          resolvedDecision = "allow";
+        }
+        return { tool, decision: resolvedDecision, category: verdict.category };
       });
       decision = strictestOcPermission(rows.map((row) => row.decision));
       blocked = rows.filter((row) => row.decision === decision).map((row) => row.tool).join(", ") || name;
@@ -526,6 +530,9 @@ var RuntimeClient = class {
     } else {
       const verdict = resolveOcChatToolPermission(settings, name, options);
       decision = verdict.decision === "own" ? "allow" : verdict.decision;
+      if (settings.mode === "readonly" && name === "run_command" && decision === "deny" && verdict.source === "mode" && isOcReadOnlyCommand(args?.command)) {
+        decision = "allow";
+      }
       ({ message: message2, detail } = this.ocApprovalText(name, args));
     }
     if (decision === "deny") {

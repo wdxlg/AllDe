@@ -5133,7 +5133,8 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         }
         // bridge_batch 本身不单独设权限：调用时按其中每一项的权限取最严格者（runtime-client），只读模式下仍可批量执行只读子调用
         const verdict = name === "bridge_batch" ? { decision: "allow" } : resolveOcChatToolPermission(ocPermission, name, { mcp: ocMcpNames.has(name), mcpServer: requestTools.servers?.get(name), custom: ocCustomNames.has(name), background: backgroundRun, isolated: Boolean(codeWorktree) });
-        if (verdict.decision === "deny") {
+        const readonlySafeRunCommand = ocPermission.mode === "readonly" && name === "run_command" && verdict.decision === "deny" && verdict.source === "mode";
+        if (verdict.decision === "deny" && !readonlySafeRunCommand) {
           allowedTools.splice(index, 1);
           ocDeniedTools.push(name);
         // AllDe p28: apply_patch 只要不是单独设为允许，就交给 runtime-client 逐次判断（无风险直接放行，删除 / 写到工作区外才确认）
@@ -5168,7 +5169,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         if (!allowedTools.includes(bpToolName)) allowedTools.push(bpToolName);
       }
     }
-    const ocPermissionNote = (ocPermission.mode === "fullAuto" ? "\n\nPermission mode: FULL-AUTO (unattended). Tool calls are pre-approved except explicit ask/deny rules. User questions (vscode_askQuestions / bridge_ask_user) auto-resolve to your recommended answer without prompting: prefer deciding autonomously, and if you must ask, include exactly one genuine recommendation (recommended: true / recommended_option_id + brief reason, or recommended free-text answer) and continue after auto-reply." : "") + (ocPermission.mode === "readonly" ? "\n\nPermission mode: READ-ONLY. Read-only tools, user clarification tools (bridge_ask_user / vscode_askQuestions), and explicitly allowed tools remain available; do not attempt file edits, shell writes, or unlisted write tools—describe proposed changes instead." : "") + (ocDeniedTools.length ? `\n\nDisabled tools this turn: ${ocDeniedTools.slice(0, 30).join(", ")}${ocDeniedTools.length > 30 ? ` (+${ocDeniedTools.length - 30} more)` : ""}. Never bypass them via bridge_batch, shell, or other tools; state what you would have done.` : "");
+    const ocPermissionNote = (ocPermission.mode === "fullAuto" ? "\n\nPermission mode: FULL-AUTO (unattended). Tool calls are pre-approved except explicit ask/deny rules. User questions (vscode_askQuestions / bridge_ask_user) auto-resolve to your recommended answer without prompting: prefer deciding autonomously, and if you must ask, include exactly one genuine recommendation (recommended: true / recommended_option_id + brief reason, or recommended free-text answer) and continue after auto-reply." : "") + (ocPermission.mode === "readonly" ? "\n\nPermission mode: READ-ONLY. Read-only tools, screen viewing, user clarification tools (bridge_ask_user / vscode_askQuestions), read-only terminal commands (e.g. git status/log/diff, ls, rg, --version), and explicitly allowed tools remain available; do not attempt file edits, shell writes, or unlisted write tools—describe proposed changes instead." : "") + (ocDeniedTools.length ? `\n\nDisabled tools this turn: ${ocDeniedTools.slice(0, 30).join(", ")}${ocDeniedTools.length > 30 ? ` (+${ocDeniedTools.length - 30} more)` : ""}. Never bypass them via bridge_batch, shell, or other tools; state what you would have done.` : "");
     const ocHasSkydiveRef = Array.isArray(request?.references) && request.references.some((r) => {
       const nm = String(r?.name || r?.id || "");
       return nm.startsWith("ocfb-voice-ctx-") || nm.includes("Skydive") || nm.includes("实时画面");
@@ -5608,7 +5609,8 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
             const verdict = tName === "bridge_batch"
               ? { decision: "allow" }
               : resolveOcChatToolPermission(ocPermission, tName, { mcp: false, custom: false, background: false, isolated: false });
-            if (verdict.decision === "deny") continue;
+            const readonlySafeRunCommand = ocPermission.mode === "readonly" && tName === "run_command" && verdict.decision === "deny" && verdict.source === "mode";
+            if (verdict.decision === "deny" && !readonlySafeRunCommand) continue;
             if (ocAgentHostSet.has(tName) && (verdict.decision === "ask" || tName === "apply_patch" && verdict.source !== "tool") && !ocApproveTools.includes(tName)) {
               ocApproveTools.push(tName);
             }

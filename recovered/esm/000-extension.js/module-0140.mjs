@@ -428,15 +428,15 @@ var OC_PERMISSION_CATEGORY_TOOL_NAMES = {
   edit: ["apply_patch"],
   screen: ["see_now", "desktop_see", "desktop_inspect", "desktop_guide", "desktop_prompt", "desktop_wait"],
   // hark-winctl v2: 原生桌面控制（Skydive 复合操控、UIA、安全发送、应用窗口）；查看与引导工具归入 screen
-  desktop: ["visible_browser", "desktop_act", "desktop_uia", "desktop_send_text", "desktop_app"],
+  desktop: ["visible_browser", "arena_browser", "visible_emulator", "arena_resources", "desktop_act", "desktop_uia", "desktop_send_text", "desktop_app"],
   memoryWrite: ["bridge_memory_append", "bridge_memory_forget", "bridge_memory_archive", "bridge_memory_promote", "bridge_memory_scratch", "bridge_memory_consolidate", "bridge_memory_policy"],
-  collab: ["start", "bridge_join_collaboration", "bridge_leave_collaboration", "bridge_get_collaboration", "bridge_create_task", "bridge_claim_task", "bridge_update_task", "bridge_get_execution", "bridge_send_message", "bridge_list_messages", "bridge_ack_message", "bridge_checkpoint_task", "bridge_resume_task", "bridge_wait_messages", "bridge_get_tool_gates"],
+  collab: ["bridge_join_collaboration", "bridge_leave_collaboration", "bridge_create_task", "bridge_claim_task", "bridge_update_task", "bridge_send_message", "bridge_ack_message", "bridge_checkpoint_task", "bridge_resume_task", "bridge_wait_messages"],
   mcpConfig: ["configure_mcp"]
 };
 // 不设权限的辅助工具：读取已运行命令的输出、等待、向用户提问；
 // 以及三种模式下本来就都是允许、无副作用的内部工具（读取文件、搜索与列目录、诊断与 LSP、读取记忆与技能、任务卡与计划）——
 // 这些类别已从「权限」›「更多」移除，始终允许，已保存的旧类别 / 单工具设置被忽略。
-var OC_PERMISSION_FREE_TOOL_NAMES = ["read_files", "read_image", "present_files", "find_files", "search_files", "list_directory", "get_diagnostics", "lsp", "bridge_memory_recall", "bridge_memory_search", "bridge_memory_status", "bridge_memory_digest", "list_skills", "bridge_search_sessions", "list_workspace_tasks", "set_todos", "report_progress", SEND_NOTIFICATION_TOOL_NAME, "skill", "tool_search", "tool_describe", "web_search", "web_fetch"];
+var OC_PERMISSION_FREE_TOOL_NAMES = ["read_files", "read_image", "present_files", "find_files", "search_files", "list_directory", "get_diagnostics", "lsp", "list_commands", "bridge_memory_recall", "bridge_memory_search", "bridge_memory_status", "bridge_memory_digest", "list_skills", "bridge_search_sessions", "list_workspace_tasks", "set_todos", "report_progress", SEND_NOTIFICATION_TOOL_NAME, "skill", "tool_search", "tool_describe", "web_search", "web_fetch", "wait_for_event", "handoff", "start", "bridge_get_collaboration", "bridge_get_execution", "bridge_list_messages", "bridge_get_tool_gates", "work_list", "work_get", "automation_list", "workflow_list", "workflow_get", "workflow_status"];
 var OC_PERMISSION_ALWAYS_ALLOWED = /* @__PURE__ */ new Set(["get_command_output", "wait", "bridge_ask_user", "ask_user", "vscode_askQuestions", "copilot_askQuestions", ALLDE_CONTROL_TOOL_NAME, ALLDE_AI_CHAT_TOOL_NAME, ...OC_PERMISSION_FREE_TOOL_NAMES]);
 // 各模式下「跟随模式」的默认决策；"own" = 按自定义工具定义文件自己的 confirm 设置
 var OC_PERMISSION_MODE_DEFAULTS = {
@@ -445,8 +445,47 @@ var OC_PERMISSION_MODE_DEFAULTS = {
   auto: { danger: "allow", terminal: "allow", edit: "allow", screen: "allow", desktop: "allow", memoryWrite: "allow", collab: "allow", mcpConfig: "allow", alldeControl: "allow", alldeSensitive: "ask", custom: "own", mcp: "allow", worktreeEdit: "allow", other: "allow" },
   // 全自动：所有类别（含规则/人设等核心配置）默认允许；另外提问自动采用推荐项、交接自动发送
   fullAuto: { danger: "allow", terminal: "allow", edit: "allow", screen: "allow", desktop: "allow", memoryWrite: "allow", collab: "allow", mcpConfig: "allow", alldeControl: "allow", alldeSensitive: "allow", custom: "own", mcp: "allow", worktreeEdit: "allow", other: "allow" },
-  readonly: { danger: "deny", terminal: "deny", edit: "deny", screen: "deny", desktop: "deny", memoryWrite: "deny", collab: "deny", mcpConfig: "deny", alldeControl: "deny", alldeSensitive: "deny", custom: "deny", mcp: "deny", worktreeEdit: "deny", other: "deny" }
+  readonly: { danger: "deny", terminal: "deny", edit: "deny", screen: "allow", desktop: "deny", memoryWrite: "deny", collab: "deny", mcpConfig: "deny", alldeControl: "deny", alldeSensitive: "deny", custom: "deny", mcp: "deny", worktreeEdit: "deny", other: "deny" }
 };
+// 只读模式与自动放行共用的静态只读命令判定（与工作台 module-2812 保持一致：出现重定向、子 Shell、变量展开、后台 & 一律判否）
+var OC_RO_COMMANDS = /* @__PURE__ */ new Set(["ls", "dir", "pwd", "cd", "cat", "type", "head", "tail", "wc", "grep", "rg", "findstr", "find", "echo", "which", "where", "whoami", "hostname", "tree", "stat", "file", "du", "df", "printenv", "uname", "ver", "get-childitem", "gci", "get-content", "gc", "select-string", "get-location", "get-item", "test-path", "get-command", "get-process", "resolve-path", "measure-object", "sort", "uniq", "cut", "diff", "fc", "comm", "md5sum", "sha256sum", "nvidia-smi", "ipconfig", "netstat", "tasklist", "systeminfo"]);
+var OC_RO_GIT = /* @__PURE__ */ new Set(["status", "log", "diff", "show", "rev-parse", "ls-files", "blame", "describe", "shortlog", "show-ref", "cat-file", "grep", "reflog", "remote", "branch", "tag", "config", "worktree", "stash"]);
+var OC_RO_VERSION_FLAGS = /^(--version|-v|-V|version|--help|-h|help)$/;
+function isOcReadOnlyCommand(rawCommand) {
+  const command = typeof rawCommand === "string" ? rawCommand.trim() : "";
+  if (!command || command.length > 2000 || /[\r\n]/.test(command)) return false;
+  if (/[<>`]|\$\(|\$\{|\$[A-Za-z_]|%[A-Za-z_]+%|(^|[^&])&($|[^&])/.test(command)) return false;
+  const segments = command.split(/&&|\|\||;|\|/).map((part) => part.trim());
+  if (segments.some((part) => !part)) return false;
+  for (const part of segments) {
+    const words = part.match(/"[^"]*"|'[^']*'|\S+/g) ?? [];
+    const head = (words[0] ?? "").replace(/^["']|["']$/g, "").toLowerCase().replace(/\.exe$/, "");
+    const rest = words.slice(1);
+    if (!head) return false;
+    if (head === "git") {
+      const sub = (rest.find((w) => !w.startsWith("-")) ?? "").toLowerCase();
+      if (!OC_RO_GIT.has(sub)) return false;
+      if (rest.some((w) => /^--(output|exec|upload-pack|receive-pack|ext-diff)/.test(w) || w === "-o")) return false;
+      if (sub === "branch" || sub === "tag") {
+        if (rest.some((w) => /^(-d|-D|-m|-M|-c|-C|-f|--delete|--move|--copy|--force|-a.*d)$/.test(w)) || rest.filter((w) => !w.startsWith("-")).length > 1) return false;
+      } else if (sub === "config") {
+        if (!rest.some((w) => /^(--get|--get-all|--list|-l|--get-regexp)$/.test(w))) return false;
+      } else if (sub === "remote") {
+        if (rest.filter((w) => !w.startsWith("-")).length > 1) return false;
+      } else if (sub === "worktree" || sub === "stash") {
+        if (!rest.some((w) => w === "list")) return false;
+      }
+      continue;
+    }
+    if (head === "find") { if (rest.some((w) => /^-(exec|execdir|delete|fprint|fprintf|fls|ok|okdir)$/.test(w))) return false; continue; }
+    if (head === "rg") { if (rest.some((w) => w.startsWith("--pre"))) return false; continue; }
+    if (head === "sort") { if (rest.some((w) => /^(-o|--output)/.test(w))) return false; continue; }
+    if (OC_RO_COMMANDS.has(head)) continue;
+    if (rest.length === 1 && OC_RO_VERSION_FLAGS.test(rest[0])) continue;
+    return false;
+  }
+  return true;
+}
 var OC_PERMISSION_TOOL_CATEGORY = /* @__PURE__ */ new Map();
 for (const [category, names] of Object.entries(OC_PERMISSION_CATEGORY_TOOL_NAMES)) for (const name of names) OC_PERMISSION_TOOL_CATEGORY.set(name, category);
 function ocPermissionDecisionMap(value) {
@@ -865,4 +904,4 @@ function ocDangerousCustomToolReason(tool, args, roots) {
     return "\u65e0\u6cd5\u5224\u65ad\u98ce\u9669";
   }
 }
-export { BRIDGE_SERVER_INSTRUCTIONS_COMPACT, ocDangerousToolCall, ocDangerDecision, ocDangerExplicit, ocDangerousCustomToolReason, readOcChatPermissionSettings, ocOwnerSessionPermission, resolveOcChatToolPermission, pickOcRecommendedAnswer, OC_FULL_AUTO_FREE_TEXT, ocChatToolCategory, strictestOcPermission, OC_PERMISSION_CATEGORY_TOOL_NAMES, OC_PERMISSION_CATEGORY_LABELS, OC_PERMISSION_ALWAYS_ALLOWED, bridgeHostInstructions, resolveBridgeToolConcurrency, MAX_REQUEST_BYTES, MAX_ACTIVITY, MAX_TODOS, SESSION_IDLE_TIMEOUT_MS, SESSION_PRUNE_INTERVAL_MS, MAX_SESSIONS, SESSION_KEEPALIVE_INTERVAL_MS, SESSION_RETRY_INTERVAL_MS, SESSION_EVENT_STORE_LIMIT, BRIDGE_HOST_PLATFORM_RULES, BRIDGE_HOST_QUOTING_RULES, BRIDGE_HOST_SCRIPTING_RULES, BRIDGE_HOST_TERMINAL_RULES, BRIDGE_HOST_INSTRUCTIONS, BRIDGE_MCP_TOOL_INSTRUCTIONS, BRIDGE_LOCAL_ONLY_NOTE, BRIDGE_SERVER_INSTRUCTIONS, DEFAULT_BRIDGE_TOOL_CONCURRENCY, MAX_BRIDGE_TOOL_CONCURRENCY, BRIDGE_TOOL_CONCURRENCY_SETTING, SET_TODOS_TOOL, UPDATE_PLAN_TOOL, REPORT_PROGRESS_TOOL, LIST_WORKSPACE_TASKS_TOOL, SEND_NOTIFICATION_TOOL, SEND_NOTIFICATION_TOOL_NAME, CONFIGURE_MCP_TOOL, BRIDGE_BATCH_TOOL, BRIDGE_TOOL_DEFINITIONS, CHAT_BRIDGE_CONTROL_TOOL_NAMES };
+export { BRIDGE_SERVER_INSTRUCTIONS_COMPACT, isOcReadOnlyCommand, ocDangerousToolCall, ocDangerDecision, ocDangerExplicit, ocDangerousCustomToolReason, readOcChatPermissionSettings, ocOwnerSessionPermission, resolveOcChatToolPermission, pickOcRecommendedAnswer, OC_FULL_AUTO_FREE_TEXT, ocChatToolCategory, strictestOcPermission, OC_PERMISSION_CATEGORY_TOOL_NAMES, OC_PERMISSION_CATEGORY_LABELS, OC_PERMISSION_ALWAYS_ALLOWED, bridgeHostInstructions, resolveBridgeToolConcurrency, MAX_REQUEST_BYTES, MAX_ACTIVITY, MAX_TODOS, SESSION_IDLE_TIMEOUT_MS, SESSION_PRUNE_INTERVAL_MS, MAX_SESSIONS, SESSION_KEEPALIVE_INTERVAL_MS, SESSION_RETRY_INTERVAL_MS, SESSION_EVENT_STORE_LIMIT, BRIDGE_HOST_PLATFORM_RULES, BRIDGE_HOST_QUOTING_RULES, BRIDGE_HOST_SCRIPTING_RULES, BRIDGE_HOST_TERMINAL_RULES, BRIDGE_HOST_INSTRUCTIONS, BRIDGE_MCP_TOOL_INSTRUCTIONS, BRIDGE_LOCAL_ONLY_NOTE, BRIDGE_SERVER_INSTRUCTIONS, DEFAULT_BRIDGE_TOOL_CONCURRENCY, MAX_BRIDGE_TOOL_CONCURRENCY, BRIDGE_TOOL_CONCURRENCY_SETTING, SET_TODOS_TOOL, UPDATE_PLAN_TOOL, REPORT_PROGRESS_TOOL, LIST_WORKSPACE_TASKS_TOOL, SEND_NOTIFICATION_TOOL, SEND_NOTIFICATION_TOOL_NAME, CONFIGURE_MCP_TOOL, BRIDGE_BATCH_TOOL, BRIDGE_TOOL_DEFINITIONS, CHAT_BRIDGE_CONTROL_TOOL_NAMES };
