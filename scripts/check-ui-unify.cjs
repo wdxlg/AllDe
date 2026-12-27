@@ -108,7 +108,16 @@ if (require.main === module) {
     console.error('[check-ui-unify] FAILED:\n' + errors.map((e) => '  - ' + e).join('\n'));
     process.exit(1);
   }
-  console.log('[check-ui-unify] OK (single canonical pill scrollbar verified across all AllDe UI surfaces)');
+  const cp = require('node:child_process');
+  const testRes = cp.spawnSync(process.execPath, ['--test', path.join(ROOT, 'scripts', 'test-ui-system.mjs')], {
+    cwd: ROOT,
+    stdio: 'inherit'
+  });
+  if (testRes.status !== 0) {
+    console.error('[check-ui-unify] FAILED: test-ui-system.mjs detected UI unification regressions.');
+    process.exit(testRes.status || 1);
+  }
+  console.log('[check-ui-unify] OK (all 27 UI unification & scrollbar invariants verified)');
 }
 
 module.exports = { runUiUnifyCheck };
