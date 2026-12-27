@@ -287,6 +287,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
         if(activeIds.has(edge.from)||activeIds.has(edge.to))flows.append(svg('path',{d,class:'tc-flow tc-flow-'+edge.type,'data-from':edge.from,'data-to':edge.to,'data-type':edge.type}));}}
     fxEdges=fxNext;
     const busy=data.team?.busy,UC=window.AllDeUnifiedCanvas;
+    nodeTones.clear();
     for(const m of list){const p=pos[m.id],speaking=busyIs(busy,m),working=(data.tasks||[]).some(t=>t.status==='running'&&taskOwnedBy(t.id,m)),queued=!working&&(data.tasks||[]).some(t=>t.status==='queued'&&taskOwnedBy(t.id,m)),color=colorOf(m.id),allow=team().settings?.[m.memberId]?.allowSubagents===true,av=avatarUrl(m.memberId);
       const editable=!m.temporary;
       const modelText=m.kind==='chat'?'AllDe Chat（跟随 Chat 的模型和记忆）':m.kind==='mcp'?(m.temporary?'临时 · 外部 MCP':'外部 MCP'):m.model?(modelName(m.model)+(m.modelConfigSummary?' · '+m.modelConfigSummary:'')):'未选模型';
@@ -313,6 +314,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
       const isDone=Boolean(!speaking&&!working&&!askBanner&&!isErr&&convSt?.color==='green');
       const stTxt=!m.enabled?'已停用':(askBanner?(askBanner.kind==='confirm'?'待授权':'询问'):speaking?'发言中':working?'执行任务':isErr?'阻塞':isDone?'已完成':queued?'排队中':ro?'只读':'');
       const tone=!m.enabled?'idle':askBanner?'ask':(speaking||working)?'running':isErr?'error':isDone?'done':queued?'queued':'idle';
+      nodeTones.set(m.id,!m.enabled?'disabled':tone);
       const rows=portRows(m.id);
       const runTask=(data.tasks||[]).find(t=>t.status==='running'&&taskOwnedBy(t.id,m));
       const liveText=liveMeta?.text||(speaking?'正在群聊中发言…':runTask?.title?`执行：${runTask.title}`:working?'正在执行任务…':queued?'任务排队中':!m.enabled?'已停用':'待命中');
@@ -1431,15 +1433,19 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
   window.addEventListener('blur',()=>{if(menuEl){menuEl.remove();menuEl=null;}});
 
   // ---------- 小地图 ----------
-  var MINI_W=180,MINI_H=116,miniMap=null,miniFrozen=null;
+  var MINI_W=180,MINI_H=116,miniMap=null,miniFrozen=null,nodeTones=new Map();
   function renderMini(){const svgEl=$('tc-mini');if(!svgEl||page!=='canvas')return;const pos=positions(canvasNodes()),r=getCanvasRect(),vw={x:-view.x/view.k,y:-view.y/view.k,w:(r.width||800)/view.k,h:(r.height||500)/view.k};
-    const items=Object.entries(pos),extra=aiRects();$('tc-minimap').hidden=!items.length&&!extra.length;if(!items.length&&!extra.length)return;
-    const all=[...items.map(([,p])=>({x:p.x,y:p.y,w:NODE_W,h:p.h})),...extra];
+    const items=Object.entries(pos),provs=Object.entries(providerPos()),cGroups=(groupsOf()||[]).filter(g=>g&&g.w>0&&g.h>0),extra=aiRects();
+    const hasAny=items.length||provs.length||cGroups.length||extra.length;$('tc-minimap').hidden=!hasAny;if(!hasAny)return;
+    const provMap=providersOf()||{},all=[...items.map(([,p])=>({x:p.x,y:p.y,w:NODE_W,h:p.h})),...provs.map(([,p])=>({x:p.x,y:p.y,w:p.w||190,h:p.h||64})),...cGroups.map(g=>({x:g.x,y:g.y,w:g.w,h:g.h})),...extra];
     let x1=Math.min(vw.x,...all.map(p=>p.x)),y1=Math.min(vw.y,...all.map(p=>p.y)),x2=Math.max(vw.x+vw.w,...all.map(p=>p.x+p.w)),y2=Math.max(vw.y+vw.h,...all.map(p=>p.y+p.h));
     const pad=40;x1-=pad;y1-=pad;x2+=pad;y2+=pad;const k=Math.min(MINI_W/(x2-x1),MINI_H/(y2-y1)),ox=(MINI_W-(x2-x1)*k)/2,oy=(MINI_H-(y2-y1)*k)/2;miniMap={x1,y1,k,ox,oy};
     const g=$('tc-mini-nodes'),existing=g.children;let ri=0;const acq=()=>{if(ri<existing.length)return existing[ri++];const created=svg('rect',{rx:1.5});g.append(created);ri++;return created;};
-    for(const [id,p] of items){const n=acq();n.setAttribute('x',ox+(p.x-x1)*k);n.setAttribute('y',oy+(p.y-y1)*k);n.setAttribute('width',Math.max(2,NODE_W*k));n.setAttribute('height',Math.max(2,p.h*k));n.setAttribute('class','tc-mini-node'+(selection.has(id)?' selected':''));n.style.fill=colorOf(id);}
-    for(const r2 of extra){const n=acq();n.setAttribute('x',ox+(r2.x-x1)*k);n.setAttribute('y',oy+(r2.y-y1)*k);n.setAttribute('width',Math.max(2,r2.w*k));n.setAttribute('height',Math.max(2,r2.h*k));n.setAttribute('class','tc-mini-ai'+(r2.kind?' '+r2.kind:''));n.style.fill=r2.color||'';}
+    const reset=(n,rx)=>{n.setAttribute('rx',rx);n.removeAttribute('data-tone');n.removeAttribute('data-kind');n.style.fill='';n.style.stroke='';n.style.removeProperty('--mini-c');};
+    for(const gr of cGroups){const n=acq();reset(n,2);n.setAttribute('x',ox+(gr.x-x1)*k);n.setAttribute('y',oy+(gr.y-y1)*k);n.setAttribute('width',Math.max(4,gr.w*k));n.setAttribute('height',Math.max(3,gr.h*k));n.setAttribute('class','tc-mini-group');if(gr.color)n.style.setProperty('--mini-c',gr.color);}
+    for(const r2 of extra){const n=acq();reset(n,2);n.setAttribute('x',ox+(r2.x-x1)*k);n.setAttribute('y',oy+(r2.y-y1)*k);n.setAttribute('width',Math.max(3,r2.w*k));n.setAttribute('height',Math.max(2,r2.h*k));n.setAttribute('class','tc-mini-ai'+(r2.kind?' '+r2.kind:''));if(r2.color)n.style.setProperty('--mini-c',r2.color);}
+    for(const [id,p] of provs){const pv=provMap[id],n=acq();reset(n,1);n.setAttribute('x',ox+(p.x-x1)*k);n.setAttribute('y',oy+(p.y-y1)*k);n.setAttribute('width',Math.max(3,(p.w||190)*k));n.setAttribute('height',Math.max(2,(p.h||64)*k));n.setAttribute('class','tc-mini-provider'+(selection.has(id)?' selected':''));const pc=pv?.color||pcat().providers?.[pv?.type]?.color||'';if(pc)n.style.setProperty('--mini-c',pc);}
+    for(const [id,p] of items){const n=acq();reset(n,1.5);n.setAttribute('x',ox+(p.x-x1)*k);n.setAttribute('y',oy+(p.y-y1)*k);n.setAttribute('width',Math.max(3,NODE_W*k));n.setAttribute('height',Math.max(2,p.h*k));n.setAttribute('class','tc-mini-node'+(selection.has(id)?' selected':''));n.setAttribute('data-tone',nodeTones.get(id)||'idle');}
     while(existing.length>ri)existing[existing.length-1].remove();
     const v=$('tc-mini-view');v.setAttribute('x',ox+(vw.x-x1)*k);v.setAttribute('y',oy+(vw.y-y1)*k);v.setAttribute('width',vw.w*k);v.setAttribute('height',vw.h*k);}
   function miniGo(event,fast=false){const M=miniFrozen||miniMap;if(!M)return;const b=$('tc-mini').getBoundingClientRect(),wx=M.x1+(event.clientX-b.left-M.ox)/M.k,wy=M.y1+(event.clientY-b.top-M.oy)/M.k,r=getCanvasRect();view.x=r.width/2-wx*view.k;view.y=r.height/2-wy*view.k;applyView(fast);saveView();}

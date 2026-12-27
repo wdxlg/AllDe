@@ -934,12 +934,87 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   height: 100%;
 }
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-mini-node {
-  opacity: .72;
+  fill: var(--uc-muted);
+  opacity: .68;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-mini-node[data-tone="disabled"] {
+  fill: var(--uc-muted);
+  opacity: .34;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-mini-node[data-tone="done"] {
+  fill: var(--uc-ok);
+  opacity: .92;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-mini-node[data-tone="running"] {
+  fill: var(--uc-run);
+  opacity: .96;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-mini-node[data-tone="ask"] {
+  fill: var(--uc-ask);
+  opacity: .98;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-mini-node[data-tone="error"] {
+  fill: var(--uc-fail);
+  opacity: .96;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-mini-node[data-tone="queued"] {
+  fill: var(--uc-accent);
+  opacity: .78;
 }
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-mini-node.selected {
   opacity: 1;
-  stroke: var(--uc-accent);
-  stroke-width: 1.5;
+  stroke: var(--uc-fg);
+  stroke-width: 1.4;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-mini-group {
+  fill: color-mix(in srgb, var(--mini-c, var(--uc-muted)) 10%, transparent);
+  stroke: color-mix(in srgb, var(--mini-c, var(--uc-muted)) 42%, transparent);
+  stroke-width: .8;
+  stroke-dasharray: 2 2;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-mini-asset {
+  --mini-a: var(--uc-accent);
+  fill: color-mix(in srgb, var(--mini-a) 18%, transparent);
+  stroke: color-mix(in srgb, var(--mini-a) 84%, transparent);
+  stroke-width: 1;
+  stroke-dasharray: 2.5 1.5;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-mini-asset[data-kind="html"],
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-mini-asset[data-kind="html-visuals"] {
+  --mini-a: #38bdf8;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-mini-asset[data-kind="sfx-node"],
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-mini-asset[data-kind="audio"] {
+  --mini-a: #2dd4bf;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-mini-asset[data-kind="color-node"] {
+  --mini-a: #c084fc;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-mini-asset[data-kind="image"],
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-mini-asset[data-kind="video"],
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-mini-asset[data-kind="slot-node"] {
+  --mini-a: #f472b6;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-mini-asset[data-kind="pdf"] {
+  --mini-a: #fb923c;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-mini-asset.selected {
+  fill: color-mix(in srgb, var(--mini-a) 32%, transparent);
+  stroke: var(--uc-fg);
+  stroke-dasharray: none;
+  stroke-width: 1.3;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-mini-provider,
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-mini-ai {
+  fill: color-mix(in srgb, var(--mini-c, var(--uc-muted)) 20%, transparent);
+  stroke: color-mix(in srgb, var(--mini-c, var(--uc-muted)) 76%, transparent);
+  stroke-width: 1;
+  stroke-dasharray: 1.5 1.5;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-mini-provider.selected {
+  stroke: var(--uc-fg);
+  stroke-dasharray: none;
+  stroke-width: 1.3;
 }
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-mini-view {
   fill: color-mix(in srgb, var(--uc-accent) 12%, transparent);

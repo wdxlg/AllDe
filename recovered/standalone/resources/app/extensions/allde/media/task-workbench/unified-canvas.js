@@ -1026,7 +1026,8 @@
       toast: (msg, isErr) => adapter.toast?.(msg, isErr),
       record: (label, u, r) => record(label, u, r),
       showMenu: (cx, cy, items) => showMenu(cx, cy, items),
-      onSelectCard: () => { if (selection.size) { selection.clear(); adapter.onSelectionChange?.([]); draw(); } }
+      onSelectCard: () => { if (selection.size) { selection.clear(); adapter.onSelectionChange?.([]); draw(); } },
+      onLayoutChange: () => scheduleMinimap()
     });
     if (tb.importAssetBtn) {
       tb.importAssetBtn.onclick = () => visualMgr.pickAndImportAssets?.();
@@ -1408,12 +1409,28 @@
     }
 
     function renderMinimap() {
+      const minimapToneOf = nd => {
+        if (!nd) return 'idle';
+        if (nd.enabled === false) return 'disabled';
+        if (nd.askBanner || nd.tone === 'ask') return 'ask';
+        if (nd.tone === 'error') return 'error';
+        if (nd.tone === 'running' || nd.working || nd.speaking) return 'running';
+        if (nd.tone === 'done') return 'done';
+        if (nd.tone === 'queued' || nd.pending) return 'queued';
+        return 'idle';
+      };
       const pos = positionsOf();
       const ppos = providerPosOf();
       const items = Object.entries(pos);
       const provs = Object.entries(ppos);
-      minimapEl.hidden = (items.length + provs.length) < 1;
+      const cGroups = (groupsOf() || []).filter(g => g && g.w > 0 && g.h > 0);
+      const vis = visualMgr.getMinimapItems?.() || { cards: [], groups: [] };
+      const visCards = Array.isArray(vis.cards) ? vis.cards : [];
+      const visGroups = Array.isArray(vis.groups) ? vis.groups : [];
+      const totalCount = items.length + provs.length + visCards.length + cGroups.length + visGroups.length;
+      minimapEl.hidden = totalCount < 1;
       if (minimapEl.hidden) return;
+      const provMap = providersOf() || {};
       const r = getSvgRect();
       const vw = {
         x: -view.x / view.k,
@@ -1423,7 +1440,10 @@
       };
       const all = [
         ...items.map(([, p]) => ({ x: p.x, y: p.y, w: NODE_W, h: p.h })),
-        ...provs.map(([, p]) => ({ x: p.x, y: p.y, w: p.w || PW, h: p.h }))
+        ...provs.map(([, p]) => ({ x: p.x, y: p.y, w: p.w || PW, h: p.h })),
+        ...visCards.map(c => ({ x: c.x, y: c.y, w: c.w, h: c.h })),
+        ...cGroups.map(g => ({ x: g.x, y: g.y, w: g.w, h: g.h })),
+        ...visGroups.map(g => ({ x: g.x, y: g.y, w: g.w, h: g.h }))
       ];
       let x1 = Math.min(vw.x, ...all.map(p => p.x)) - 40;
       let y1 = Math.min(vw.y, ...all.map(p => p.y)) - 40;
@@ -1442,26 +1462,61 @@
         rectIdx++;
         return created;
       };
+      const resetRect = (rect, rx) => {
+        rect.setAttribute('rx', rx);
+        rect.removeAttribute('data-tone');
+        rect.removeAttribute('data-kind');
+        rect.style.fill = '';
+        rect.style.stroke = '';
+        rect.style.removeProperty('--mini-c');
+      };
+      // 1. 分组框（底层虚线淡底）
+      for (const g of [...cGroups, ...visGroups]) {
+        const rect = acquireRect();
+        resetRect(rect, 2);
+        rect.setAttribute('x', ox + (g.x - x1) * k);
+        rect.setAttribute('y', oy + (g.y - y1) * k);
+        rect.setAttribute('width', Math.max(4, g.w * k));
+        rect.setAttribute('height', Math.max(3, g.h * k));
+        rect.setAttribute('class', 'tc-mini-group');
+        if (g.color) rect.style.setProperty('--mini-c', g.color);
+      }
+      // 2. 素材 / 可视化产物卡片（半透明淡底 + 虚线描边，按素材类别区分色相，与实心状态节点明显区分）
+      for (const c of visCards) {
+        const rect = acquireRect();
+        resetRect(rect, 2);
+        rect.setAttribute('x', ox + (c.x - x1) * k);
+        rect.setAttribute('y', oy + (c.y - y1) * k);
+        rect.setAttribute('width', Math.max(4, c.w * k));
+        rect.setAttribute('height', Math.max(3, c.h * k));
+        rect.setAttribute('class', 'tc-mini-asset' + (c.selected ? ' selected' : ''));
+        rect.setAttribute('data-kind', c.kind || 'file');
+      }
+      // 3. 供给 / 便签卡片（点线边框 + 淡底，与工作流节点区分）
+      for (const [id, p] of provs) {
+        const prov = provMap[id];
+        const rect = acquireRect();
+        resetRect(rect, 1);
+        rect.setAttribute('x', ox + (p.x - x1) * k);
+        rect.setAttribute('y', oy + (p.y - y1) * k);
+        rect.setAttribute('width', Math.max(3, (p.w || PW) * k));
+        rect.setAttribute('height', Math.max(2, p.h * k));
+        rect.setAttribute('class', 'tc-mini-provider' + (selection.has(id) ? ' selected' : ''));
+        const pc = providerColorOf(prov);
+        if (pc) rect.style.setProperty('--mini-c', pc);
+      }
+      // 4. 工作流 / 成员节点（顶层实心圆角块，严格按节点实际运行状态着色）
       const nodeById = new Map((adapter.getNodes() || []).map(n => [n.id, n]));
       for (const [id, p] of items) {
         const nd = nodeById.get(id);
         const rect = acquireRect();
+        resetRect(rect, 1.5);
         rect.setAttribute('x', ox + (p.x - x1) * k);
         rect.setAttribute('y', oy + (p.y - y1) * k);
         rect.setAttribute('width', Math.max(3, NODE_W * k));
         rect.setAttribute('height', Math.max(2, p.h * k));
         rect.setAttribute('class', 'tc-mini-node' + (selection.has(id) ? ' selected' : ''));
-        rect.style.fill = nd?.color || colorOf(nd?.baseId || id);
-      }
-      for (const [id, p] of provs) {
-        const prov = providersOf()[id];
-        const rect = acquireRect();
-        rect.setAttribute('x', ox + (p.x - x1) * k);
-        rect.setAttribute('y', oy + (p.y - y1) * k);
-        rect.setAttribute('width', Math.max(3, (p.w || PW) * k));
-        rect.setAttribute('height', Math.max(2, p.h * k));
-        rect.setAttribute('class', 'tc-mini-node' + (selection.has(id) ? ' selected' : ''));
-        rect.style.fill = providerColorOf(prov);
+        rect.setAttribute('data-tone', minimapToneOf(nd));
       }
       while (existingRects.length > rectIdx) {
         existingRects[existingRects.length - 1].remove();
@@ -5324,6 +5379,7 @@
         entries.get(selectedVisualKey).el.classList.add('is-selected');
         opts.onSelectCard?.(selectedVisualKey);
       }
+      opts.onLayoutChange?.();
     };
     const removeImportedAssetWithUndo = (key) => {
       const rec = importedAssets.get(key);
@@ -5923,6 +5979,7 @@
       if (wireState?.pathEl) {
         connLayer.append(wireState.pathEl);
       }
+      if (!nodePositions) opts.onLayoutChange?.();
     }
 
     function setHoverHighlight(activeKey) {
@@ -7067,6 +7124,37 @@
       sync,
       focus,
       updateConnectors,
+      getMinimapItems() {
+        const cards = [];
+        for (const [key, entry] of entries.entries()) {
+          if (!entry || entry.el.hidden) continue;
+          const g = layout.get(key);
+          if (!g) continue;
+          cards.push({
+            key,
+            x: g.x,
+            y: g.y,
+            w: g.w,
+            h: collapsedKeys.has(key) ? COLLAPSED_H : g.h,
+            kind: entry.meta?.kind || 'file',
+            isUserAsset: Boolean(entry.item?.isUserAsset),
+            selected: selectedVisualKey === key
+          });
+        }
+        const groups = [];
+        for (const grp of visualGroups.values()) {
+          if (!grp || grp.el.hidden || !grp.rect) continue;
+          groups.push({
+            id: grp.id,
+            x: grp.rect.x,
+            y: grp.rect.y,
+            w: grp.rect.w,
+            h: grp.rect.h,
+            color: grp.color || ''
+          });
+        }
+        return { cards, groups };
+      },
       pickAndImportAssets,
       clearSelection() {
         selectVisualCard(null);
