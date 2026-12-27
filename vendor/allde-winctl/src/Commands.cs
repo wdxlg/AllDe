@@ -313,8 +313,12 @@ namespace AllDe.WinCtl
                 if (!Uia.Run(delegate { return Uia.Find(w, target, aid); }, 10000, out n))
                     throw new ToolError("ACTION_TIMEOUT", "在 hwnd:" + w.Id + " 里查找目标超时，什么都没做。");
                 if (!n.HasRect) throw new ToolError("NOT_VISIBLE", n.Desc + " 没有屏幕位置（不可见）。");
-                if (!Win.ForceForeground(w.Hwnd)) throw new ToolError("FOCUS_FAILED", "无法把 " + w.Short + " 切到前台，什么都没" + verb + "。");
-                Thread.Sleep(60);
+                bool wasFg = N.GetForegroundWindow() == w.Hwnd;
+                if (!wasFg)
+                {
+                    if (!Win.ForceForeground(w.Hwnd)) throw new ToolError("FOCUS_FAILED", "无法把 " + w.Short + " 切到前台，什么都没" + verb + "。");
+                    Thread.Sleep(25);
+                }
                 try { n.Rect = n.El.Current.BoundingRectangle; } catch { }
                 if (Win.RootAt(n.Cx, n.Cy) != w.Hwnd)
                     throw new ToolError("OCCLUDED", n.Desc + " 所在位置 (" + n.Cx + "," + n.Cy + ") 被其他窗口挡住，什么都没" + verb + "。");
@@ -328,8 +332,12 @@ namespace AllDe.WinCtl
             {
                 var ww = Win.Resolve(winOnly);
                 Win.Check(ww, true, Json.Bool(a, "allow_self", false));
-                if (!Win.ForceForeground(ww.Hwnd)) throw new ToolError("FOCUS_FAILED", "无法把 " + ww.Short + " 切到前台，什么都没" + verb + "。");
-                Thread.Sleep(60);
+                bool wasFg = N.GetForegroundWindow() == ww.Hwnd;
+                if (!wasFg)
+                {
+                    if (!Win.ForceForeground(ww.Hwnd)) throw new ToolError("FOCUS_FAILED", "无法把 " + ww.Short + " 切到前台，什么都没" + verb + "。");
+                    Thread.Sleep(25);
+                }
                 if (N.GetForegroundWindow() != ww.Hwnd) throw new ToolError("FOCUS_FAILED", ww.Short + " 没有成为前台窗口，什么都没" + verb + "。");
                 where = ww.Short;
             }
@@ -369,14 +377,14 @@ namespace AllDe.WinCtl
             {
                 var list = (IList)pts;
                 var done = new List<string>();
-                foreach (var o in list)
+                for (int pi = 0; pi < list.Count; pi++)
                 {
-                    var p = Json.Point(o);
+                    var p = Json.Point(list[pi]);
                     if (p == null) throw new ToolError("INVALID_ARGUMENT", "points 每项是 [x, y]。");
                     ActionStage.ShowAction("click", p[0], p[1], null, "正在点击 (" + p[0] + "," + p[1] + ")", null);
                     Input.Click(p[0], p[1], button, clicks, mods);
                     done.Add(p[0] + "," + p[1]);
-                    Thread.Sleep(80);
+                    if (pi + 1 < list.Count) Thread.Sleep(25);
                 }
                 return new Result("OK: 依次点击了 " + done.Count + " 个位置（" + string.Join("；", done) + "）" + (mods != null && mods.Count > 0 ? "，按住 " + ModText(a) : ""));
             }
@@ -400,19 +408,20 @@ namespace AllDe.WinCtl
             {
                 if (!string.IsNullOrEmpty(Str(a, "window"))) { string wh; TargetPoint(a, "输入", out wh); } // hark-winctl-fix5: 先切到指定窗口
                 var done = new List<string>();
-                foreach (var o in (IList)ev)
+                var elist = (IList)ev;
+                for (int ei = 0; ei < elist.Count; ei++)
                 {
-                    var it = o as IList;
+                    var it = elist[ei] as IList;
                     if (it == null || it.Count < 3) throw new ToolError("INVALID_ARGUMENT", "edits 每项是 [x, y, text]。");
                     int ex = (int)Math.Round(Convert.ToDouble(it[0])), ey = (int)Math.Round(Convert.ToDouble(it[1]));
                     string et = Convert.ToString(it[2]) ?? "";
                     Guard.WaitForUser();
-                    Input.Click(ex, ey, "left", 1, null); Thread.Sleep(80);
-                    Input.Combo(Input.ParseCombo("ctrl+a")); Thread.Sleep(30);
+                    Input.Click(ex, ey, "left", 1, null); Thread.Sleep(30);
+                    Input.Combo(Input.ParseCombo("ctrl+a")); Thread.Sleep(15);
                     Input.Combo(Input.ParseCombo("backspace"));
                     Input.Text(et);
                     done.Add("(" + ex + "," + ey + ") " + et.Length + " 字");
-                    Thread.Sleep(60);
+                    if (ei + 1 < elist.Count) Thread.Sleep(20);
                 }
                 return new Result("OK: 改了 " + done.Count + " 处：" + string.Join("；", done.ToArray()));
             }
@@ -423,18 +432,18 @@ namespace AllDe.WinCtl
             var pt = TargetPoint(a, "输入", out where, out tr);
             N.POINT curPt; N.GetCursorPos(out curPt);
             ActionStage.ShowAction("type", pt != null ? pt[0] : curPt.X, pt != null ? pt[1] : curPt.Y, tr, "正在输入文字（" + text.Length + " 字）", null);
-            if (pt != null) { Input.Click(pt[0], pt[1], "left", 1, null); Thread.Sleep(80); }
+            if (pt != null) { Input.Click(pt[0], pt[1], "left", 1, null); Thread.Sleep(30); }
             string caret = (Str(a, "caret_position") ?? "idle").ToLowerInvariant(); // hark-winctl-typeparity
-            if (caret == "start") { Input.Combo(Input.ParseCombo("home")); Thread.Sleep(30); }
-            else if (caret == "end") { Input.Combo(Input.ParseCombo("end")); Thread.Sleep(30); }
+            if (caret == "start") { Input.Combo(Input.ParseCombo("home")); Thread.Sleep(15); }
+            else if (caret == "end") { Input.Combo(Input.ParseCombo("end")); Thread.Sleep(15); }
             if (Json.Bool(a, "clear", false))
             {
                 Input.Combo(Input.ParseCombo("ctrl+a"));
-                Thread.Sleep(30);
+                Thread.Sleep(15);
                 Input.Combo(Input.ParseCombo("backspace"));
             }
             Input.Text(text);
-            if (Json.Bool(a, "press_enter", false)) { Thread.Sleep(40); Input.Combo(Input.ParseCombo("enter")); }
+            if (Json.Bool(a, "press_enter", false)) { Thread.Sleep(20); Input.Combo(Input.ParseCombo("enter")); }
             var fgh = N.GetForegroundWindow();
             var fg = Win.Info(fgh, fgh);
             return new Result("OK: 输入了 " + text.Length + " 个字符" + (where != null ? "到 " + where : pt != null ? "到 (" + pt[0] + "," + pt[1] + ")" : "") + (Json.Bool(a, "press_enter", false) ? "，并按了回车" : "") + "；前台窗口：" + (fg != null ? fg.Short : "无") + "。要确认结果可用 desktop_inspect 或 see_now。");
@@ -486,7 +495,7 @@ namespace AllDe.WinCtl
             if (!string.IsNullOrEmpty(Str(a, "window"))) { string wh; TargetPoint(a, "按键", out wh); }
             N.POINT curKey; N.GetCursorPos(out curKey);
             ActionStage.ShowAction("uia", curKey.X, curKey.Y, null, "快捷键 " + keys, null);
-            for (int i = 0; i < repeat; i++) { Input.Combo(combo); if (i + 1 < repeat) Thread.Sleep(50); }
+            for (int i = 0; i < repeat; i++) { Input.Combo(combo); if (i + 1 < repeat) Thread.Sleep(20); }
             var fgh = N.GetForegroundWindow();
             var fg = Win.Info(fgh, fgh);
             return new Result("OK: 按下 " + keys + (repeat > 1 ? " ×" + repeat : "") + "；前台窗口：" + (fg != null ? fg.Short : "无"));
@@ -632,7 +641,7 @@ namespace AllDe.WinCtl
                 return new Result("OK: 等了 " + s + " 秒。");
             }
             double timeout = Math.Max(0.1, Math.Min(120, Json.Num(a, "timeout", 10)));
-            int interval = (int)(Math.Max(0.1, Math.Min(5, Json.Num(a, "interval", 0.3))) * 1000);
+            int interval = (int)(Math.Max(0.05, Math.Min(5, Json.Num(a, "interval", 0.15))) * 1000);
             if (cond == "screen_change" || cond == "screen_stable")
                 return WaitScreen(cond, a, timeout, interval);
             var sw = Stopwatch.StartNew();
@@ -757,7 +766,7 @@ namespace AllDe.WinCtl
             int[] region = ParseOptionalRegion(a);
             double threshold = Math.Max(0.2, Math.Min(100, Json.Num(a, "threshold", 1.5)));
             int stableMs = Json.Int(a, "stable_ms", 600, 150, 15000);
-            int poll = Math.Max(80, Math.Min(1000, interval));
+            int poll = Math.Max(50, Math.Min(1000, interval));
             var sw = Stopwatch.StartNew();
             byte[] baseline = Vision.CaptureScopeHash(window, region, monitor);
             byte[] prev = baseline;
@@ -927,11 +936,11 @@ namespace AllDe.WinCtl
             string sharedWin = Str(a, "window");
             bool sharedAllowSelf = Json.Bool(a, "allow_self", false);
             bool interruptOnUser = Json.Bool(a, "interrupt_on_user", true);
-            int stepDelayMs = Json.Int(a, "step_delay_ms", 20, 0, 5000);
+            int stepDelayMs = Json.Int(a, "step_delay_ms", 10, 0, 5000);
             string afterSee = (Str(a, "after_see") ?? "none").Trim().ToLowerInvariant();
             if (afterSee != "none" && afterSee != "controls" && afterSee != "ocr" && afterSee != "grid" && afterSee != "clean")
                 throw new ToolError("INVALID_ARGUMENT", "after_see 只能是 none / controls / ocr / grid / clean。");
-            int settleMs = Json.Int(a, "settle_ms", 100, 0, 5000);
+            int settleMs = Json.Int(a, "settle_ms", 60, 0, 5000);
 
             Guard.WaitForUser();
             Guard.BeginBatch();
@@ -1112,8 +1121,12 @@ namespace AllDe.WinCtl
             }
             else hit = hits[0];
             Guard.WaitForUser();
-            if (!Win.ForceForeground(w.Hwnd)) throw new ToolError("FOCUS_FAILED", "无法把 hwnd:" + w.Id + " 切到前台，什么都没点。");
-            Thread.Sleep(60);
+            bool wasFg = N.GetForegroundWindow() == w.Hwnd;
+            if (!wasFg)
+            {
+                if (!Win.ForceForeground(w.Hwnd)) throw new ToolError("FOCUS_FAILED", "无法把 hwnd:" + w.Id + " 切到前台，什么都没点。");
+                Thread.Sleep(25);
+            }
             var root = Win.RootAt(hit.Cx, hit.Cy);
             if (root != w.Hwnd)
                 throw new ToolError("OCR_OCCLUDED", "(" + hit.Cx + "," + hit.Cy + ") 被 " + WinInfo.Quote(root != IntPtr.Zero ? N.WindowText(root) : "无") + " 挡住，不是 hwnd:" + w.Id + "；什么都没点。");
@@ -1183,7 +1196,7 @@ namespace AllDe.WinCtl
                 catch { }
             }
             if (input == null) desc = "当前焦点（没找到 UIA 输入框）";
-            Thread.Sleep(40);
+            if (previous != w.Hwnd) Thread.Sleep(15);
             if (N.GetForegroundWindow() != w.Hwnd) throw new ToolError("FOCUS_LOST", "hwnd:" + w.Id + " 在输入前失去了焦点，什么都没输入。");
 
             var saved = Clip.Save();
@@ -1193,13 +1206,15 @@ namespace AllDe.WinCtl
             try
             {
                 if (!Clip.PutPrivate(text)) throw new ToolError("CLIPBOARD_BUSY", "写剪贴板失败，什么都没输入。");
-                if (clear) { Input.Combo(Input.ParseCombo("ctrl+a")); Thread.Sleep(50); }
+                if (clear) { Input.Combo(Input.ParseCombo("ctrl+a")); Thread.Sleep(20); }
                 Input.Combo(Input.ParseCombo("ctrl+v"));
                 string want = Uia.Norm(text);
                 long until = Guard.Now + 1500;
+                int pollWait = 30;
                 while (Guard.Now < until)
                 {
-                    Thread.Sleep(120);
+                    Thread.Sleep(pollWait);
+                    pollWait = 50;
                     string now = null;
                     var el = input;
                     bool readOk = Uia.Run(delegate
@@ -1220,7 +1235,7 @@ namespace AllDe.WinCtl
             }
             finally
             {
-                Thread.Sleep(150); // 等目标程序读完剪贴板
+                if (verified != true) Thread.Sleep(80); // 已回读确认时目标程序已读完剪贴板，无需再等
                 restored = Clip.Restore(saved);
             }
             string clipNote = !restored ? "（剪贴板没能恢复）" : saved.Skipped > 0 ? "（剪贴板里有些非文字格式没能恢复）" : "";

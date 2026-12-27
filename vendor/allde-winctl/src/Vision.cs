@@ -342,45 +342,77 @@ namespace AllDe.WinCtl
 
             try
             {
+                // 预先解析目标窗口，以便 annotate="controls" 时与截屏/缩放并发执行 UIA 遍历
                 if (region != null)
                 {
                     originX = region[0]; originY = region[1]; rawW = region[2]; rawH = region[3];
-                    raw = GrabRect(originX, originY, rawW, rawH, drawCursor);
                     scopeKey = "region:" + originX + "," + originY + "," + rawW + "," + rawH;
                     captureDesc = "区域 (" + originX + "," + originY + "," + rawW + "x" + rawH + ")";
-                    if (!string.IsNullOrEmpty(winParam)) targetWin = Win.Resolve(winParam);
-                    else targetWin = Win.Info(N.GetForegroundWindow(), N.GetForegroundWindow());
+                    targetWin = !string.IsNullOrEmpty(winParam) ? Win.Resolve(winParam) : Win.Info(N.GetForegroundWindow(), N.GetForegroundWindow());
                 }
                 else if (!string.IsNullOrEmpty(winParam))
                 {
                     targetWin = Win.Resolve(winParam);
                     if (targetWin.State == "minimized")
                         throw new ToolError("NOT_VISIBLE", targetWin.Short + " 已最小化，请先用 desktop_app mode=\"switch\" 还原。");
-                    string src;
-                    raw = Ocr.Capture(targetWin, out src);
                     originX = targetWin.Rect.Left; originY = targetWin.Rect.Top;
-                    rawW = raw.Width; rawH = raw.Height;
                     scopeKey = "hwnd:" + targetWin.Id;
-                    captureDesc = targetWin.Short + "（" + (src == "printwindow" ? "窗口直采" : "屏幕截取") + "）";
+                    captureDesc = targetWin.Short;
                 }
                 else
                 {
                     ResolveMonitorBounds(monReq, out originX, out originY, out rawW, out rawH, out scopeKey);
-                    raw = GrabRect(originX, originY, rawW, rawH, drawCursor);
                     captureDesc = "屏幕 " + scopeKey + " (" + originX + "," + originY + "," + rawW + "x" + rawH + ")";
                     targetWin = Win.Info(N.GetForegroundWindow(), N.GetForegroundWindow());
                 }
 
+                // 当需要 controls 标注时，立即在独立 MTA 线程启动 UIA 遍历，与截屏/哈希/缩放并行执行
+                Thread uiaThread = null;
+                List<UiaNode> parallelControls = null;
+                Exception parallelUiaErr = null;
+                int uiaTimeout = Json.Int(a, "timeout", 10, 2, 30) * 1000;
+                if (annotate == "controls" && targetWin != null && targetWin.State != "minimized")
+                {
+                    var uiaTarget = targetWin;
+                    uiaThread = new Thread(delegate ()
+                    {
+                        try { int walked; parallelControls = Uia.Controls(uiaTarget, false, out walked); }
+                        catch (Exception ex) { parallelUiaErr = ex; }
+                    });
+                    uiaThread.IsBackground = true;
+                    uiaThread.SetApartmentState(ApartmentState.MTA);
+                    uiaThread.Start();
+                }
+
+                if (region != null)
+                {
+                    raw = GrabRect(originX, originY, rawW, rawH, drawCursor);
+                }
+                else if (!string.IsNullOrEmpty(winParam))
+                {
+                    string src;
+                    raw = Ocr.Capture(targetWin, out src);
+                    rawW = raw.Width; rawH = raw.Height;
+                    captureDesc = targetWin.Short + "（" + (src == "printwindow" ? "窗口直采" : "屏幕截取") + "）";
+                }
+                else
+                {
+                    raw = GrabRect(originX, originY, rawW, rawH, drawCursor);
+                }
+
                 // 帧变化检测
                 double? changedPct = null;
-                byte[] curHash = ComputeHash(raw);
-                lock (LastHashes)
+                if (diffFromLast)
                 {
-                    byte[] prev;
-                    if (diffFromLast && LastHashes.TryGetValue(scopeKey, out prev))
-                        changedPct = DiffPercent(prev, curHash);
-                    if (LastHashes.Count > 32) LastHashes.Clear();
-                    LastHashes[scopeKey] = curHash;
+                    byte[] curHash = ComputeHash(raw);
+                    lock (LastHashes)
+                    {
+                        byte[] prev;
+                        if (LastHashes.TryGetValue(scopeKey, out prev))
+                            changedPct = DiffPercent(prev, curHash);
+                        if (LastHashes.Count > 32) LastHashes.Clear();
+                        LastHashes[scopeKey] = curHash;
+                    }
                 }
 
                 int outW = rawW, outH = rawH;
@@ -390,14 +422,18 @@ namespace AllDe.WinCtl
                     outH = Math.Max(1, (int)Math.Round(rawH * (double)maxWidth / rawW));
                 }
 
-                var canvas = new Bitmap(outW, outH, PixelFormat.Format24bppRgb);
+                bool reuseRaw = (outW == rawW && outH == rawH && annotate == "none");
+                var canvas = reuseRaw ? raw : new Bitmap(outW, outH, PixelFormat.Format24bppRgb);
                 var legend = new StringBuilder();
                 var data = new A();
                 try
                 {
+                    if (!reuseRaw)
                     using (var g = Graphics.FromImage(canvas))
                     {
-                        g.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                        g.InterpolationMode = InterpolationMode.Bilinear;
+                        g.PixelOffsetMode = PixelOffsetMode.Half;
+                        g.CompositingQuality = CompositingQuality.HighSpeed;
                         g.SmoothingMode = SmoothingMode.AntiAlias;
                         g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
                         g.DrawImage(raw, 0, 0, outW, outH);
@@ -410,13 +446,12 @@ namespace AllDe.WinCtl
                             DrawGrid(g, originX, originY, rawW, rawH, outW, outH);
                             legend.Append("\n已叠加物理像素坐标网格（坐标可直接用于 desktop_act click x/y）。");
                         }
-                        else if (annotate == "controls" && targetWin != null && targetWin.State != "minimized")
+                        else if (annotate == "controls" && uiaThread != null)
                         {
-                            object[] res;
-                            int uiaTimeout = Json.Int(a, "timeout", 10, 2, 30) * 1000;
-                            if (Uia.Run(delegate { int walked; var c = Uia.Controls(targetWin, false, out walked); return new object[] { c, walked }; }, uiaTimeout, out res))
+                            int remainMs = Math.Max(200, uiaTimeout - (int)sw.ElapsedMilliseconds);
+                            if (uiaThread.Join(remainMs) && parallelUiaErr == null && parallelControls != null)
                             {
-                                var controls = (List<UiaNode>)res[0];
+                                var controls = parallelControls;
                                 var rows = new List<object>();
                                 int drawn = 0;
                                 using (var font = new Font("Segoe UI", 11f, FontStyle.Bold, GraphicsUnit.Pixel))
@@ -459,8 +494,9 @@ namespace AllDe.WinCtl
                         }
                         else if (annotate == "ocr" && targetWin != null && targetWin.State != "minimized")
                         {
-                            string lang, src;
-                            var lines = Ocr.Recognize(targetWin, Json.Str(a, "lang") ?? "zh-Hans-CN", out lang, out src);
+                            string lang;
+                            // 复用已截取的 raw 位图，彻底避免二次 PrintWindow/截屏
+                            var lines = Ocr.RecognizeBitmap(raw, originX, originY, Json.Str(a, "lang") ?? "zh-Hans-CN", out lang);
                             var rows = new List<object>();
                             int drawn = 0;
                             using (var font = new Font("Segoe UI", 11f, FontStyle.Bold, GraphicsUnit.Pixel))
@@ -536,7 +572,7 @@ namespace AllDe.WinCtl
 
                     return new Result(sb.ToString(), data);
                 }
-                finally { canvas.Dispose(); }
+                finally { if (!reuseRaw) canvas.Dispose(); }
             }
             finally { if (raw != null) raw.Dispose(); }
         }

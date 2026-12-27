@@ -229,8 +229,8 @@ export const DESKTOP_TOOL_DEFINITIONS = Object.freeze([
       steps: { type: 'array', minItems: 1, maxItems: 30, items: ACT_STEP_SCHEMA, description: '按顺序执行的动作列表。例：[{op:"app",mode:"switch"},{op:"shortcut",keys:"ctrl+l"},{op:"type",text:"https://...",press_enter:true},{op:"wait",condition:"screen_change"}]。' },
       window: WINDOW_PARAM,
       after_see: { type: 'string', enum: ['none', 'controls', 'ocr', 'grid', 'clean'], description: '执行完毕并稳定后是否自动附带一张截图反馈（controls/ocr 会同步叠加 Set-of-Mark 编号），默认 none。' },
-      settle_ms: { type: 'integer', minimum: 0, maximum: 5000, description: 'after_see 截图前等待界面稳定的毫秒数，默认 100。' },
-      step_delay_ms: { type: 'integer', minimum: 0, maximum: 5000, description: '相邻步骤间默认间隔毫秒数，默认 20。' },
+      settle_ms: { type: 'integer', minimum: 0, maximum: 5000, description: 'after_see 截图前等待界面稳定的毫秒数，默认 60。' },
+      step_delay_ms: { type: 'integer', minimum: 0, maximum: 5000, description: '相邻步骤间默认间隔毫秒数，默认 10。' },
       interrupt_on_user: { type: 'boolean', description: '步骤间检测到用户物理键鼠操作或大幅移鼠（>28px）时立刻中断并交还控制权，默认 true。' },
       max_width: { type: 'integer', minimum: 320, maximum: 2560, description: 'after_see 图像最大宽度，默认 1280。' },
       quality: { type: 'integer', minimum: 30, maximum: 95, description: 'after_see JPEG 质量，默认 76。' },
@@ -334,7 +334,7 @@ class WinctlClient {
     this.exe = exe;
     this.nextId = 1;
     this.pending = new Map();
-    this.buffer = '';
+    this.chunks = [];
     this.idleTimer = undefined;
     this.ready = new Promise((resolve, reject) => { this.readyResolve = resolve; this.readyReject = reject; });
     const hostExe = path.basename(process.execPath || '');
@@ -350,11 +350,18 @@ class WinctlClient {
   }
 
   onData(chunk) {
-    this.buffer += chunk;
+    let nl = chunk.indexOf('\n');
+    if (nl < 0) {
+      this.chunks.push(chunk);
+      return;
+    }
+    let data = this.chunks.length ? (this.chunks.push(chunk), this.chunks.join('')) : chunk;
+    this.chunks.length = 0;
+    let start = 0;
     let index;
-    while ((index = this.buffer.indexOf('\n')) >= 0) {
-      const line = this.buffer.slice(0, index).trim();
-      this.buffer = this.buffer.slice(index + 1);
+    while ((index = data.indexOf('\n', start)) >= 0) {
+      const line = data.slice(start, index).trim();
+      start = index + 1;
       if (!line) continue;
       let message;
       try { message = JSON.parse(line); } catch { continue; }
@@ -376,6 +383,7 @@ class WinctlClient {
       clearTimeout(entry.timer);
       entry.resolve(message);
     }
+    if (start < data.length) this.chunks.push(data.slice(start));
   }
 
   fail(error) {
@@ -415,11 +423,11 @@ class WinctlClient {
     });
   }
 
-  // 闲置 15 分钟后退出（下次调用自动重启，开关状态会带过去；实时热帧监控开启时不退出）
+  // 闲置 30 分钟后退出（下次调用自动重启，开关状态会带过去；实时热帧监控开启时不退出）
   armIdle() {
     clearTimeout(this.idleTimer);
     if (this.pending.size || hotWatchState?.enabled) return;
-    this.idleTimer = setTimeout(() => this.close(), 15 * 60 * 1000);
+    this.idleTimer = setTimeout(() => this.close(), 30 * 60 * 1000);
     this.idleTimer.unref?.();
   }
 

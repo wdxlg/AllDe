@@ -40,7 +40,7 @@ namespace AllDe.WinCtl
         static readonly HashSet<string> TextTypes = new HashSet<string> { "Text", "Document", "Edit", "ListItem", "DataItem", "Hyperlink" };
         static readonly Dictionary<long, Snapshot> snaps = new Dictionary<long, Snapshot>();
 
-        static CacheRequest MakeCache()
+        static CacheRequest MakeCache(bool includeValue)
         {
             var cr = new CacheRequest();
             cr.TreeScope = TreeScope.Element;
@@ -52,8 +52,9 @@ namespace AllDe.WinCtl
                 AutomationElement.IsInvokePatternAvailableProperty, AutomationElement.IsValuePatternAvailableProperty,
                 AutomationElement.IsTogglePatternAvailableProperty, AutomationElement.IsSelectionItemPatternAvailableProperty,
                 AutomationElement.IsExpandCollapsePatternAvailableProperty, AutomationElement.IsScrollPatternAvailableProperty,
-                AutomationElement.IsScrollItemPatternAvailableProperty, ValuePattern.ValueProperty })
+                AutomationElement.IsScrollItemPatternAvailableProperty })
                 cr.Add(p);
+            if (includeValue) cr.Add(ValuePattern.ValueProperty);
             return cr;
         }
 
@@ -98,7 +99,7 @@ namespace AllDe.WinCtl
         // FindAllBuildCache 做法），之后在本进程里遍历。逐个 GetFirstChild/GetNextSibling 每个节点都是一次跨进程调用。
         // 取不到 / 超出时间预算（超大界面）返回 null，调用方退回逐个遍历。ALLDE_UIA_FASTWALK=0 关闭。
         static readonly bool FastWalkOn = Environment.GetEnvironmentVariable("ALLDE_UIA_FASTWALK") != "0";
-        static List<UiaNode> FastWalk(IntPtr hwnd, int maxNodes, int maxDepth, int budgetMs)
+        static List<UiaNode> FastWalk(IntPtr hwnd, int maxNodes, int maxDepth, int budgetMs, bool includeValue)
         {
             if (!FastWalkOn) return null;
             AutomationElement root = null;
@@ -107,7 +108,7 @@ namespace AllDe.WinCtl
             {
                 try
                 {
-                    var cr = MakeCache();
+                    var cr = MakeCache(includeValue);
                     cr.TreeScope = TreeScope.Subtree;
                     cr.TreeFilter = Automation.ControlViewCondition;   // 与 TreeWalker.ControlViewWalker 同一棵树
                     using (cr.Activate()) root = AutomationElement.FromHandle(hwnd);
@@ -136,17 +137,17 @@ namespace AllDe.WinCtl
         }
 
         // 深度优先遍历控件视图；超出节点数 / 深度 / 时间即停
-        public static List<UiaNode> Walk(IntPtr hwnd, int maxNodes, int maxDepth, int timeMs)
+        public static List<UiaNode> Walk(IntPtr hwnd, int maxNodes, int maxDepth, int timeMs, bool includeValue = false)
         {
-            var fast = FastWalk(hwnd, maxNodes, maxDepth, Math.Min(4000, Math.Max(1000, timeMs / 3)));
+            var fast = FastWalk(hwnd, maxNodes, maxDepth, Math.Min(2500, Math.Max(800, timeMs / 3)), includeValue);
             if (fast != null) return fast;
-            return SlowWalk(hwnd, maxNodes, maxDepth, timeMs);
+            return SlowWalk(hwnd, maxNodes, maxDepth, timeMs, includeValue);
         }
 
-        public static List<UiaNode> SlowWalk(IntPtr hwnd, int maxNodes, int maxDepth, int timeMs)
+        public static List<UiaNode> SlowWalk(IntPtr hwnd, int maxNodes, int maxDepth, int timeMs, bool includeValue = false)
         {
             var list = new List<UiaNode>();
-            var cr = MakeCache();
+            var cr = MakeCache(includeValue);
             AutomationElement root;
             root = null;
             for (int attempt = 0; ; attempt++)
@@ -208,7 +209,7 @@ namespace AllDe.WinCtl
 
         public static List<UiaNode> Controls(WinInfo w, bool includeDisabled, out int walked)
         {
-            var all = Walk(w.Hwnd, 8000, 60, 12000);
+            var all = Walk(w.Hwnd, 5000, 50, 8000, false);
             walked = all.Count;
             var outList = new List<UiaNode>();
             foreach (var n in all)
@@ -238,7 +239,7 @@ namespace AllDe.WinCtl
 
         public static string Text(WinInfo w, int maxChars)
         {
-            var all = Walk(w.Hwnd, 8000, 60, 12000);
+            var all = Walk(w.Hwnd, 6000, 50, 10000, true);
             var parts = new List<string>();
             int total = 0; string last = "";
             foreach (var n in all)
@@ -257,7 +258,7 @@ namespace AllDe.WinCtl
 
         public static string Tree(WinInfo w, int maxNodes, int maxDepth)
         {
-            var all = Walk(w.Hwnd, maxNodes, maxDepth, 12000);
+            var all = Walk(w.Hwnd, maxNodes, maxDepth, 10000, false);
             var sb = new StringBuilder();
             foreach (var n in all)
             {
@@ -441,7 +442,7 @@ namespace AllDe.WinCtl
 
         public static UiaNode NodeOf(AutomationElement el)
         {
-            var cr = MakeCache();
+            var cr = MakeCache(true);
             AutomationElement c;
             using (cr.Activate()) c = el.GetUpdatedCache(cr);
             return Read(c, 0);

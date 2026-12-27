@@ -29,11 +29,17 @@ namespace AllDe.WinCtl
 
         static T Await<T>(Windows.Foundation.IAsyncOperation<T> op)
         {
-            long until = Guard.Now + 20000;
-            while (op.Status == Windows.Foundation.AsyncStatus.Started)
+            if (op.Status == Windows.Foundation.AsyncStatus.Started)
             {
-                if (Guard.Now > until) { try { op.Cancel(); } catch { } throw new ToolError("OCR_FAILED", "OCR 超时。"); }
-                Thread.Sleep(5);
+                using (var ev = new ManualResetEventSlim(false))
+                {
+                    op.Completed = delegate { try { ev.Set(); } catch { } };
+                    if (op.Status == Windows.Foundation.AsyncStatus.Started && !ev.Wait(20000))
+                    {
+                        try { op.Cancel(); } catch { }
+                        throw new ToolError("OCR_FAILED", "OCR 超时。");
+                    }
+                }
             }
             if (op.Status != Windows.Foundation.AsyncStatus.Completed) throw new ToolError("OCR_FAILED", "OCR 失败：" + (op.ErrorCode != null ? op.ErrorCode.Message : op.Status.ToString()));
             return op.GetResults();
@@ -108,15 +114,29 @@ namespace AllDe.WinCtl
 
         static bool MostlyBlack(Bitmap img)
         {
-            int dark = 0, total = 0;
-            for (int y = 0; y < 32; y++)
-                for (int x = 0; x < 32; x++)
+            int w = img.Width, h = img.Height;
+            if (w <= 0 || h <= 0) return true;
+            var bd = img.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            try
+            {
+                int dark = 0, total = 0;
+                const int grid = 16;
+                var row = new byte[bd.Stride];
+                for (int gy = 0; gy < grid; gy++)
                 {
-                    var c = img.GetPixel(Math.Min(img.Width - 1, x * img.Width / 32), Math.Min(img.Height - 1, y * img.Height / 32));
-                    total++;
-                    if (c.R <= 8 && c.G <= 8 && c.B <= 8) dark++;
+                    int py = Math.Min(h - 1, gy * h / grid);
+                    Marshal.Copy(new IntPtr(bd.Scan0.ToInt64() + (long)py * bd.Stride), row, 0, bd.Stride);
+                    for (int gx = 0; gx < grid; gx++)
+                    {
+                        int px = Math.Min(w - 1, gx * w / grid);
+                        int o = px * 4;
+                        total++;
+                        if (row[o] <= 8 && row[o + 1] <= 8 && row[o + 2] <= 8) dark++;
+                    }
                 }
-            return dark >= total * 0.9;
+                return dark >= total * 0.9;
+            }
+            finally { img.UnlockBits(bd); }
         }
 
         static bool IsWide(string s)
@@ -150,18 +170,36 @@ namespace AllDe.WinCtl
             Bitmap img = Capture(w, out source);
             try
             {
+                return RecognizeBitmap(img, w.Rect.Left, w.Rect.Top, lang, out usedLang);
+            }
+            finally { img.Dispose(); }
+        }
+
+        // 直接对已截取的 Bitmap 做离线 OCR（避免 desktop_see annotate="ocr" 重复 PrintWindow/截屏），不释放调用方传入的 srcBmp
+        public static List<OcrLine> RecognizeBitmap(Bitmap srcBmp, int originX, int originY, string lang, out string usedLang)
+        {
+            Bitmap img = srcBmp;
+            bool ownImg = false;
+            try
+            {
+                // 仅对中小窗口（最大边 < 1200px）适度放大到 <= 1920px 提高小字识别率；1080p 及以上直接原图识别，避免 4K 无效放大与 4x 耗时
                 double scale = 1.0;
-                if (Math.Max(img.Width, img.Height) * 2 <= 4000)
+                int maxDim = Math.Max(img.Width, img.Height);
+                if (maxDim > 0 && maxDim < 1200)
                 {
-                    scale = 2.0;
-                    var big = new Bitmap(img.Width * 2, img.Height * 2, PixelFormat.Format32bppArgb);
+                    scale = Math.Min(1.75, 1920.0 / maxDim);
+                    int nw = Math.Max(1, (int)Math.Round(img.Width * scale));
+                    int nh = Math.Max(1, (int)Math.Round(img.Height * scale));
+                    var big = new Bitmap(nw, nh, PixelFormat.Format32bppArgb);
                     using (var g = Graphics.FromImage(big))
                     {
-                        g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
-                        g.DrawImage(img, 0, 0, big.Width, big.Height);
+                        g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.Bilinear;
+                        g.CompositingQuality = System.Drawing.Drawing2D.CompositingQuality.HighSpeed;
+                        g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
+                        g.DrawImage(img, 0, 0, nw, nh);
                     }
-                    img.Dispose();
                     img = big;
+                    ownImg = true;
                 }
                 int wpx = img.Width, hpx = img.Height;
                 if (Math.Max(wpx, hpx) > OcrEngine.MaxImageDimension)
@@ -183,7 +221,6 @@ namespace AllDe.WinCtl
                     sb.Dispose();
                 }
                 var lines = new List<OcrLine>();
-                int left = w.Rect.Left, top = w.Rect.Top;
                 foreach (var ln in res.Lines)
                 {
                     var line = new OcrLine();
@@ -192,8 +229,8 @@ namespace AllDe.WinCtl
                         var b = wd.BoundingRect;
                         var ow = new OcrWord();
                         ow.Text = wd.Text;
-                        ow.L = (int)Math.Round(left + b.X / scale); ow.T = (int)Math.Round(top + b.Y / scale);
-                        ow.R = (int)Math.Round(left + (b.X + b.Width) / scale); ow.B = (int)Math.Round(top + (b.Y + b.Height) / scale);
+                        ow.L = (int)Math.Round(originX + b.X / scale); ow.T = (int)Math.Round(originY + b.Y / scale);
+                        ow.R = (int)Math.Round(originX + (b.X + b.Width) / scale); ow.B = (int)Math.Round(originY + (b.Y + b.Height) / scale);
                         line.Words.Add(ow);
                     }
                     if (line.Words.Count == 0) continue;
@@ -209,7 +246,7 @@ namespace AllDe.WinCtl
                 });
                 return lines;
             }
-            finally { img.Dispose(); }
+            finally { if (ownImg) img.Dispose(); }
         }
 
         static string Fold(string s)

@@ -90,7 +90,7 @@ namespace AllDe.WinCtl
             Guard.WaitForUser();
             var f = ButtonFlags(button);
             MoveTo(x, y);
-            Thread.Sleep(12);
+            Thread.Sleep(5);
             Guard.RequireEnabled();
             var down = new List<N.INPUT>();
             if (modifiers != null) foreach (var m in modifiers) down.Add(Key(m, false));
@@ -100,7 +100,7 @@ namespace AllDe.WinCtl
                 for (int i = 0; i < clicks; i++)
                 {
                     Send(Mouse(f[0], 0, 0, 0), Mouse(f[1], 0, 0, 0));
-                    if (i + 1 < clicks) Thread.Sleep(60);
+                    if (i + 1 < clicks) Thread.Sleep(35);
                 }
             }
             finally
@@ -123,7 +123,7 @@ namespace AllDe.WinCtl
             {
                 if (i > 0) Guard.WaitForUser();
                 Send(Mouse(horizontal ? N.MOUSEEVENTF_HWHEEL : N.MOUSEEVENTF_WHEEL, 0, 0, unchecked((uint)(sign * 120))));
-                Thread.Sleep(40);
+                if (i + 1 < notches) Thread.Sleep(12);
             }
         }
 
@@ -209,14 +209,14 @@ namespace AllDe.WinCtl
             foreach (var k in keys) down.Add(Key(k, false));
             var up = new List<N.INPUT>();
             for (int i = keys.Count - 1; i >= 0; i--) up.Add(Key(keys[i], true));
-            try { Send(down.ToArray()); Thread.Sleep(20); }
+            try { Send(down.ToArray()); Thread.Sleep(8); }
             finally { Send(up.ToArray()); }
         }
 
         // 逐字发送 Unicode（中文、emoji 都可以）；换行用回车键，Tab 用 Tab 键；每段前都让用户优先
         public static void Text(string text)
         {
-            const int chunk = 24;
+            const int chunk = 64;
             int i = 0;
             while (i < text.Length)
             {
@@ -232,7 +232,7 @@ namespace AllDe.WinCtl
                     batch.Add(Unicode(c, false)); batch.Add(Unicode(c, true));
                 }
                 Send(batch.ToArray());
-                Thread.Sleep(15);
+                if (i < text.Length) Thread.Sleep(8);
             }
         }
     }

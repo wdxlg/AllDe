@@ -289,7 +289,7 @@ namespace AllDe.WinCtl
         {
             try
             {
-                if (N.IsIconic(h)) { N.ShowWindow(h, N.SW_RESTORE); Thread.Sleep(120); }
+                if (N.IsIconic(h)) { N.ShowWindow(h, N.SW_RESTORE); Thread.Sleep(60); }
                 if (N.GetForegroundWindow() == h) return true;
                 uint me = N.GetCurrentThreadId();
                 IntPtr fg = N.GetForegroundWindow();
@@ -303,9 +303,9 @@ namespace AllDe.WinCtl
                     N.SetForegroundWindow(h);
                 }
                 finally { if (attached) N.AttachThreadInput(me, fgThread, false); }
-                for (int i = 0; i < 20; i++) { if (N.GetForegroundWindow() == h) return true; Thread.Sleep(20); }
+                for (int i = 0; i < 30; i++) { if (N.GetForegroundWindow() == h) return true; Thread.Sleep(10); }
                 N.SwitchToThisWindow(h, true);
-                for (int i = 0; i < 10; i++) { if (N.GetForegroundWindow() == h) return true; Thread.Sleep(20); }
+                for (int i = 0; i < 15; i++) { if (N.GetForegroundWindow() == h) return true; Thread.Sleep(10); }
                 return N.GetForegroundWindow() == h;
             }
             catch { return false; }
