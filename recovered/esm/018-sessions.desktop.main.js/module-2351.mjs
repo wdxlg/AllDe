@@ -1050,7 +1050,18 @@ var ChatListWidget = class extends Disposable {
   layout(height, width2) {
     this._tree.layout(height, width2);
     this._renderer.layout(width2 ?? this._container.clientWidth);
-    this._tree.refreshStickyScroll();
+    if (globalThis.__ocSashDragging > 0) {
+      if (!this._ocStickyDragDeferred) {
+        this._ocStickyDragDeferred = true;
+        const onEnd = () => {
+          this._ocStickyDragDeferred = false;
+          try { this._tree.refreshStickyScroll(); } catch {}
+        };
+        globalThis.addEventListener?.("oc-sash-drag-end", onEnd, { once: true });
+      }
+    } else {
+      this._tree.refreshStickyScroll();
+    }
   }
   //#endregion
 };

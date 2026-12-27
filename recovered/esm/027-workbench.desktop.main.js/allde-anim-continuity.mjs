@@ -78,8 +78,11 @@ function ocAnimInfiniteSelector(doc) {
     }
     if (ok) {
       const good = [];
-      for (const x of all) { try { doc.querySelector(x); good.push(x); } catch { ok = false; break; } }
-      sel = ok ? good.join(",") : null;
+      for (const x of all) {
+        if (!x || !x.trim()) continue;
+        try { doc.querySelector(x); good.push(x); } catch { /* skip single invalid nested selector instead of disabling whole cache */ }
+      }
+      sel = good.length ? good.join(",") : (all.length > 1 ? null : "");
     } else sel = null;
     ocAnimSelState.set(doc, { sheets, lens, sel });
     return sel;
@@ -143,8 +146,14 @@ function ocAnimInstall(win) {
     let lastRun = 0;
     let full = false;
     let roots = new Set();
+    let dragDeferred = false;
     const run = () => {
       queued = false;
+      if (globalThis.__ocSashDragging > 0 || globalThis.__ocScrollDragging > 0) {
+        dragDeferred = true;
+        return;
+      }
+      dragDeferred = false;
       lastRun = win.performance.now();
       const batch = roots; roots = new Set();
       if (full) { full = false; ocAnimAlignDocument(doc); return; }
@@ -156,12 +165,22 @@ function ocAnimInstall(win) {
       if (n) roots.add(n);
     };
     const schedule = () => {
+      if (globalThis.__ocSashDragging > 0 || globalThis.__ocScrollDragging > 0) {
+        dragDeferred = true;
+        return;
+      }
       if (queued) return;
       queued = true;
-      // 同一帧里第一次：在本次 DOM 变更后、绘制前立即对齐（不会先画出第 0 帧）；同一帧里后续变更合并到下一帧。
-      if (win.performance.now() - lastRun > 12) win.queueMicrotask(run);
-      else win.requestAnimationFrame(run);
+      win.requestAnimationFrame(run);
     };
+    const flushAfterDrag = () => {
+      if (dragDeferred && !(globalThis.__ocSashDragging > 0) && !(globalThis.__ocScrollDragging > 0)) {
+        dragDeferred = false;
+        schedule();
+      }
+    };
+    win.addEventListener("oc-sash-drag-end", flushAfterDrag, { passive: true });
+    win.addEventListener("oc-scroll-drag-end", flushAfterDrag, { passive: true });
     const observer = new win.MutationObserver((records) => {
       let any = false;
       for (const r of records) {

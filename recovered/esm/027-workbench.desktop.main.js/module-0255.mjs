@@ -173,6 +173,23 @@ var AbstractScrollbar = class extends Widget {
     const initialPointerPosition = this._sliderPointerPosition(e);
     const initialPointerOrthogonalPosition = this._sliderOrthogonalPointerPosition(e);
     const initialScrollbarState = this._scrollbarState.clone();
+    const ocScrollDoc = this.domNode.domNode.ownerDocument;
+    const ocScrollWin = ocScrollDoc?.defaultView || globalThis;
+    globalThis.__ocScrollDragging = (globalThis.__ocScrollDragging || 0) + 1;
+    ocScrollDoc?.body?.classList.add("oc-scroll-dragging");
+    let ocPendingPos = null;
+    let ocScrollRaf = 0;
+    const ocFlushScroll = () => {
+      if (ocScrollRaf && typeof ocScrollWin.cancelAnimationFrame === "function") {
+        ocScrollWin.cancelAnimationFrame(ocScrollRaf);
+        ocScrollRaf = 0;
+      }
+      if (ocPendingPos !== null) {
+        const nextPos = ocPendingPos;
+        ocPendingPos = null;
+        this._setDesiredScrollPositionNow(nextPos);
+      }
+    };
     this.slider.toggleClassName("active", true);
     this._pointerMoveMonitor.startMonitoring(
       e.target,
@@ -181,9 +198,31 @@ var AbstractScrollbar = class extends Widget {
       (pointerMoveData) => {
         const pointerPosition = this._sliderPointerPosition(pointerMoveData);
         const pointerDelta = pointerPosition - initialPointerPosition;
-        this._setDesiredScrollPositionNow(initialScrollbarState.getDesiredScrollPositionFromDelta(pointerDelta));
+        ocPendingPos = initialScrollbarState.getDesiredScrollPositionFromDelta(pointerDelta);
+        if (typeof ocScrollWin.requestAnimationFrame !== "function") {
+          ocFlushScroll();
+          return;
+        }
+        if (!ocScrollRaf) {
+          ocScrollRaf = ocScrollWin.requestAnimationFrame(() => {
+            ocScrollRaf = 0;
+            if (ocPendingPos !== null) {
+              const nextPos = ocPendingPos;
+              ocPendingPos = null;
+              this._setDesiredScrollPositionNow(nextPos);
+            }
+          });
+        }
       },
       () => {
+        ocFlushScroll();
+        globalThis.__ocScrollDragging = Math.max(0, (globalThis.__ocScrollDragging || 1) - 1);
+        if (!globalThis.__ocScrollDragging) {
+          ocScrollDoc?.body?.classList.remove("oc-scroll-dragging");
+          for (const ocWin of new Set([ocScrollWin, globalThis])) {
+            try { ocWin?.dispatchEvent(new CustomEvent("oc-scroll-drag-end")); } catch {}
+          }
+        }
         this.slider.toggleClassName("active", false);
         this._host.onDragEnd();
       }

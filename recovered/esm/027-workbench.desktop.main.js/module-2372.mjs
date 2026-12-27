@@ -2489,7 +2489,7 @@ var ChatListItemRenderer = class extends Disposable {
     if (findParentWithClass(template2.rowContainer, "monaco-tree-sticky-row")) {
       return;
     }
-    if (isRequestVM(template2.currentElement)) {
+    if (isRequestVM(template2.currentElement) && !(globalThis.__ocSashDragging > 0)) {
       this.scheduleStickyScrollSourceRangeRefresh();
     }
     const height = measuredHeight ?? template2.rowContainer.getBoundingClientRect().height;
@@ -2641,6 +2641,22 @@ var ChatListItemRenderer = class extends Disposable {
   layout(width2) {
     const newWidth = width2 - (this.rendererOptions.contentHorizontalPadding ?? DEFAULT_CHAT_ITEM_HORIZONTAL_PADDING);
     if (newWidth !== this._currentLayoutWidth.get()) {
+      if (globalThis.__ocSashDragging > 0) {
+        this._ocDeferredLayoutWidth = width2;
+        if (!this._ocSashLayoutListener) {
+          this._ocSashLayoutListener = true;
+          const onEnd = () => {
+            this._ocSashLayoutListener = false;
+            const pending = this._ocDeferredLayoutWidth;
+            this._ocDeferredLayoutWidth = void 0;
+            if (typeof pending === "number") {
+              try { this.layout(pending); } catch {}
+            }
+          };
+          globalThis.addEventListener?.("oc-sash-drag-end", onEnd, { once: true });
+        }
+        return;
+      }
       this._currentLayoutWidth.set(newWidth, void 0);
       for (const editor of this._editorPool.inUse()) {
         editor.layout(newWidth);

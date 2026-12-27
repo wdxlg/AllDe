@@ -1048,7 +1048,11 @@ var AllDeBridgeSessionView = class extends Disposable {
     this.footerMeta = append(this.footerDetails, $(".allde-bridge-session-meta"));
     this.footerHint = append(this.footerDetails, $(".allde-bridge-session-hint"));
     this.renderFooterCollapsedState();
-    const timer = setInterval(() => void this.refresh(), 350);
+    const timer = setInterval(() => {
+      if (globalThis.__ocSashDragging > 0 || globalThis.__ocScrollDragging > 0) return;
+      if (this.root.ownerDocument?.visibilityState === "hidden") return;
+      void this.refresh();
+    }, 500);
     this._register(toDisposable(() => clearInterval(timer)));
     this._register(toDisposable(() => this.statusRefresher.dispose()));
   }
