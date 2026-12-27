@@ -1446,14 +1446,35 @@
         ...cGroups.map(g => ({ x: g.x, y: g.y, w: g.w, h: g.h })),
         ...visGroups.map(g => ({ x: g.x, y: g.y, w: g.w, h: g.h }))
       ];
-      let x1 = Math.min(vw.x, ...all.map(p => p.x)) - 40;
-      let y1 = Math.min(vw.y, ...all.map(p => p.y)) - 40;
-      let x2 = Math.max(vw.x + vw.w, ...all.map(p => p.x + p.w)) + 40;
-      let y2 = Math.max(vw.y + vw.h, ...all.map(p => p.y + p.h)) + 40;
-      const k = Math.min(MINI_W / Math.max(1, x2 - x1), MINI_H / Math.max(1, y2 - y1));
-      const ox = (MINI_W - (x2 - x1) * k) / 2;
-      const oy = (MINI_H - (y2 - y1) * k) / 2;
-      miniMap = { x1, y1, k, ox, oy };
+      let x1, y1, k, ox, oy;
+      if (miniFrozen) {
+        ({ x1, y1, k, ox, oy } = miniFrozen);
+      } else {
+        // 锚定画布内容包围盒（留出呼吸边距），避免把当前视口 vw 并入包围盒导致蓝框贴死边缘、拖动画布时蓝框不动
+        const cx1 = Math.min(...all.map(p => p.x));
+        const cy1 = Math.min(...all.map(p => p.y));
+        const cx2 = Math.max(...all.map(p => p.x + p.w));
+        const cy2 = Math.max(...all.map(p => p.y + p.h));
+        const cw = Math.max(240, cx2 - cx1);
+        const ch = Math.max(160, cy2 - cy1);
+        const padX = Math.max(180, cw * 0.3);
+        const padY = Math.max(140, ch * 0.3);
+        x1 = cx1 - padX;
+        y1 = cy1 - padY;
+        let x2 = cx2 + padX;
+        let y2 = cy2 + padY;
+        // 仅当视口完全拖出内容区时才适度扩展，保证能看清当前位置并点回内容区
+        if (vw.x + vw.w < x1 || vw.x > x2 || vw.y + vw.h < y1 || vw.y > y2) {
+          x1 = Math.min(x1, vw.x - 60);
+          y1 = Math.min(y1, vw.y - 60);
+          x2 = Math.max(x2, vw.x + vw.w + 60);
+          y2 = Math.max(y2, vw.y + vw.h + 60);
+        }
+        k = Math.min(MINI_W / Math.max(1, x2 - x1), MINI_H / Math.max(1, y2 - y1));
+        ox = (MINI_W - (x2 - x1) * k) / 2;
+        oy = (MINI_H - (y2 - y1) * k) / 2;
+        miniMap = { x1, y1, k, ox, oy };
+      }
       const existingRects = miniNodesG.children;
       let rectIdx = 0;
       const acquireRect = () => {
