@@ -637,16 +637,6 @@ function ocCollectTurnArtifacts(element) {
       out.push({ uri: uri5, presented, ...(customTitle ? { title: customTitle } : {}) });
     }
   }
-  // Auto-promote deliverable/previewable files created or updated in this turn (e.g. .html games, images, PDFs)
-  for (const e of ocCollectTurnEdits(element)) {
-    if (e.deleted || e.snapshotOnly) continue;
-    const p = String(e.uri?.path ?? "");
-    if (/(?:^|\/)tasks\//i.test(p) || ocIsNoisyDisplayPath(e.uri)) continue;
-    const key3 = ocUriKey(e.uri);
-    if (seen.has(key3)) continue;
-    seen.add(key3);
-    out.push({ uri: e.uri });
-  }
   return out;
 }
 /** 收集本轮相关文件（读取/检查/搜索命中的文件、引用文件，以及正文中提及的候选文件路径）。 */
@@ -1266,25 +1256,6 @@ var ChatOcArtifactsContentPart = class extends Disposable {
       seenArt.add(ocUriKey(st.resource));
       found.push({ uri: st.resource, size: st.size, mtime: Number(st.mtime ?? 0) || 0, name: ocArtifactBaseName(st.resource.fsPath), title: a.title || "", presented: a.presented === true });
     });
-    if (this._turnStartMs > 0 && this._candidates.length) {
-      const cands = this._candidates.map((c) => this._candidateToUris(c));
-      await Promise.all(cands.flat().map((u) => stat(u)));
-      if (this._store.isDisposed) return null;
-      for (const uris of cands) {
-        for (const u of uris) {
-          if (ocIsNoisyDisplayPath(u) || /(?:^|\/)tasks\//i.test(String(u?.path ?? ""))) continue;
-          if (seenArt.has(ocUriKey(u))) break;
-          const st = await stat(u);
-          if (!st) continue;
-          const mtime = Number(st.mtime ?? st.ctime ?? 0);
-          if (!st.isDirectory && mtime >= this._turnStartMs - OC_ARTIFACT_TIME_SLACK) {
-            seenArt.add(ocUriKey(st.resource));
-            found.push({ uri: st.resource, size: st.size, mtime: Number(st.mtime ?? 0) || 0, name: ocArtifactBaseName(st.resource.fsPath), title: "" });
-            break;
-          }
-        }
-      }
-    }
     const ocIsAvatarMd = (u) => /[\\/]collab-team[\\/]avatars-md[\\/]/i.test(String(u?.fsPath || u?.path || ""));
     const artifacts = (found.length ? found : this._ocBaseArtifacts).filter((a) => !ocIsAvatarMd(a.uri) && (a.presented === true || !ocIsNoisyDisplayPath(a.uri)));
     const excluded = /* @__PURE__ */ new Set([
