@@ -1261,6 +1261,7 @@ export function createTurnDiffTracker(workspaceRoot) {
         ? path.relative(workspaceRoot, abs).replace(/\\/g, '/')
         : abs;
       const action = !snap.existed && afterExists ? 'added' : (snap.existed && !afterExists ? 'deleted' : 'modified');
+      if (action === 'modified' && add === 0 && del === 0) continue;
       changedFiles.push({ path: abs, relPath, add, del, added: add, removed: del, action, status: action, size });
       diffStore.set(abs, { path: abs, relPath, before: snap.before ?? '', after: after ?? '', action, add, del });
     }
