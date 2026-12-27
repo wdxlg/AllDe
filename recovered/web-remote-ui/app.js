@@ -5607,7 +5607,10 @@ window.OC_MP_EXTERNAL_CSS = true;
     if (turn) {
       const has = !!String(window.getSelection() || "");
       const code = tg.closest(".interactive-result-code-block");
-      showMenu(x, y, [{ label: "复制", key: K("Ctrl+C"), disabled: !has, run: () => editOp("copy") }].concat(code ? [{ label: "复制代码块", run: () => { const c = code.querySelector(".interactive-result-editor code"); copyText(c ? c.textContent : code.textContent); } }] : [])
+      const linkEl = tg.closest("a[data-href], a[href]");
+      const linkHref = linkEl ? (linkEl.getAttribute("data-href") || linkEl.getAttribute("href") || "").trim() : "";
+      const linkItems = linkHref && linkHref !== "#" && !/^javascript:/i.test(linkHref) ? [{ label: "复制链接", run: () => copyText(linkHref) }].concat(/^https?:|^mailto:/i.test(linkHref) ? [{ label: "打开链接", run: () => window.open(linkHref, "_blank", "noopener") }] : []).concat([sep]) : [];
+      showMenu(x, y, linkItems.concat([{ label: "复制", key: K("Ctrl+C"), disabled: !has, run: () => editOp("copy") }]).concat(code ? [{ label: "复制代码块", run: () => { const c = code.querySelector(".interactive-result-editor code"); copyText(c ? c.textContent : code.textContent); } }] : [])
         .concat([{ label: turn.classList.contains("interactive-request") ? "复制提问" : "复制回复", run: () => copyText(chatTurnText(turn)) }, { label: "复制全部对话", disabled: !S.chat, run: () => copyText(chatTranscript()) }, sep, { label: "全选", run: () => editOp("selectAll") }, sep, { label: "新建聊天", run: newChat }, { label: "显示聊天记录", run: () => toggleChatList(true) }]));
       return;
     }

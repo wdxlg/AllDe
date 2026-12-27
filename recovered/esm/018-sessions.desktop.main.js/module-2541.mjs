@@ -49,10 +49,7 @@ var NewChatAction = class extends Action2 {
       precondition: ContextKeyExpr.and(ChatContextKeys.enabled, ChatContextKeys.location.isEqualTo("panel" /* Chat */)),
       f1: true,
       menu: [
-        {
-          id: MenuId.ChatContext,
-          group: "z_clear"
-        },
+        // AllDe: 聊天消息右键菜单不放「新建聊天」（顶部按钮与 Ctrl+N 仍可用）
         {
           id: MenuId.ChatNewMenu,
           group: "1_open",

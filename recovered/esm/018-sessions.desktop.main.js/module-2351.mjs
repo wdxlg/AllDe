@@ -26,6 +26,10 @@ import { sanitizeChatClipboardFragment } from "./module-2348.mjs";
 import { Mimes } from "./module-0136.mjs";
 import { katexContainerClassName } from "./module-0977.mjs";
 import { MenuId } from "./module-0092.mjs";
+import { Separator, toAction } from "./module-0082.mjs";
+import { IClipboardService } from "./module-0487.mjs";
+import { IOpenerService } from "./module-0272.mjs";
+import { openLinkFromMarkdown } from "./module-0541.mjs";
 import { __decorateClass, __decorateParam } from "./module-0000.mjs";
 import { IInstantiationService } from "./module-0077.mjs";
 import { IChatService } from "./module-0973.mjs";
@@ -550,14 +554,30 @@ var ChatListWidget = class extends Disposable {
     e4.browserEvent.stopPropagation();
     const selected = e4.element;
     const target = e4.browserEvent.target;
-    const isKatexElement = target.closest(`.${katexContainerClassName}`) !== null;
+    const targetEl = isHTMLElement(target) ? target : target?.parentElement;
+    const isKatexElement = targetEl?.closest?.(`.${katexContainerClassName}`) !== null;
     const scopedContextKeyService = this.contextKeyService.createOverlay([
       [ChatContextKeys.isResponse.key, isResponseVM(selected)],
       [ChatContextKeys.responseIsFiltered.key, isResponseVM(selected) && !!selected.errorDetails?.responseIsFiltered],
       [ChatContextKeys.isKatexMathElement.key, isKatexElement]
     ]);
+    const linkEl = targetEl?.closest?.("a[data-href], a[href]");
+    const linkHref = (linkEl?.getAttribute("data-href") || linkEl?.getAttribute("href") || "").trim();
+    const linkActions = linkHref && linkHref !== "#" && !/^javascript:/i.test(linkHref) ? [
+      toAction({
+        id: "allde.chat.copyLink",
+        label: "复制链接",
+        run: () => this.instantiationService.invokeFunction((accessor) => accessor.get(IClipboardService).writeText(linkHref))
+      }),
+      ...(!/^command:/i.test(linkHref) ? [toAction({
+        id: "allde.chat.openLink",
+        label: "打开链接",
+        run: () => this.instantiationService.invokeFunction((accessor) => openLinkFromMarkdown(accessor.get(IOpenerService), linkHref, false))
+      })] : [])
+    ] : [];
     this.contextMenuService.showContextMenu({
       menuId: MenuId.ChatContext,
+      ...(linkActions.length ? { getActions: () => linkActions } : {}),
       menuActionOptions: { shouldForwardArgs: true },
       contextKeyService: scopedContextKeyService,
       getAnchor: () => e4.anchor,

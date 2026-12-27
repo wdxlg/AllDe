@@ -213,12 +213,8 @@ function registerChatCopyActions() {
         id: "workbench.action.chat.copyFinalResponse",
         title: localize2(8626, "Copy Final Response"),
         f1: false,
-        category: CHAT_CATEGORY,
-        menu: {
-          id: MenuId.ChatContext,
-          when: ContextKeyExpr.and(ChatContextKeys.isResponse, ChatContextKeys.responseIsFiltered.negate()),
-          group: "copy"
-        }
+        category: CHAT_CATEGORY
+        // AllDe: 与「复制」重复，不再放入聊天消息右键菜单
       });
     }
     async run(accessor, ...args2) {

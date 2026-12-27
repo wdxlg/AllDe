@@ -28,6 +28,10 @@ import { sanitizeChatClipboardFragment } from "./module-2373.mjs";
 import { Mimes } from "./module-0136.mjs";
 import { katexContainerClassName } from "./module-0976.mjs";
 import { MenuId } from "./module-0092.mjs";
+import { Separator, toAction } from "./module-0082.mjs";
+import { IClipboardService } from "./module-0487.mjs";
+import { IOpenerService } from "./module-0272.mjs";
+import { openLinkFromMarkdown } from "./module-0541.mjs";
 import { __decorateClass, __decorateParam } from "./module-0000.mjs";
 import { IInstantiationService } from "./module-0077.mjs";
 import { IChatService } from "./module-0972.mjs";
@@ -555,16 +559,32 @@ var ChatListWidget = class extends Disposable {
     e.browserEvent.stopPropagation();
     const selected = e.element;
     const target = e.browserEvent.target;
-    const isKatexElement = target.closest(`.${katexContainerClassName}`) !== null;
+    const targetEl = isHTMLElement(target) ? target : target?.parentElement;
+    const isKatexElement = targetEl?.closest?.(`.${katexContainerClassName}`) !== null;
     const scopedContextKeyService = this.contextKeyService.createOverlay([
       [ChatContextKeys.isResponse.key, isResponseVM(selected)],
       [ChatContextKeys.responseIsFiltered.key, isResponseVM(selected) && !!selected.errorDetails?.responseIsFiltered],
       [ChatContextKeys.isKatexMathElement.key, isKatexElement]
     ]);
-    const quotes = quoteActions(this._getQuoteWidget?.(), selected, target, this._container);
+    const linkEl = targetEl?.closest?.("a[data-href], a[href]");
+    const linkHref = (linkEl?.getAttribute("data-href") || linkEl?.getAttribute("href") || "").trim();
+    const linkActions = linkHref && linkHref !== "#" && !/^javascript:/i.test(linkHref) ? [
+      toAction({
+        id: "allde.chat.copyLink",
+        label: "复制链接",
+        run: () => this.instantiationService.invokeFunction((accessor) => accessor.get(IClipboardService).writeText(linkHref))
+      }),
+      ...(!/^command:/i.test(linkHref) ? [toAction({
+        id: "allde.chat.openLink",
+        label: "打开链接",
+        run: () => this.instantiationService.invokeFunction((accessor) => openLinkFromMarkdown(accessor.get(IOpenerService), linkHref, false))
+      })] : [])
+    ] : [];
+    const quotes = quoteActions(this._getQuoteWidget?.(), selected, targetEl ?? target, this._container);
+    const customActions = Separator.join(linkActions, quotes);
     this.contextMenuService.showContextMenu({
       menuId: MenuId.ChatContext,
-      getActions: () => quotes,
+      getActions: () => customActions,
       menuActionOptions: { shouldForwardArgs: true },
       contextKeyService: scopedContextKeyService,
       getAnchor: () => e.anchor,

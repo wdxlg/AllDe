@@ -426,11 +426,6 @@ var RemoteTunnelWorkbenchContribution = class extends Disposable {
           menu: [
             {
               id: MenuId.CommandPalette
-            },
-            {
-              id: MenuId.AccountsContext,
-              group: "2_remoteTunnel",
-              when: ContextKeyExpr.equals(REMOTE_TUNNEL_CONNECTION_STATE_KEY, "disconnected")
             }
           ]
         });
@@ -531,12 +526,7 @@ var RemoteTunnelWorkbenchContribution = class extends Disposable {
         super({
           id: "workbench.remoteTunnel.actions.manage" /* manage */,
           title: localize(18676, null),
-          category: REMOTE_TUNNEL_CATEGORY,
-          menu: [{
-            id: MenuId.AccountsContext,
-            group: "2_remoteTunnel",
-            when: ContextKeyExpr.equals(REMOTE_TUNNEL_CONNECTION_STATE_KEY, "connected")
-          }]
+          category: REMOTE_TUNNEL_CATEGORY
         });
       }
       async run() {
@@ -548,12 +538,7 @@ var RemoteTunnelWorkbenchContribution = class extends Disposable {
         super({
           id: "workbench.remoteTunnel.actions.connecting" /* connecting */,
           title: localize(18675, null),
-          category: REMOTE_TUNNEL_CATEGORY,
-          menu: [{
-            id: MenuId.AccountsContext,
-            group: "2_remoteTunnel",
-            when: ContextKeyExpr.equals(REMOTE_TUNNEL_CONNECTION_STATE_KEY, "connecting")
-          }]
+          category: REMOTE_TUNNEL_CATEGORY
         });
       }
       async run() {

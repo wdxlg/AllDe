@@ -1288,11 +1288,6 @@ function registerChatActions() {
         precondition: ChatContextKeys.enabled,
         menu: [
           {
-            id: MenuId.ChatWelcomeContext,
-            group: "2_settings",
-            order: 1
-          },
-          {
             id: MenuId.ViewTitle,
             when: ContextKeyExpr.and(ChatContextKeys.enabled, ContextKeyExpr.equals("view", ChatViewId)),
             order: 15,

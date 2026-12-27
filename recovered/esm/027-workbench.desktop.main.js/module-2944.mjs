@@ -2051,11 +2051,8 @@ registerAction2(class ExtensionsGallerySignInAction extends Action2 {
   constructor() {
     super({
       id: "workbench.extensions.actions.gallery.signIn",
-      title: localize2(15185, "Sign in to access Extensions Marketplace"),
-      menu: {
-        id: MenuId.AccountsContext,
-        when: CONTEXT_EXTENSIONS_GALLERY_STATUS.isEqualTo("requiresSignIn" /* RequiresSignIn */)
-      }
+      title: localize2(15185, "Sign in to access Extensions Marketplace")
+      // AllDe: 账户右键菜单不显示无用的扩展商店登录项
     });
   }
   run(accessor) {

@@ -713,11 +713,6 @@ var UserDataSyncWorkbenchContribution = class extends Disposable {
             id: MenuId.MenubarPreferencesMenu,
             when,
             order: 2
-          }, {
-            group: "1_settings",
-            id: MenuId.AccountsContext,
-            when,
-            order: 2
           }]
         });
       }
@@ -739,10 +734,6 @@ var UserDataSyncWorkbenchContribution = class extends Disposable {
             id: MenuId.GlobalActivity,
             when,
             order: 2
-          }, {
-            group: "1_settings",
-            id: MenuId.AccountsContext,
-            when
           }]
         });
       }
@@ -796,14 +787,7 @@ var UserDataSyncWorkbenchContribution = class extends Disposable {
         }
       }
     }));
-    this._register(MenuRegistry.appendMenuItem(MenuId.AccountsContext, {
-      group: "1_settings",
-      command: {
-        id: id2,
-        title: localize(21745, null)
-      },
-      when
-    }));
+    // AllDe: 账户右键菜单不显示无用的 VS Code 设置同步项
   }
   getShowConflictsTitle() {
     return localize2(21734, "Show Conflicts ({0})", this.getConflictsCount());
@@ -860,11 +844,6 @@ var UserDataSyncWorkbenchContribution = class extends Disposable {
               group: "3_configuration",
               when,
               order: 2
-            },
-            {
-              id: MenuId.AccountsContext,
-              group: "1_settings",
-              when
             }
           ]
         });

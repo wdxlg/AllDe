@@ -54,11 +54,6 @@ function registerChatOpenAgentDebugPanelAction() {
         category: CHAT_CATEGORY,
         precondition: ChatContextKeys.enabled,
         menu: [{
-          id: MenuId.ChatWelcomeContext,
-          group: "2_settings",
-          order: 0,
-          when: ChatContextKeys.inChatEditor.negate()
-        }, {
           id: MenuId.ViewTitle,
           when: ContextKeyExpr.and(ChatContextKeys.enabled, ContextKeyExpr.equals("view", ChatViewId)),
           order: 0,

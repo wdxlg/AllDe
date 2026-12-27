@@ -373,11 +373,6 @@ var EditSessionsWorkbenchService = class extends Disposable {
           menu: [
             {
               id: MenuId.CommandPalette
-            },
-            {
-              id: MenuId.AccountsContext,
-              group: "2_editSessions",
-              when
             }
           ]
         });
@@ -386,14 +381,7 @@ var EditSessionsWorkbenchService = class extends Disposable {
         return await that.initialize("write", false);
       }
     }));
-    this._register(MenuRegistry.appendMenuItem(MenuId.AccountsContext, {
-      group: "2_editSessions",
-      command: {
-        id: id2,
-        title: localize(14936, null)
-      },
-      when: ContextKeyExpr.and(ContextKeyExpr.equals(EDIT_SESSIONS_PENDING_KEY, true), ContextKeyExpr.equals(EDIT_SESSIONS_SIGNED_IN_KEY, false))
-    }));
+    // AllDe: 账户右键菜单不显示无用的 VS Code 云更改项
   }
   registerResetAuthenticationAction() {
     const that = this;
@@ -407,11 +395,6 @@ var EditSessionsWorkbenchService = class extends Disposable {
           menu: [
             {
               id: MenuId.CommandPalette
-            },
-            {
-              id: MenuId.AccountsContext,
-              group: "2_editSessions",
-              when: ContextKeyExpr.equals(EDIT_SESSIONS_SIGNED_IN_KEY, true)
             }
           ]
         });
