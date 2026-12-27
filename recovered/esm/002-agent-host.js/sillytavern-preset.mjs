@@ -406,7 +406,24 @@ export function convertStPresetToRules(preset) {
 // Macro Engine
 // ============================================================================
 export function stripStComments(text) {
-  return String(text ?? '').replace(/\{\{\/\/[\s\S]*?\}\}/g, '');
+  const src = String(text ?? '');
+  if (!src.includes('{{//')) return src;
+  let out = '';
+  let i = 0;
+  while (i < src.length) {
+    if (src.startsWith('{{//', i)) {
+      let depth = 1;
+      i += 4;
+      while (i < src.length && depth > 0) {
+        if (src[i] === '{' && src[i + 1] === '{') { depth++; i += 2; continue; }
+        if (src[i] === '}' && src[i + 1] === '}') { depth--; i += 2; continue; }
+        i++;
+      }
+      continue;
+    }
+    out += src[i++];
+  }
+  return out;
 }
 
 export function expandStMacros(text, ctx = {}) {

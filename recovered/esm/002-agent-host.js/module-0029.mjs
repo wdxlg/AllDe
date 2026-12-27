@@ -2727,9 +2727,18 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       let requestBody = anthropic ? applyStSamplingAndTools(ocWithModelExtras(input2, codex, buildAnthropicRequestBody(requestParams())), "anthropic-messages") : responses ? responsesBody(true) : chatBody();
       if (stActive && stSPreset && stConfig.enableScripts !== false && !anthropic && !responses) {
         try {
+          const preToolNames = new Set((Array.isArray(requestBody.tools) ? requestBody.tools : []).map((t) => t?.function?.name).filter(Boolean));
           stSessionState.chat = Array.isArray(requestBody.messages) ? requestBody.messages : [];
           const frpRes = await runSPresetFinalRequest(requestBody, stSPreset, stSessionState);
-          if (frpRes?.request) requestBody = frpRes.request;
+          if (frpRes?.request) {
+            requestBody = frpRes.request;
+            if (Array.isArray(requestBody.tools)) {
+              for (const t of requestBody.tools) {
+                const name = t?.function?.name;
+                if (name && !preToolNames.has(name)) stVirtualTools.virtualToolNames.add(name);
+              }
+            }
+          }
           if (frpRes?.error) console.error(`[agent-host] SPreset FinalRequestProcessing error: ${frpRes.error}`);
         } catch {}
       }
