@@ -325,7 +325,8 @@ function ocFastHash(str) {
 
 export function ocBuildWidgetDocumentHtml(rawCode, mode = "webview", widgetId = "") {
   let code = String(rawCode ?? "").trim();
-  if (/(?:send_textarea|resizeIframe|SillyTavern)/.test(code)) {
+  const isStWidget = /(?:send_textarea|resizeIframe|SillyTavern|cat-collapsible|oracle-panel)/.test(code);
+  if (isStWidget) {
     code = code.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, (block) => block
       .replace(/window\.parent\s*\?\.\s*document\b/g, "window.__alldeParentDoc")
       .replace(/window\.parent\.document\b/g, "window.__alldeParentDoc")
@@ -338,8 +339,8 @@ export function ocBuildWidgetDocumentHtml(rawCode, mode = "webview", widgetId = 
   const baseCss = `<style data-oc-widget-base>
 :root{color-scheme:dark light;}
 *,*::before,*::after{box-sizing:border-box;}
-html{margin:0;padding:0;height:auto !important;min-height:0 !important;background:var(--vscode-sideBar-background,var(--vscode-editor-background,transparent));overflow-x:auto;overflow-y:hidden;}
-body{margin:0;padding:8px 10px;height:auto !important;min-height:0 !important;background:var(--vscode-sideBar-background,var(--vscode-editor-background,transparent));color:var(--vscode-foreground,#e5e7eb);font-family:var(--vscode-font-family,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif);font-size:var(--vscode-font-size,13px);line-height:1.5;overflow-x:auto;overflow-y:hidden;}
+html{margin:0;padding:0;height:auto !important;min-height:0 !important;background:${isStWidget ? "transparent" : "var(--vscode-sideBar-background,var(--vscode-editor-background,transparent))"};overflow-x:auto;overflow-y:hidden;}
+body{margin:0;padding:${isStWidget ? "4px 2px" : "8px 10px"};height:auto !important;min-height:0 !important;background:${isStWidget ? "transparent" : "var(--vscode-sideBar-background,var(--vscode-editor-background,transparent))"};color:var(--vscode-foreground,#e5e7eb);font-family:var(--vscode-font-family,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif);font-size:var(--vscode-font-size,13px);line-height:1.5;overflow-x:auto;overflow-y:hidden;}
 button,input,select,textarea{font:inherit;color:inherit;}
 /* AllDe scrollbar-round-20261217：与 module-0471 OC_SCROLLBAR_CSS 同参数的副本（本文档独立，主界面的统一样式进不来） */
 ::-webkit-scrollbar{width:10px;height:10px;background:transparent}
@@ -349,6 +350,11 @@ button,input,select,textarea{font:inherit;color:inherit;}
 ::-webkit-scrollbar-thumb:hover{border-width:1px;background-color:var(--vscode-scrollbarSlider-hoverBackground,rgba(100,100,100,.7))}
 ::-webkit-scrollbar-thumb:active{border-width:1px;background-color:var(--vscode-scrollbarSlider-activeBackground,rgba(191,191,191,.4))}
 </style>`;
+  const stPerfCss = isStWidget ? `<style data-oc-st-perf>
+html,body{background:transparent !important;}
+.cat-collapsible,.oracle-panel{backdrop-filter:none !important;-webkit-backdrop-filter:none !important;}
+.cat-content{transition-duration:0.18s !important;}
+</style>` : "";
 
   const bridgeScript = `<script data-oc-widget-bridge>
 (function(){
@@ -361,35 +367,73 @@ button,input,select,textarea{font:inherit;color:inherit;}
       else if (window.parent && window.parent !== window) window.parent.postMessage(msg, "*");
     } catch (_) {}
   }
-  var lastH = 0, raf = 0;
-  function measure(){
+  var lastH = 0, raf = 0, shrinkTimer = 0, debounceTimer = 0;
+  function computeTargetHeight(){
+    var b = document.body;
+    if (!b) return 0;
+    var cs = getComputedStyle(b);
+    var padB = parseFloat(cs.paddingBottom) || 0;
+    var maxBottom = 0;
+    for (var ci = 0; ci < b.children.length; ci++) {
+      var ch = b.children[ci];
+      if (!ch || ch.tagName === "SCRIPT" || ch.tagName === "STYLE") continue;
+      var rect = ch.getBoundingClientRect();
+      if (rect.height > 0 && rect.bottom > maxBottom) maxBottom = rect.bottom;
+    }
+    var contentH = maxBottom > 0 ? Math.ceil(maxBottom + padB) : Math.ceil(b.offsetHeight);
+    // Predict target height of expanding max-height containers on frame 0 so the host webview
+    // resizes ONCE instead of spamming 60fps IPC + ChatList relayouts during CSS transitions.
+    var extraH = 0;
+    try {
+      var styled = document.querySelectorAll("[style*='max-height']");
+      for (var si = 0; si < styled.length; si++) {
+        var el = styled[si];
+        var mh = parseFloat(el.style && el.style.maxHeight);
+        if (Number.isFinite(mh) && mh > 0) {
+          var curH = el.getBoundingClientRect().height;
+          var targetElH = Math.min(mh, el.scrollHeight || mh);
+          if (targetElH > curH + 4) extraH += Math.ceil(targetElH - curH);
+        }
+      }
+    } catch (_) {}
+    return Math.max(44, (contentH || Math.ceil(b.scrollHeight)) + extraH);
+  }
+  function sendHeight(h){
+    if (h > 0 && Math.abs(h - lastH) >= 3) {
+      lastH = h;
+      post({ type: "oc-widget-resize", height: h });
+    }
+  }
+  function measure(allowShrinkNow){
     raf = 0;
     try {
-      var b = document.body;
-      if (!b) return;
-      var cs = getComputedStyle(b);
-      var padB = parseFloat(cs.paddingBottom) || 0;
-      var maxBottom = 0;
-      for (var ci = 0; ci < b.children.length; ci++) {
-        var ch = b.children[ci];
-        if (!ch || ch.tagName === "SCRIPT" || ch.tagName === "STYLE") continue;
-        var rect = ch.getBoundingClientRect();
-        if (rect.height > 0 && rect.bottom > maxBottom) maxBottom = rect.bottom;
-      }
-      var contentH = maxBottom > 0 ? Math.ceil(maxBottom + padB) : Math.ceil(b.offsetHeight);
-      var h = Math.max(44, contentH || Math.ceil(b.scrollHeight));
-      if (h > 0 && Math.abs(h - lastH) >= 2) {
-        lastH = h;
-        post({ type: "oc-widget-resize", height: h });
+      var h = computeTargetHeight();
+      if (!h) return;
+      if (h > lastH) {
+        clearTimeout(shrinkTimer);
+        shrinkTimer = 0;
+        sendHeight(h);
+      } else if (h < lastH - 3) {
+        if (allowShrinkNow) {
+          clearTimeout(shrinkTimer);
+          shrinkTimer = 0;
+          sendHeight(h);
+        } else if (!shrinkTimer) {
+          shrinkTimer = setTimeout(function(){ shrinkTimer = 0; measure(true); }, 220);
+        }
       }
     } catch (_) {}
   }
-  function schedule(){ if (!raf) raf = requestAnimationFrame(measure); }
+  function scheduleNow(){ if (!raf) raf = requestAnimationFrame(function(){ measure(false); }); }
+  function schedule(){
+    if (debounceTimer) return;
+    debounceTimer = setTimeout(function(){ debounceTimer = 0; scheduleNow(); }, 90);
+  }
   window.alldeWidget = {
     resize: function(h){
       var n = Math.ceil(Number(h) || 0);
-      if (n >= 40) { lastH = n; post({ type: "oc-widget-resize", height: n }); }
-      else schedule();
+      if (n >= 40) { sendHeight(n); }
+      else scheduleNow();
     },
     copy: function(text){
       post({ type: "oc-widget-copy", text: String(text ?? "") });
@@ -508,41 +552,41 @@ button,input,select,textarea{font:inherit;color:inherit;}
     var ro = new ResizeObserver(schedule);
     window.addEventListener("DOMContentLoaded", function(){
       if (document.body) ro.observe(document.body);
-      if (document.body && document.body.firstElementChild) ro.observe(document.body.firstElementChild);
       _scanBrokenImgs();
-      schedule();
+      scheduleNow();
     });
   }
   if (typeof MutationObserver === "function") {
     window.addEventListener("DOMContentLoaded", function(){
       if (document.body) {
-        new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true, attributes: true });
+        new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["open", "class", "hidden"] });
       }
     });
   }
-  window.addEventListener("transitionend", schedule, true);
+  window.addEventListener("transitionend", function(){ measure(true); }, true);
   document.addEventListener("click", function(){
-    setTimeout(schedule, 60);
-    setTimeout(schedule, 260);
-    setTimeout(schedule, 560);
-  }, true);
-  window.addEventListener("load", function(){ _scanBrokenImgs(); schedule(); setTimeout(schedule, 120); setTimeout(schedule, 450); });
-  setTimeout(schedule, 60);
+    setTimeout(scheduleNow, 0);
+    setTimeout(function(){ measure(true); }, 240);
+  }, false);
+  window.addEventListener("load", function(){ _scanBrokenImgs(); scheduleNow(); setTimeout(function(){ measure(true); }, 250); });
+  setTimeout(scheduleNow, 60);
 })();
 </script>`;
 
   const injectHead = `${baseCss}${bridgeScript}`;
 
   if (/<head\b[^>]*>/i.test(code)) {
-    return code.replace(/<head\b[^>]*>/i, (m) => `${m}\n${injectHead}\n`);
+    let out = code.replace(/<head\b[^>]*>/i, (m) => `${m}\n${injectHead}\n`);
+    if (stPerfCss && /<\/head>/i.test(out)) out = out.replace(/<\/head>/i, (m) => `${stPerfCss}\n${m}`);
+    return out;
   }
   if (/<html\b[^>]*>/i.test(code)) {
-    return code.replace(/<html\b[^>]*>/i, (m) => `${m}\n<head><meta charset="utf-8">${injectHead}</head>\n`);
+    return code.replace(/<html\b[^>]*>/i, (m) => `${m}\n<head><meta charset="utf-8">${injectHead}${stPerfCss}</head>\n`);
   }
   if (/<!doctype\b[^>]*>/i.test(code)) {
-    return code.replace(/<!doctype\b[^>]*>/i, (m) => `${m}\n<html><head><meta charset="utf-8">${injectHead}</head><body>`) + "\n</body></html>";
+    return code.replace(/<!doctype\b[^>]*>/i, (m) => `${m}\n<html><head><meta charset="utf-8">${injectHead}${stPerfCss}</head><body>`) + "\n</body></html>";
   }
-  return `<!doctype html><html><head><meta charset="utf-8">${injectHead}</head><body>\n${code}\n</body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8">${injectHead}${stPerfCss}</head><body>\n${code}\n</body></html>`;
 }
 
 export function ocEnsureReplyEnhanceStyles(doc) {
@@ -829,7 +873,18 @@ export class OcInlineWidgetPart {
   }
 
   _notifyHeight() {
-    try { this.onDidChangeHeight?.(); } catch {}
+    if (this._notifyRaf) return;
+    const rafFn = this.win?.requestAnimationFrame;
+    if (typeof rafFn === "function") {
+      this._notifyRaf = rafFn(() => {
+        this._notifyRaf = 0;
+        if (!this._disposed) {
+          try { this.onDidChangeHeight?.(); } catch {}
+        }
+      });
+    } else {
+      try { this.onDidChangeHeight?.(); } catch {}
+    }
   }
 
   _endAttach() {
