@@ -1705,7 +1705,7 @@ html body.tc-body.oc-rd #page-members .tc-link-btn {
 }
 html body.tc-body.oc-rd #page-members .tc-link-btn:hover { text-decoration: underline; }
 
-html body.tc-body.oc-rd #page-members :is(input[type=text], input:not([type]), input[type=number], select):not(.tc-msearch) {
+html body.tc-body.oc-rd #page-members :is(input[type=text], input:not([type]), input[type=number], select, allde-select):not(.tc-msearch) {
   height: 30px;
   min-height: 30px;
   padding: 0 9px;
@@ -1724,7 +1724,7 @@ html body.tc-body.oc-rd #page-members textarea {
   min-height: 66px;
   resize: vertical;
 }
-html body.tc-body.oc-rd #page-members :is(input[type=text], input:not([type]), input[type=number], select, textarea):not(.tc-msearch):is(:hover, :focus) {
+html body.tc-body.oc-rd #page-members :is(input[type=text], input:not([type]), input[type=number], select, allde-select, textarea):not(.tc-msearch):is(:hover, :focus, :focus-within, .oc-ts-open) {
   border-color: var(--ad-line-hover, rgba(255, 255, 255, 0.16));
 }
 

@@ -517,7 +517,7 @@ export const OC_PARAM_WEBVIEW_CSS = String.raw`
 .ocqx label{display:flex;align-items:center;gap:4px;cursor:pointer;white-space:nowrap}
 .ocqx input[type=checkbox]{margin:0}
 .ocqm{display:grid;grid-template-columns:minmax(0,1fr) auto auto minmax(0,1fr);gap:6px;align-items:center}
-.ocqm select,.ocqm input{width:100%;min-width:0;box-sizing:border-box;margin:0}
+.ocqm select,.ocqm allde-select,.ocqm input{width:100%;min-width:0;box-sizing:border-box;margin:0}
 .ocqm .och{white-space:nowrap}
 `;
 
@@ -596,7 +596,7 @@ if(d.qc!==undefined){const it=pgList(m)[+d.qc];const old=it.control;it.control=t
 else if(d.qw!==undefined)pgList(m)[+d.qw].target.in=t.value;
 else if(d.qd!==undefined)pgList(m)[+d.qd].default=t.value;
 else if(d.qdm!==undefined){const it=pgList(m)[+d.qdm];const on=new Set(pgMulti(it));t.checked?on.add(t.value):on.delete(t.value);const vals=it.options.map(o=>o.value).filter(v=>on.has(v));it.default=vals.length?JSON.stringify(vals):"";m.auto=false;return;}
-else if(d.qf!==undefined&&(t.type==="checkbox"||t.tagName==="SELECT")){const [k,f]=pgIx(d.qf);const it=pgList(m)[k];it[f]=t.type==="checkbox"?t.checked:t.value;m.auto=false;return;}
+else if(d.qf!==undefined&&(t.type==="checkbox"||t.tagName==="SELECT"||t.tagName==="ALLDE-SELECT")){const [k,f]=pgIx(d.qf);const it=pgList(m)[k];it[f]=t.type==="checkbox"?t.checked:t.value;m.auto=false;return;}
 else if(d.qwr!==undefined){const it=pgList(m)[+d.qwr];it.when=t.value?[{ref:t.value,op:(it.when[0]&&it.when[0].op)||"eq",value:""}]:[];}
 else if(d.qwo!==undefined){const it=pgList(m)[+d.qwo];if(it.when[0])it.when[0].op=t.value;m.auto=false;return;}
 else return;m.auto=false;renderModels();});
