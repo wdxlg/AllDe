@@ -1161,8 +1161,7 @@ window.mountBlueprint = function (api) {
         stage.showMenu(ev.clientX, ev.clientY, [
           { head: `待确认节点 · ${pItem.number} ${pItem.name}` },
           { label: '调整任务与承接成员…', run: () => editProposalNode(nodeId) },
-          { label: '确认方案并启动', run: () => void send('proposalConfirm', { proposalId: pItem.proposalId, autoStart: true }) },
-          { label: '仅确认摆上画布', run: () => void send('proposalConfirm', { proposalId: pItem.proposalId, autoStart: false }) },
+          { label: '确认方案并启动', run: () => void send('proposalConfirm', { proposalId: pItem.proposalId }) },
           '-',
           { label: '从方案中移除', danger: true, run: () => void send('proposalUpdate', { proposalId: pItem.proposalId, action: 'removeItem', itemNumber: pItem.number }) }
         ]);
@@ -1179,8 +1178,7 @@ window.mountBlueprint = function (api) {
             { label: '打开对话', key: '单击', run: () => { focusInput = true; inspect(nodeId, 'chat'); } },
             { label: '在新页面打开对话', key: '中键', run: () => openStandaloneBlueprint({ mode: 'node', projectId: project.id, nodeId, title: displayNameOf(n) }) },
             { label: '编辑任务与承接成员…', disabled: !canEditTask(n), run: () => editNode(nodeId) },
-            { label: '确认方案并启动', run: () => void send('proposalConfirm', { proposalId: n.proposalId, autoStart: true }) },
-            { label: '仅确认摆上画布', run: () => void send('proposalConfirm', { proposalId: n.proposalId, autoStart: false }) },
+            { label: '确认方案并启动', run: () => void send('proposalConfirm', { proposalId: n.proposalId }) },
             '-',
             { label: '从方案中移除', danger: true, run: () => void send('proposalUpdate', { proposalId: n.proposalId, action: 'removeItem', itemNumber: n.number }) }
           );
@@ -1469,7 +1467,7 @@ window.mountBlueprint = function (api) {
   ui('stop-all').onclick = () => void send('pause');
   ui('run').onclick = () => {
     if (project?.proposals?.length) {
-      void send('proposalConfirm', { proposalId: project.proposals[0].id, autoStart: true });
+      void send('proposalConfirm', { proposalId: project.proposals[0].id });
     } else {
       void send('startAll', { confirm: true });
     }

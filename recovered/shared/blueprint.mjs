@@ -771,7 +771,8 @@ export function createBlueprint({
   const panelViews = new Map();
   const attachmentStore = createCollabAttachmentStore(path.join((context.storageUri || context.globalStorageUri).fsPath, 'blueprint'));
   const picked = new Set(projects.map(p => p.root).filter(Boolean));
-  let current = projects[0] || null, auto = false, revision = 0, timer, disposed = false, storageError = '';
+  let current = projects[0] || null, revision = 0, timer, disposed = false, storageError = '';
+  const pausedProjects = new Set();
   let panelOpen = initialPanelOpen !== false, lastStatusSig = '';
 
   // Collaboration member lookup (zero duplicate role/persona config inside Blueprint)
@@ -1617,7 +1618,6 @@ export function createBlueprint({
         nodes: target.nodes.map(displayNodeFor(target)),
         attachments: (target.attachments || []).filter(a => !a.nodeId).map(({ name }) => ({ name }))
       },
-      auto,
       pending: pendingForProject(target),
       permission: directoryPolicy(target?.root || rootNow()).readOnly ? 'readonly' : target?.chat?.permissions?.mode || 'ask',
       root: rootNow(),
@@ -1772,11 +1772,10 @@ export function createBlueprint({
   }
 
   function scheduleAutoNodes(targetProj = current) {
-    if (!auto || disposed || !targetProj) return;
-    let launched = false;
+    if (disposed || !targetProj || pausedProjects.has(targetProj.id)) return;
+    if (targetProj.proposals?.length || targetProj.review) return;
     for (const n of targetProj.nodes) {
-      if (!auto || isNodeBusy(n.id) || n.skipped || n.proposed || n.state !== 'ready' || !readyIn(targetProj, n)) continue;
-      launched = true;
+      if (pausedProjects.has(targetProj.id) || isNodeBusy(n.id) || n.skipped || n.proposed || n.state !== 'ready' || !readyIn(targetProj, n)) continue;
       void startNodeViaChat(targetProj, n, { prompt: emptyPromptForNode(targetProj, n) || n.task }).catch(err => {
         if (!active.has(n.id)) {
           n.state = 'error';
@@ -1784,11 +1783,6 @@ export function createBlueprint({
           publish(true);
         }
       });
-    }
-    const projBusy = [...active.values()].some(v => v.projectId === targetProj.id) || targetProj.nodes.some(n => launching.has(n.id));
-    if (!launched && !projBusy) {
-      auto = false;
-      publish();
     }
   }
 
@@ -2049,13 +2043,13 @@ export function createBlueprint({
     ];
   }
 
-  function applyProposalConfirm(p, proposalId, { autoStart = false } = {}) {
+  function applyProposalConfirm(p, proposalId, { autoStart = true } = {}) {
     must(p && Array.isArray(p.proposals), '当前没有待确认方案。');
+    pausedProjects.delete(p.id);
     if (!p.proposals.length && p.review) {
       p.review = false;
       liveReviewIds.delete(p.id);
       if (autoStart) {
-        auto = true;
         scheduleAutoNodes(p);
       }
       publish(true);
@@ -2150,7 +2144,6 @@ export function createBlueprint({
     syncBlueprintDiskFiles(p, attachmentStore, resolveCollabMember);
 
     if (autoStart) {
-      auto = true;
       scheduleAutoNodes(p);
     }
     publish(true);
@@ -2164,6 +2157,7 @@ export function createBlueprint({
     const { p, n } = found;
     const isUpdateResume = Boolean(updateTicket && updateTicket.surface === 'blueprint');
     checkRoot(p.root);
+    pausedProjects.delete(p.id);
     if (n.skipped) n.skipped = false;
     if (p.review && !p.proposals?.length) {
       p.review = false;
@@ -2555,11 +2549,9 @@ export function createBlueprint({
         active.delete(n.id);
 
         if (canceled) {
-          auto = false;
           n.state = 'paused';
           n.error = '';
         } else if (error) {
-          auto = false;
           n.state = 'error';
           n.error = text(error, 1400);
         } else {
@@ -2633,7 +2625,7 @@ export function createBlueprint({
         if (!disposed && !canceled) {
           const drained = drainQueuedNotes(p, n);
           if (!drained && n.state === 'done') {
-            if (auto && current?.id === p.id) scheduleAutoNodes(p);
+            scheduleAutoNodes(p);
             syncWorkItemOnBlueprintComplete(p);
           }
         }
@@ -2682,7 +2674,7 @@ export function createBlueprint({
   });
 
   function pause(id, projectScopeId = current?.id) {
-    if (!id) auto = false;
+    if (!id && projectScopeId) pausedProjects.add(projectScopeId);
     for (const [nId, job] of active) {
       if (id && nId !== id) continue;
       if (!id && projectScopeId && job.projectId !== projectScopeId) continue;
@@ -3425,7 +3417,7 @@ export function createBlueprint({
     }
     if (op === 'proposalConfirm') {
       checkRoot(current.root);
-      applyProposalConfirm(current, input.proposalId, { autoStart: Boolean(input.autoStart) });
+      applyProposalConfirm(current, input.proposalId, { autoStart: true });
       return snapshot();
     }
     if (op === 'proposalReject') {
@@ -3602,7 +3594,7 @@ export function createBlueprint({
           }
         }
       }
-      auto = true;
+      pausedProjects.delete(current.id);
       scheduleAutoNodes(current);
       publish(true);
       return snapshot();
@@ -4148,7 +4140,7 @@ export function createBlueprint({
       }
       return {
         currentProjectId: current?.id || '',
-        auto: Boolean(auto),
+        pausedProjectIds: [...pausedProjects],
         queuedNotes: notes
       };
     },
@@ -4158,7 +4150,11 @@ export function createBlueprint({
         const hit = projects.find(p => p.id === saved.currentProjectId);
         if (hit) current = hit;
       }
-      if (typeof saved.auto === 'boolean') auto = saved.auto;
+      if (Array.isArray(saved.pausedProjectIds)) {
+        for (const pid of saved.pausedProjectIds) {
+          if (typeof pid === 'string' && pid) pausedProjects.add(pid);
+        }
+      }
       if (Array.isArray(saved.queuedNotes)) {
         for (const entry of saved.queuedNotes) {
           if (Array.isArray(entry) && typeof entry[0] === 'string' && Array.isArray(entry[1]) && entry[1].length) {
