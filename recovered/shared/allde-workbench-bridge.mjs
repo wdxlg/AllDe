@@ -409,6 +409,10 @@ export function installAllDeFluentTooltips(doc = globalThis.document) {
   const flushPendingSanitize = () => {
     sanitizeRaf = 0;
     if (!pendingNodes.size) return;
+    if (globalThis.__ocSashDragging > 0 || globalThis.__ocScrollDragging > 0) {
+      sanitizeRaf = win.setTimeout(flushPendingSanitize, 120);
+      return;
+    }
     const batch = [];
     for (const node of pendingNodes) {
       if (!node || !node.isConnected) continue;
