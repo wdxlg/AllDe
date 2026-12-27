@@ -28,15 +28,11 @@ import {
 } from './collab-ports.mjs';
 import {
   MEMBER_CUSTOM_KEYS,
-  MEMBER_TOOL_CATEGORIES,
-  MEMBER_CONFIRM_KINDS,
   MEMBER_REASONING_EFFORTS,
   memberCustomInput,
   publicMemberCustom,
   memberPromptLayer,
-  memberAllowsTool,
   memberWriteViolation,
-  memberConfirmKind,
   memberRequestOptions
 } from './member-custom.mjs';
 
@@ -50,8 +46,6 @@ export {
   MEMBER_OUTPUTS,
   EVENT_KINDS,
   MEMBER_CUSTOM_KEYS,
-  MEMBER_TOOL_CATEGORIES,
-  MEMBER_CONFIRM_KINDS,
   MEMBER_REASONING_EFFORTS,
   cleanVia,
   loadPortsState,
@@ -68,9 +62,7 @@ export {
   memberCustomInput,
   publicMemberCustom,
   memberPromptLayer,
-  memberAllowsTool,
   memberWriteViolation,
-  memberConfirmKind,
   memberRequestOptions
 };
 
@@ -267,12 +259,10 @@ export function autoLayoutGraphNodes(nodeIds, manageEdges, {
   return pos;
 }
 
-/** 统一构建给画布前端的成员/节点自定义目录（工具分类、确认项、推理强度、MCP 服务器）。 */
+/** 统一构建给画布前端的成员/节点自定义目录（推理强度、MCP 服务器）。 */
 export function buildMemberCatalog(mcpServers = []) {
   return {
-    tools: MEMBER_TOOL_CATEGORIES,
     mcpServers: Array.isArray(mcpServers) ? mcpServers : [],
-    confirm: MEMBER_CONFIRM_KINDS,
     efforts: MEMBER_REASONING_EFFORTS
   };
 }

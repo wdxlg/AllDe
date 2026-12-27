@@ -4,15 +4,15 @@
 // 数据都在团队文件里：team.providers（节点）、team.feeds（接线）、team.board（看板条目）、team.events（协作事件）。
 // 纯函数，不依赖 vscode；扩展在 teamAsk / 原生任务 / 画布快照里调用 effectiveMember 与 teamEvent。
 import path from 'node:path';
-import { memberCustomInput, normalizeScope, patchTargets } from './member-custom.mjs';
+import { isLegacyReadOnlyTools, memberCustomInput, normalizeScope, patchTargets } from './member-custom.mjs';
 import { fail, modelReference } from './collaboration-contracts.mjs';
 
 /** 成员的输入口。single = 只能接一根线；list = 可接多根，按线上的 mode 覆盖或合并。 */
 export const PORTS = {
   persona:   { label: '人设',   kind: 'single', hint: '覆盖目标与背景' },
   model:     { label: '模型',   kind: 'single', hint: '覆盖模型、备用模型和模型参数' },
-  perm:      { label: '权限',   kind: 'single', hint: '覆盖写入范围和需要批准的操作' },
-  tools:     { label: '工具',   kind: 'list',   hint: '覆盖或并入可用工具类别 / MCP' },
+  perm:      { label: '权限',   kind: 'single', hint: '覆盖写入范围' },
+  tools:     { label: '只读',   kind: 'single', hint: '限制成员为仅只读模式' },
   workspace: { label: '工作区', kind: 'single', hint: '指定工作目录，和接同一个工作区的成员共用并互相避让文件' },
   knowledge: { label: '共享资料', kind: 'list',   hint: '常驻共享资料：接口约定、规范文档或关键文件路径' },
   rules:     { label: '规范',   kind: 'list',   hint: '必须遵守的约定与交付格式' },
@@ -30,7 +30,7 @@ export const PROVIDER_TYPES = {
   persona:   { label: '人设',     port: 'persona' },
   model:     { label: '模型',     port: 'model' },
   perm:      { label: '权限策略', port: 'perm' },
-  tools:     { label: '工具包',   port: 'tools' },
+  tools:     { label: '只读限制', port: 'tools' },
   workspace: { label: '共享工作区', port: 'workspace' },
   doc:       { label: '共享资料', port: 'knowledge', hint: '共享文档、规范、接口约定或关键文件路径，连给多位成员常驻共享' },
   rules:     { label: '规范',     port: 'rules' },
@@ -42,7 +42,6 @@ export const ADDABLE_PROVIDER_TYPES = ['doc', 'board', 'note'];
 /** 成员自己的输出口，只能接到别人的「知识」口。 */
 export const MEMBER_OUTPUTS = { artifact: { label: '产物', port: 'knowledge' }, conclusion: { label: '结论', port: 'knowledge' } };
 export const EVENT_KINDS = ['dispatch', 'deliver', 'review', 'approve', 'reject', 'escalate', 'message', 'adhoc', 'board', 'conflict'];
-const DEFAULT_TOOLS = ['read', 'write', 'command', 'browser'];
 const MAX_EVENTS = 400, MAX_BOARD = 200, LOCK_MS = 10 * 60 * 1000;
 
 const obj = x => x && typeof x === 'object' && !Array.isArray(x) ? x : {};
@@ -80,8 +79,8 @@ export function normalizeProviderConfig(type, input = {}) {
       Object.assign(out, memberCustomInput(Object.fromEntries(['fallbackModel', 'reasoningEffort', 'temperature', 'maxOutputTokens', 'modelConfig', 'modelConfigSummary'].filter(k => input[k] !== undefined).map(k => [k, input[k]]))));
       return out;
     }
-    case 'perm': { const c = memberCustomInput({ writeScope: input.writeScope ?? null, confirm: input.confirm ?? null }); return { writeScope: c.writeScope, confirm: c.confirm }; }
-    case 'tools': { const c = memberCustomInput({ tools: Array.isArray(input.tools) ? input.tools : [] }); return { tools: c.tools || [] }; }
+    case 'perm': { const c = memberCustomInput({ writeScope: input.writeScope ?? null }); return { writeScope: c.writeScope }; }
+    case 'tools': return { readOnly: input.readOnly === true || (input.readOnly == null && isLegacyReadOnlyTools(input.tools)) };
     case 'workspace': { const dir = input.dir ? normalizeScope([input.dir]) : null; if (dir && /[*?]/.test(dir[0])) fail('PORT_CONFIG_INVALID', '工作区要写一个目录，不能用通配符。'); return { dir: dir ? dir[0] : '.' }; }
     case 'doc': { const paths = input.paths ? normalizeScope(input.paths) || [] : []; if (paths.length > 20) fail('PORT_CONFIG_INVALID', '文档最多 20 个路径。'); return { text: text(input.text, Infinity), paths }; }
     case 'rules': return { text: text(input.text, Infinity) };
@@ -151,10 +150,9 @@ export function effectiveMember(member, state, ctx = {}) {
   for (const f of feeds) (ports[f.port] ||= []).push({ from: f.from, out: f.out || null, name: sourceName(state, members, f), mode: f.mode || null });
   const one = byPort('persona')[0]; if (one) { const c = cfg(one); if (c.goal) out.goal = c.goal; if (c.backstory) out.backstory = c.backstory; }
   const mod = byPort('model')[0]; if (mod) { const c = cfg(mod); if (c.model) out.model = c.model; for (const k of ['fallbackModel', 'reasoningEffort', 'temperature', 'maxOutputTokens']) if (c[k] != null) out[k] = c[k]; if (c.modelConfig && typeof c.modelConfig === 'object') out.modelConfig = c.model ? { ...c.modelConfig } : { ...(out.modelConfig || {}), ...c.modelConfig }; else if (c.model) out.modelConfig = null; if (c.modelConfigSummary != null) out.modelConfigSummary = c.modelConfigSummary; else if (c.model) out.modelConfigSummary = null; }
-  const perm = byPort('perm')[0]; if (perm) { const c = cfg(perm); out.writeScope = c.writeScope || null; out.confirm = c.confirm || null; }
+  const perm = byPort('perm')[0]; if (perm) { const c = cfg(perm); out.writeScope = c.writeScope || null; }
   const tools = byPort('tools'); if (tools.length) {
-    const provided = [...new Set(tools.flatMap(f => cfg(f).tools || []))];
-    out.tools = tools.some(f => f.mode === 'override') ? provided : [...new Set([...(Array.isArray(member.tools) ? member.tools : DEFAULT_TOOLS), ...provided])];
+    out.readOnly = tools.some(f => { const c = cfg(f); return c.readOnly === true || (c.readOnly == null && isLegacyReadOnlyTools(c.tools)); });
   }
   const ws = byPort('workspace')[0]; if (ws && state.providers[ws.from]) {
     const dir = cfg(ws).dir || '.', mates = state.feeds.filter(f => f.from === ws.from && f.port === 'workspace' && !own(f)).map(f => members.find(m => m.id === f.to || m.nodeId === f.to)?.name || members.find(m => m.id === baseId(f.to))?.name).filter(Boolean);

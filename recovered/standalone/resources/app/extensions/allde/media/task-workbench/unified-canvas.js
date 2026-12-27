@@ -136,7 +136,7 @@
     { out: 'conclusion', label: '结论', y: 82 }
   ];
   const CUSTOM_KEYS = [
-    'personaId', 'goal', 'backstory', 'tools', 'writeScope', 'confirm',
+    'personaId', 'goal', 'backstory', 'readOnly', 'writeScope',
     'reasoningEffort', 'temperature', 'maxOutputTokens', 'fallbackModel',
     'maxParallel', 'modelConfig', 'modelConfigSummary'
   ];
@@ -193,12 +193,11 @@
   function nodeAllowedTools(node) {
     if (!node) return null;
     if ('allowedTools' in node) return Array.isArray(node.allowedTools) ? node.allowedTools : null;
-    return Array.isArray(node.tools) ? node.tools : null;
+    return null;
   }
 
   function isCustomized(node) {
-    if (nodeAllowedTools(node) != null) return true;
-    return CUSTOM_KEYS.some(k => k !== 'tools' && node?.[k] != null);
+    return CUSTOM_KEYS.some(k => k === 'readOnly' ? node?.readOnly === true : node?.[k] != null);
   }
 
   const SIDE_V = { out: [1, 0], in: [-1, 0], left: [-1, 0], right: [1, 0] };
@@ -319,6 +318,7 @@
       moreTip = '成员设置（启用、模型配置、子代理、人设、提示词、只读）',
       onOpenMore = null,
       liveActivity = null,
+      askBanner = null,
       ports = null,
       outPorts = null,
       portRows = null,
@@ -334,6 +334,7 @@
       dimmed && 'uc-dimmed',
       speaking && 'speaking',
       working && 'working',
+      askBanner && 'has-ask',
       collapsed && 'collapsed'
     ].filter(Boolean).join(' ');
 
@@ -442,6 +443,26 @@
     setSvgTip(titleHit, '双击改名 · 拖动移动');
     g.append(titleHit);
 
+    if (collapsed && askBanner) {
+      const miniLabel = askBanner.badge || (askBanner.kind === 'confirm' ? '待审批' : '回答');
+      const miniW = Math.min(60, Math.max(38, Math.round(miniLabel.length * 10 + 14)));
+      const miniG = svg('g', {
+        class: 'tc-node-ask-mini',
+        transform: `translate(${NODE_W - rightReserve - miniW - 4},${(TITLE_H - 18) / 2})`,
+        role: 'button',
+        'aria-label': miniLabel
+      });
+      miniG.append(svg('rect', { width: miniW, height: 18, rx: 9, class: 'tc-node-askpill-box' }));
+      const mt = svg('text', { x: miniW / 2, y: 12.5, 'text-anchor': 'middle', class: 'tc-node-askpill-text' });
+      mt.textContent = miniLabel;
+      miniG.append(mt);
+      setSvgTip(miniG, askBanner.tip || askBanner.text || '点击直接在此回答');
+      miniG.addEventListener('pointerdown', ev => { if (ev.button === 0 && !spaceDown()) ev.stopPropagation(); });
+      miniG.addEventListener('click', ev => { ev.stopPropagation(); askBanner.onOpen?.(miniG, ev); });
+      miniG.addEventListener('dblclick', ev => ev.stopPropagation());
+      g.append(miniG);
+    }
+
     if (!collapsed) {
       const addWidget = (wy, wSpec, wKind) => {
         if (!wSpec) return;
@@ -482,12 +503,15 @@
 
       // 实时工作态底栏（显示当前正在做什么 + 可视化产物快速入口）
       const liveW = NODE_W - 20;
-      const liveText = String(liveActivity?.text || statusText || '待命中').trim();
+      const hasAsk = Boolean(askBanner);
+      const liveText = hasAsk
+        ? String(askBanner.text || '等待你的回答…').trim()
+        : String(liveActivity?.text || statusText || '待命中').trim();
       const liveActive = Boolean(liveActivity?.active ?? (tone === 'running' || working));
       const liveErr = Boolean(liveActivity?.error ?? (tone === 'error'));
       const vizCount = Number(liveActivity?.artifactCount) || 0;
       const liveG = svg('g', {
-        class: 'tc-node-live' + (liveActive ? ' is-active' : '') + (liveErr ? ' is-error' : ''),
+        class: 'tc-node-live' + (hasAsk ? ' is-ask' : '') + (liveActive ? ' is-active' : '') + (liveErr ? ' is-error' : ''),
         transform: 'translate(10,88)'
       });
       liveG.append(
@@ -495,7 +519,24 @@
         svg('circle', { cx: 9, cy: 11, r: 3, class: 'tc-node-live-dot' })
       );
       let pillW = 0;
-      if (vizCount > 0) {
+      if (hasAsk) {
+        const askLabel = askBanner.badge || (askBanner.kind === 'confirm' ? '审批' : '回答');
+        pillW = Math.min(68, Math.max(40, Math.round(askLabel.length * 10 + 14)));
+        const askG = svg('g', {
+          class: 'tc-node-askpill',
+          transform: `translate(${liveW - pillW - 3},3)`,
+          role: 'button',
+          'aria-label': askLabel
+        });
+        askG.append(svg('rect', { width: pillW, height: 16, rx: 8, class: 'tc-node-askpill-box' }));
+        const pt = svg('text', { x: pillW / 2, y: 11.4, 'text-anchor': 'middle', class: 'tc-node-askpill-text' });
+        pt.textContent = askLabel;
+        askG.append(pt);
+        liveG.append(askG);
+        liveG.addEventListener('pointerdown', ev => { if (ev.button === 0 && !spaceDown()) ev.stopPropagation(); });
+        liveG.addEventListener('click', ev => { ev.stopPropagation(); askBanner.onOpen?.(liveG, ev); });
+        liveG.addEventListener('dblclick', ev => ev.stopPropagation());
+      } else if (vizCount > 0) {
         const pillLabel = `可视化 ${vizCount}`;
         pillW = Math.min(72, Math.max(48, Math.round(pillLabel.length * 8.2 + 12)));
         const pillG = svg('g', {
@@ -517,7 +558,7 @@
       const lt = svg('text', { x: 17, y: 14.5, class: 'tc-node-live-text' });
       lt.textContent = fitText(liveText, Math.max(48, liveW - 22 - (pillW ? pillW + 6 : 0)), 10.5);
       liveG.append(lt);
-      setSvgTip(liveG, liveActivity?.tip || liveText);
+      setSvgTip(liveG, hasAsk ? (askBanner.tip || `${liveText}\n点击直接在此回答`) : (liveActivity?.tip || liveText));
       g.append(liveG);
     }
 
@@ -865,9 +906,8 @@
           personaId: pSel.value || null,
           goal: null,
           backstory: back.value.trim() || null,
-          tools: ro ? ['read', 'browser'] : null,
+          readOnly: ro,
           writeScope: null,
-          confirm: null,
           reasoningEffort: null,
           temperature: null,
           maxOutputTokens: null,
@@ -875,7 +915,6 @@
           modelConfig: Object.keys(mc).length ? mc : null,
           modelConfigSummary: Object.keys(mc).length ? (mcfgSummary || null) : null
         };
-        if (showReadOnly) out.readOnly = ro;
         return out;
       }
     };
@@ -1092,18 +1131,17 @@
           break;
         case 'perm':
           L.push(
-            { key: 'writeScope', label: '可写范围', kind: 'area', rows: 2, list: true, value: (c.writeScope || []).join('\n'), ph: '整个项目（每行一个路径）' },
-            { key: 'confirm', label: '需要确认', kind: 'multi', value: c.confirm?.length ? c.confirm.map(x => cat.confirm?.find(o => o.id === x)?.label || x).join('、') : '不需要', empty: !c.confirm?.length }
+            { key: 'writeScope', label: '可写范围', kind: 'area', rows: 2, list: true, value: (c.writeScope || []).join('\n'), ph: '整个项目（每行一个路径）' }
           );
           break;
         case 'tools': {
-          const on = c.tools || [];
+          const ro = c.readOnly === true || (c.readOnly == null && Array.isArray(c.tools) && !c.tools.includes('write') && !c.tools.includes('command'));
           L.push({
-            key: 'tools',
-            label: '工具',
-            kind: 'multi',
-            value: on.length ? on.map(t => (t.startsWith('mcp:') ? t.slice(4) : (cat.tools?.find(x => x.id === t)?.label || t))).join('、') : '还没选',
-            empty: !on.length
+            key: 'readOnly',
+            label: '模式',
+            kind: 'combo',
+            value: ro ? '仅只读' : '正常读写',
+            empty: !ro
           });
           break;
         }
@@ -1850,41 +1888,35 @@
 
       const box = el('div', null, 'tc-wpop tc-wedit');
       box.setAttribute('role', 'listbox');
-      box.setAttribute('aria-multiselectable', 'true');
       box.tabIndex = -1;
       for (const evt of ['pointerdown', 'mousedown', 'dblclick', 'click', 'contextmenu', 'wheel']) {
         box.addEventListener(evt, ev => ev.stopPropagation());
       }
       const list = el('div', null, 'tc-wpop-list');
-      const picked = new Set(c[w.key] || []);
+      const isRo = c.readOnly === true || (c.readOnly == null && Array.isArray(c.tools) && !c.tools.includes('write') && !c.tools.includes('command'));
       const opts = () => {
-        if (w.key === 'confirm') return (cat.confirm || []).map(o => ({ v: o.id, t: o.label }));
-        if (w.key === 'tools') {
-          const out = (cat.tools || []).map(t => ({ v: t.id, t: t.label, tip: t.hint }));
-          for (const s of cat.mcpServers || []) out.push({ v: 'mcp:' + s.id, t: 'MCP · ' + s.id });
-          return out;
-        }
+        if (w.key === 'readOnly') return [{ v: '', t: '正常读写' }, { v: '1', t: '仅只读模式' }];
         return [];
       };
       const drawPop = () => {
         list.replaceChildren();
         const os = opts();
+        const cur = w.key === 'readOnly' ? (isRo ? '1' : '') : '';
         for (const o of os) {
-          const sel = picked.has(o.v);
+          const sel = o.v === cur;
           const r = el('div', null, 'tc-wpop-row' + (sel ? ' selected' : ''));
-          r.append(el('span', sel ? '☑' : '☐', 'tc-wpop-check'), el('span', o.t, 'tc-wpop-name'));
+          r.append(el('span', sel ? '✓' : '', 'tc-wpop-check'), el('span', o.t, 'tc-wpop-name'));
           if (o.tip) r.title = o.tip;
           r.onclick = () => {
-            if (picked.has(o.v)) picked.delete(o.v);
-            else picked.add(o.v);
-            const arr = os.map(x => x.v).filter(x => picked.has(x));
-            void saveProvider(pid, { [w.key]: w.key === 'tools' ? arr : (arr.length ? arr : null) }, '修改' + w.label);
-            drawPop();
+            closeWidgetPop();
+            if (w.key === 'readOnly') {
+              void saveProvider(pid, { readOnly: o.v === '1' }, '修改' + w.label);
+            }
           };
           list.append(r);
         }
       };
-      box.append(el('div', w.label + ' · 可多选', 'tc-wpop-head'), list);
+      box.append(el('div', w.label, 'tc-wpop-head'), list);
       document.body.append(box);
       wPop = { id: pid, kind: 'p:' + w.key, box };
       drawPop();
@@ -3441,6 +3473,7 @@
           showMore: Boolean(adapter.onSaveNodeCustom),
           onOpenMore: () => openNodeMorePanel(n.id),
           liveActivity: n.liveActivity || null,
+          askBanner: n.askBanner || null,
           ports: {
             inLinked: edges.some(e => e.type === 'manage' && e.to === n.id),
             outLinked: edges.some(e => e.type === 'manage' && e.from === n.id),
@@ -3579,7 +3612,7 @@
           draw();
         });
         g.addEventListener('dblclick', ev => {
-          if (ev.target.closest?.('.tc-widget.editable,.tc-wtoggle,.tc-wmore,.tc-node-act,.tc-node-fold,.tc-node-titlehit,.tc-node-name,.tc-port,.tc-prow,.tc-node-vizpill')) return;
+          if (ev.target.closest?.('.tc-widget.editable,.tc-wtoggle,.tc-wmore,.tc-node-act,.tc-node-fold,.tc-node-titlehit,.tc-node-name,.tc-port,.tc-prow,.tc-node-vizpill,.tc-node-live.is-ask,.tc-node-askpill,.tc-node-ask-mini')) return;
           if (inlineEdit) return;
           adapter.onNodeDoubleClick?.(n.id, ev);
         });
@@ -7077,6 +7110,463 @@
     };
   }
 
+  // ---------------- 节点就地反问 / 审批浮层（团队协作与蓝图共用） ----------------
+  let activeAskPop = null;
+  function ensureNodeAskStyles() {
+    if (typeof document === 'undefined' || document.getElementById('uc-node-ask-style')) return;
+    const style = document.createElement('style');
+    style.id = 'uc-node-ask-style';
+    const nonce = document.querySelector('style[nonce]')?.nonce || document.querySelector('script[nonce]')?.nonce || '';
+    if (nonce) style.setAttribute('nonce', nonce);
+    style.textContent = `
+      .tc-node.has-ask .tc-node-box { stroke: var(--vscode-charts-yellow, #e2a336); stroke-width: 1.6; }
+      .tc-node-live.is-ask { cursor: pointer; }
+      .tc-node-live.is-ask .tc-node-live-box { fill: color-mix(in srgb, var(--vscode-charts-yellow, #e2a336) 14%, var(--vscode-editorWidget-background, #252526)); stroke: color-mix(in srgb, var(--vscode-charts-yellow, #e2a336) 52%, transparent); stroke-width: 1; }
+      .tc-node-live.is-ask:hover .tc-node-live-box { fill: color-mix(in srgb, var(--vscode-charts-yellow, #e2a336) 22%, var(--vscode-editorWidget-background, #252526)); }
+      .tc-node-live.is-ask .tc-node-live-dot { fill: var(--vscode-charts-yellow, #e2a336); }
+      .tc-node-live.is-ask .tc-node-live-text { fill: var(--vscode-foreground, #e5e5e5); font-weight: 500; }
+      .tc-node-askpill, .tc-node-ask-mini { cursor: pointer; }
+      .tc-node-askpill-box { fill: var(--vscode-button-background, #0e639c); }
+      .tc-node-askpill:hover .tc-node-askpill-box, .tc-node-ask-mini:hover .tc-node-askpill-box { fill: var(--vscode-button-hoverBackground, #1177bb); }
+      .tc-node-askpill-text { fill: var(--vscode-button-foreground, #ffffff); font-size: 9.5px; font-weight: 600; pointer-events: none; }
+      .uc-ask-pop { position: fixed; z-index: 1200; width: 356px; max-width: calc(100vw - 24px); max-height: min(76vh, 520px); display: flex; flex-direction: column; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--vscode-charts-yellow, #e2a336) 45%, var(--vscode-widget-border, rgba(128,128,128,.35))); background: var(--vscode-editorWidget-background, var(--vscode-sideBar-background, #1e1e1e)); color: var(--vscode-foreground, #e5e5e5); box-shadow: 0 12px 32px rgba(0,0,0,.38); overflow: hidden; font-size: 12.5px; line-height: 1.5; }
+      .uc-ask-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--vscode-widget-border, rgba(128,128,128,.22)); background: color-mix(in srgb, var(--vscode-charts-yellow, #e2a336) 10%, transparent); }
+      .uc-ask-title { font-weight: 600; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .uc-ask-badge { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; background: color-mix(in srgb, var(--vscode-charts-yellow, #e2a336) 22%, transparent); color: var(--vscode-charts-yellow, #e2a336); flex-shrink: 0; }
+      .uc-ask-close { border: 0; background: transparent; color: var(--vscode-descriptionForeground, #999); cursor: pointer; font-size: 15px; line-height: 1; padding: 2px 5px; border-radius: 4px; }
+      .uc-ask-close:hover { background: var(--vscode-toolbar-hoverBackground, rgba(128,128,128,.2)); color: var(--vscode-foreground, #fff); }
+      .uc-ask-body { padding: 11px 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 9px; }
+      .uc-ask-step { font-size: 11px; color: var(--vscode-descriptionForeground, #999); }
+      .uc-ask-q { font-weight: 500; white-space: pre-wrap; word-break: break-word; }
+      .uc-ask-detail { font-size: 11.5px; color: var(--vscode-descriptionForeground, #aaa); white-space: pre-wrap; word-break: break-word; max-height: 120px; overflow-y: auto; padding: 6px 8px; border-radius: 6px; background: color-mix(in srgb, var(--vscode-editor-background, #141414) 65%, transparent); border: 1px solid var(--vscode-widget-border, rgba(128,128,128,.18)); }
+      .uc-ask-opts { display: flex; flex-direction: column; gap: 6px; }
+      .uc-ask-opt { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; width: 100%; padding: 7px 10px; border-radius: 7px; border: 1px solid var(--vscode-widget-border, rgba(128,128,128,.28)); background: color-mix(in srgb, var(--vscode-input-background, #2a2a2a) 75%, transparent); color: var(--vscode-foreground, #e5e5e5); cursor: pointer; font-size: 12px; transition: border-color .12s, background .12s; }
+      .uc-ask-opt:hover { border-color: var(--vscode-focusBorder, #007fd4); background: color-mix(in srgb, var(--vscode-focusBorder, #007fd4) 12%, transparent); }
+      .uc-ask-opt.selected { border-color: var(--vscode-focusBorder, #007fd4); background: color-mix(in srgb, var(--vscode-focusBorder, #007fd4) 20%, transparent); }
+      .uc-ask-opt-row { display: flex; align-items: center; gap: 6px; width: 100%; }
+      .uc-ask-opt-rec { font-size: 10px; padding: 0 5px; border-radius: 999px; background: color-mix(in srgb, var(--vscode-focusBorder, #007fd4) 25%, transparent); color: var(--vscode-textLink-foreground, #4daafc); flex-shrink: 0; }
+      .uc-ask-opt-desc { font-size: 11px; color: var(--vscode-descriptionForeground, #999); }
+      .uc-ask-input { width: 100%; box-sizing: border-box; min-height: 60px; max-height: 150px; resize: vertical; padding: 7px 9px; border-radius: 6px; border: 1px solid var(--vscode-input-border, rgba(128,128,128,.35)); background: var(--vscode-input-background, #1f1f1f); color: var(--vscode-input-foreground, #e5e5e5); font: inherit; font-size: 12px; }
+      .uc-ask-input:focus { outline: none; border-color: var(--vscode-focusBorder, #007fd4); }
+      .uc-ask-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 9px 12px; border-top: 1px solid var(--vscode-widget-border, rgba(128,128,128,.22)); }
+      .uc-ask-foot-left, .uc-ask-foot-right { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+      .uc-ask-btn { padding: 5px 11px; border-radius: 6px; border: 1px solid var(--vscode-widget-border, rgba(128,128,128,.32)); background: transparent; color: var(--vscode-foreground, #e5e5e5); cursor: pointer; font-size: 12px; }
+      .uc-ask-btn:hover { background: var(--vscode-toolbar-hoverBackground, rgba(128,128,128,.2)); }
+      .uc-ask-btn.primary { border-color: transparent; background: var(--vscode-button-background, #0e639c); color: var(--vscode-button-foreground, #fff); font-weight: 500; }
+      .uc-ask-btn.primary:hover { background: var(--vscode-button-hoverBackground, #1177bb); }
+      .uc-ask-btn.danger { border-color: color-mix(in srgb, var(--vscode-errorForeground, #f48771) 45%, transparent); color: var(--vscode-errorForeground, #f48771); }
+      .uc-ask-btn:disabled { opacity: .55; cursor: not-allowed; }
+      .uc-ask-err { font-size: 11.5px; color: var(--vscode-errorForeground, #f48771); }
+    `;
+    (document.head || document.documentElement).appendChild(style);
+  }
+
+  function closeNodeAskPopover() {
+    if (!activeAskPop) return;
+    const cur = activeAskPop;
+    activeAskPop = null;
+    try { cur.cleanup?.(); } catch {}
+    try { cur.el?.remove?.(); } catch {}
+  }
+
+  function openNodeAskPopover(opts) {
+    ensureNodeAskStyles();
+    closeNodeAskPopover();
+    const {
+      anchor,
+      nodeName = '节点',
+      item = null,
+      onSubmitQuestion = null,
+      onSkipQuestion = null,
+      onConfirm = null,
+      onReply = null,
+      onOpenChat = null
+    } = opts || {};
+    if (!item || typeof document === 'undefined') return;
+
+    const pop = document.createElement('div');
+    pop.className = 'tc-wpop uc-ask-pop';
+    pop.setAttribute('role', 'dialog');
+    pop.setAttribute('aria-label', `${nodeName} 提问`);
+
+    const kind = item.kind === 'followup' ? 'followup' : (item.kind === 'question' ? 'question' : 'confirm');
+    const badgeLabel = kind === 'followup' ? '反问' : (kind === 'question' ? '待回答' : '待审批');
+
+    const head = document.createElement('div');
+    head.className = 'uc-ask-head';
+    const titleWrap = document.createElement('div');
+    titleWrap.style.cssText = 'display:flex;align-items:center;gap:6px;min-width:0;';
+    const badge = document.createElement('span');
+    badge.className = 'uc-ask-badge';
+    badge.textContent = badgeLabel;
+    const titleEl = document.createElement('span');
+    titleEl.className = 'uc-ask-title';
+    titleEl.textContent = `${nodeName}`;
+    titleWrap.append(badge, titleEl);
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'uc-ask-close';
+    closeBtn.textContent = '×';
+    closeBtn.title = '关闭';
+    closeBtn.onclick = () => closeNodeAskPopover();
+    head.append(titleWrap, closeBtn);
+
+    const body = document.createElement('div');
+    body.className = 'uc-ask-body';
+    const foot = document.createElement('div');
+    foot.className = 'uc-ask-foot';
+    const errBox = document.createElement('div');
+    errBox.className = 'uc-ask-err';
+    errBox.hidden = true;
+
+    pop.append(head, body, foot);
+
+    const setError = (msg) => {
+      errBox.textContent = String(msg || '');
+      errBox.hidden = !msg;
+    };
+    const setBusy = (yes) => {
+      for (const b of pop.querySelectorAll('button,textarea,input')) b.disabled = Boolean(yes);
+    };
+
+    if (kind === 'question' && Array.isArray(item.questions) && item.questions.length) {
+      const qs = item.questions.map((q, qi) => ({
+        id: String(q.id ?? `q_${qi}`),
+        type: String(q.type || 'singleSelect'),
+        title: String(q.title || q.question || `问题 ${qi + 1}`),
+        detail: String(q.detail || q.recommendation || ''),
+        allowFreeform: q.allowFreeform !== false && q.allow_custom !== false,
+        recommendedId: String(q.recommended_option_id || (Array.isArray(q.options) ? q.options.find(o => o.recommended)?.id : '') || ''),
+        options: Array.isArray(q.options) ? q.options.map((o, oi) => ({
+          id: String(o.id ?? `opt_${oi}`),
+          label: String(o.label || o.id || `选项 ${oi + 1}`),
+          description: String(o.description || ''),
+          value: o.value !== undefined ? o.value : (o.id ?? o.label),
+          recommended: Boolean(o.recommended) || (q.recommended_option_id && String(o.id) === String(q.recommended_option_id))
+        })) : []
+      }));
+      let idx = 0;
+      const draft = qs.map(q => {
+        const rec = q.options.find(o => o.recommended || o.id === q.recommendedId) || (q.type === 'singleSelect' ? q.options[0] : null);
+        return { optionIds: rec ? [rec.id] : [], custom: '' };
+      });
+
+      const buildNativeAnswers = () => {
+        const rec = {};
+        qs.forEach((q, i) => {
+          const d = draft[i];
+          const custom = d.custom.trim();
+          if (q.type === 'text' || (!q.options.length && custom)) {
+            rec[q.id] = custom;
+          } else if (q.type === 'multiSelect') {
+            const vals = d.optionIds.map(oid => q.options.find(o => o.id === oid)?.value ?? oid);
+            rec[q.id] = custom ? { selectedValues: vals, freeformValue: custom } : vals;
+          } else {
+            const oid = d.optionIds[0];
+            const opt = q.options.find(o => o.id === oid);
+            if (custom && opt) rec[q.id] = { selectedValue: opt.value ?? opt.label, freeformValue: custom };
+            else if (custom) rec[q.id] = { freeformValue: custom };
+            else if (opt) rec[q.id] = opt.value ?? opt.label;
+          }
+        });
+        return rec;
+      };
+      const buildBrokerAnswers = () => qs.map((q, i) => ({
+        option_ids: draft[i].optionIds,
+        custom: draft[i].custom.trim() || null
+      }));
+
+      const submitAll = async () => {
+        if (typeof onSubmitQuestion !== 'function') return;
+        setError('');
+        setBusy(true);
+        try {
+          await onSubmitQuestion({
+            item,
+            nativeAnswers: buildNativeAnswers(),
+            brokerAnswers: buildBrokerAnswers()
+          });
+          closeNodeAskPopover();
+        } catch (err) {
+          setBusy(false);
+          setError(err?.message || String(err));
+        }
+      };
+
+      const paint = () => {
+        const q = qs[idx];
+        const d = draft[idx];
+        body.replaceChildren();
+        foot.replaceChildren();
+        if (qs.length > 1) {
+          const step = document.createElement('div');
+          step.className = 'uc-ask-step';
+          step.textContent = `问题 ${idx + 1} / ${qs.length}`;
+          body.append(step);
+        }
+        const qEl = document.createElement('div');
+        qEl.className = 'uc-ask-q';
+        qEl.textContent = q.title;
+        body.append(qEl);
+        if (q.detail) {
+          const det = document.createElement('div');
+          det.className = 'uc-ask-detail';
+          det.textContent = q.detail;
+          body.append(det);
+        }
+        if (q.options.length) {
+          const optsEl = document.createElement('div');
+          optsEl.className = 'uc-ask-opts';
+          for (const opt of q.options) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            const isSel = d.optionIds.includes(opt.id);
+            btn.className = 'uc-ask-opt' + (isSel ? ' selected' : '');
+            const row = document.createElement('div');
+            row.className = 'uc-ask-opt-row';
+            const lbl = document.createElement('span');
+            lbl.textContent = opt.label;
+            row.append(lbl);
+            if (opt.recommended) {
+              const recTag = document.createElement('span');
+              recTag.className = 'uc-ask-opt-rec';
+              recTag.textContent = '推荐';
+              row.append(recTag);
+            }
+            btn.append(row);
+            if (opt.description) {
+              const desc = document.createElement('div');
+              desc.className = 'uc-ask-opt-desc';
+              desc.textContent = opt.description;
+              btn.append(desc);
+            }
+            btn.onclick = () => {
+              if (q.type === 'multiSelect') {
+                if (d.optionIds.includes(opt.id)) d.optionIds = d.optionIds.filter(x => x !== opt.id);
+                else d.optionIds = [...d.optionIds, opt.id];
+              } else {
+                d.optionIds = [opt.id];
+              }
+              paint();
+            };
+            optsEl.append(btn);
+          }
+          body.append(optsEl);
+        }
+        if (q.allowFreeform || !q.options.length) {
+          const ta = document.createElement('textarea');
+          ta.className = 'uc-ask-input';
+          ta.placeholder = q.options.length ? '补充自定义回答（可选，Enter 提交，Shift+Enter 换行）' : '输入你的回答（Enter 提交，Shift+Enter 换行）';
+          ta.value = d.custom;
+          ta.oninput = () => { d.custom = ta.value; };
+          ta.onkeydown = (ev) => {
+            if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) {
+              ev.preventDefault();
+              if (idx < qs.length - 1) { idx++; paint(); }
+              else void submitAll();
+            }
+          };
+          body.append(ta);
+        }
+        body.append(errBox);
+
+        const left = document.createElement('div');
+        left.className = 'uc-ask-foot-left';
+        if (typeof onOpenChat === 'function') {
+          const openBtn = document.createElement('button');
+          openBtn.type = 'button';
+          openBtn.className = 'uc-ask-btn';
+          openBtn.textContent = '打开对话';
+          openBtn.onclick = () => { closeNodeAskPopover(); onOpenChat(); };
+          left.append(openBtn);
+        }
+        if (typeof onSkipQuestion === 'function') {
+          const skipBtn = document.createElement('button');
+          skipBtn.type = 'button';
+          skipBtn.className = 'uc-ask-btn';
+          skipBtn.textContent = '跳过';
+          skipBtn.onclick = async () => {
+            setError('');
+            setBusy(true);
+            try { await onSkipQuestion({ item }); closeNodeAskPopover(); }
+            catch (err) { setBusy(false); setError(err?.message || String(err)); }
+          };
+          left.append(skipBtn);
+        }
+
+        const right = document.createElement('div');
+        right.className = 'uc-ask-foot-right';
+        if (idx > 0) {
+          const prevBtn = document.createElement('button');
+          prevBtn.type = 'button';
+          prevBtn.className = 'uc-ask-btn';
+          prevBtn.textContent = '上一题';
+          prevBtn.onclick = () => { idx--; paint(); };
+          right.append(prevBtn);
+        }
+        const nextBtn = document.createElement('button');
+        nextBtn.type = 'button';
+        nextBtn.className = 'uc-ask-btn primary';
+        nextBtn.textContent = idx < qs.length - 1 ? '下一题' : '提交回答';
+        nextBtn.onclick = () => {
+          if (idx < qs.length - 1) { idx++; paint(); }
+          else void submitAll();
+        };
+        right.append(nextBtn);
+        foot.append(left, right);
+      };
+      paint();
+    } else if (kind === 'followup') {
+      const qEl = document.createElement('div');
+      qEl.className = 'uc-ask-q';
+      qEl.textContent = item.text || '节点向你发起了追问：';
+      body.append(qEl);
+      if (item.fullText && item.fullText.trim() !== String(item.text || '').trim()) {
+        const det = document.createElement('div');
+        det.className = 'uc-ask-detail';
+        det.textContent = item.fullText;
+        body.append(det);
+      }
+      const ta = document.createElement('textarea');
+      ta.className = 'uc-ask-input';
+      ta.placeholder = '直接在这里输入你的回答（Enter 发送，Shift+Enter 换行）';
+      const doReply = async () => {
+        const txt = ta.value.trim();
+        if (!txt) { setError('请先输入回答内容'); ta.focus(); return; }
+        if (typeof onReply !== 'function') return;
+        setError('');
+        setBusy(true);
+        try { await onReply({ item, text: txt }); closeNodeAskPopover(); }
+        catch (err) { setBusy(false); setError(err?.message || String(err)); }
+      };
+      ta.onkeydown = (ev) => {
+        if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) {
+          ev.preventDefault();
+          void doReply();
+        }
+      };
+      body.append(ta, errBox);
+
+      const left = document.createElement('div');
+      left.className = 'uc-ask-foot-left';
+      if (typeof onOpenChat === 'function') {
+        const openBtn = document.createElement('button');
+        openBtn.type = 'button';
+        openBtn.className = 'uc-ask-btn';
+        openBtn.textContent = '打开对话';
+        openBtn.onclick = () => { closeNodeAskPopover(); onOpenChat(); };
+        left.append(openBtn);
+      }
+      const right = document.createElement('div');
+      right.className = 'uc-ask-foot-right';
+      const sendBtn = document.createElement('button');
+      sendBtn.type = 'button';
+      sendBtn.className = 'uc-ask-btn primary';
+      sendBtn.textContent = '直接回答';
+      sendBtn.onclick = () => void doReply();
+      right.append(sendBtn);
+      foot.append(left, right);
+      setTimeout(() => { try { ta.focus(); } catch {} }, 0);
+    } else {
+      const qEl = document.createElement('div');
+      qEl.className = 'uc-ask-q';
+      qEl.textContent = item.title || '等待你的确认';
+      body.append(qEl);
+      const detailText = [item.message, item.dangerReason ? `高风险提示：${item.dangerReason}` : '', item.detail].filter(Boolean).join('\n');
+      if (detailText) {
+        const det = document.createElement('div');
+        det.className = 'uc-ask-detail';
+        det.textContent = detailText;
+        body.append(det);
+      }
+      body.append(errBox);
+
+      const runConfirm = async (payload) => {
+        if (typeof onConfirm !== 'function') return;
+        setError('');
+        setBusy(true);
+        try { await onConfirm({ item, ...payload }); closeNodeAskPopover(); }
+        catch (err) { setBusy(false); setError(err?.message || String(err)); }
+      };
+
+      const left = document.createElement('div');
+      left.className = 'uc-ask-foot-left';
+      if (typeof onOpenChat === 'function') {
+        const openBtn = document.createElement('button');
+        openBtn.type = 'button';
+        openBtn.className = 'uc-ask-btn';
+        openBtn.textContent = '打开对话';
+        openBtn.onclick = () => { closeNodeAskPopover(); onOpenChat(); };
+        left.append(openBtn);
+      }
+      const right = document.createElement('div');
+      right.className = 'uc-ask-foot-right';
+      if (item.customOptions && Array.isArray(item.options) && item.options.length) {
+        for (const o of item.options.slice(0, 6)) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'uc-ask-btn ' + (o.kind === 'deny' ? 'danger' : 'primary');
+          b.textContent = o.label || o.id;
+          b.onclick = () => void runConfirm({ allow: o.kind !== 'deny', decision: o.kind === 'deny' ? 'deny' : 'allow_once', option: o.id });
+          right.append(b);
+        }
+      } else {
+        const denyBtn = document.createElement('button');
+        denyBtn.type = 'button';
+        denyBtn.className = 'uc-ask-btn danger';
+        denyBtn.textContent = '拒绝';
+        denyBtn.onclick = () => void runConfirm({ allow: false, decision: 'deny' });
+        const allowBtn = document.createElement('button');
+        allowBtn.type = 'button';
+        allowBtn.className = 'uc-ask-btn primary';
+        allowBtn.textContent = '允许本次';
+        allowBtn.onclick = () => void runConfirm({ allow: true, decision: 'allow_once' });
+        right.append(denyBtn, allowBtn);
+        if (item.source === 'broker') {
+          const sessBtn = document.createElement('button');
+          sessBtn.type = 'button';
+          sessBtn.className = 'uc-ask-btn';
+          sessBtn.textContent = '同类免问';
+          sessBtn.onclick = () => void runConfirm({ allow: true, decision: 'allow_session' });
+          right.insertBefore(sessBtn, allowBtn);
+        }
+      }
+      foot.append(left, right);
+    }
+
+    document.body.append(pop);
+    const rect = anchor?.getBoundingClientRect?.() || { left: window.innerWidth / 2 - 170, top: 80, right: window.innerWidth / 2 + 170, bottom: 120 };
+    const pr = pop.getBoundingClientRect();
+    let leftPos = rect.right + 10;
+    if (leftPos + pr.width > window.innerWidth - 12) leftPos = rect.left - pr.width - 10;
+    if (leftPos < 12) leftPos = Math.max(12, Math.min(window.innerWidth - pr.width - 12, rect.left));
+    let topPos = rect.top - 12;
+    if (topPos + pr.height > window.innerHeight - 12) topPos = window.innerHeight - pr.height - 12;
+    if (topPos < 12) topPos = 12;
+    pop.style.left = Math.round(leftPos) + 'px';
+    pop.style.top = Math.round(topPos) + 'px';
+
+    const onDocDown = (ev) => {
+      if (pop.contains(ev.target)) return;
+      if (anchor?.contains?.(ev.target)) return;
+      closeNodeAskPopover();
+    };
+    const onDocKey = (ev) => {
+      if (ev.key === 'Escape') closeNodeAskPopover();
+    };
+    setTimeout(() => {
+      document.addEventListener('pointerdown', onDocDown, true);
+      document.addEventListener('keydown', onDocKey, true);
+    }, 0);
+    activeAskPop = {
+      el: pop,
+      cleanup: () => {
+        document.removeEventListener('pointerdown', onDocDown, true);
+        document.removeEventListener('keydown', onDocKey, true);
+      }
+    };
+  }
+
   window.AllDeUnifiedCanvas = {
     NODE_W,
     NODE_H,
@@ -7118,6 +7608,8 @@
     createGraphStage,
     detectVisualKind,
     openVisualModal,
-    createVisualCardsManager
+    createVisualCardsManager,
+    openNodeAskPopover,
+    closeNodeAskPopover
   };
 })();

@@ -13,17 +13,13 @@ import {
   ocApprovalEnabled
 } from './oc-approval-rules.mjs';
 import {
-  memberAllowsTool,
-  memberWantsMcp,
   memberWriteViolation,
-  memberConfirmKind,
   memberRequestOptions,
   withFallbackModel,
   toolError,
   patchTargets,
   toolCategory,
-  mcpServerOf,
-  MEMBER_CONFIRM_KINDS
+  mcpServerOf
 } from './member-custom.mjs';
 import { claimFiles } from './collab-ports.mjs';
 import { formatAiExchangeMarkdownCard, formatAiExchangeReplyMarkdown, formatAiExchangeSentMarkdown } from './allde-ai-bus.mjs';
@@ -1406,11 +1402,8 @@ export async function collectCollabChatTools({ bridge, workspaceRoot, team, memb
     // their MCP selection. Ordinary team members keep the team policy.
     const nativeRule = permRules?.resolve?.(tool.name, cat, meta.via);
     if (member && !nativeRule) {
-      if (cat === 'mcp') {
-        if (!memberWantsMcp(member, tool.name)) return;
-      } else if (cat !== 'control' && !memberAllowsTool(member, tool.name)) {
-        return;
-      }
+      if (cat === 'mcp' || cat === 'desktop') return;
+      if (member.readOnly === true && cat !== 'read' && cat !== 'control') return;
     }
     // Per-channel permission rules check: explicit 'deny' removes tool from offer list
     const ruleDecision = nativeRule?.decision || permRules?.tools?.[tool.name] || permRules?.categories?.[cat] || '';
@@ -2024,11 +2017,10 @@ export async function runCollabMemberTurn({
       if (ruleDecision === 'deny') {
         return { isError: true, content: [{ type: 'text', text: `当前对话权限设置禁止了工具 ${name}。` }] };
       }
-      if (permMode === 'readonly' && cat !== 'read' && cat !== 'control' && ruleDecision !== 'allow') {
-        return { isError: true, content: [{ type: 'text', text: `当前对话处于「只读」模式，不能执行 ${name}。` }] };
+      if ((permMode === 'readonly' || member?.readOnly === true) && cat !== 'read' && cat !== 'control' && ruleDecision !== 'allow') {
+        return { isError: true, content: [{ type: 'text', text: member?.readOnly === true ? `成员「${member.name || ''}」处于「仅只读」模式，不能执行 ${name}。` : `当前对话处于「只读」模式，不能执行 ${name}。` }] };
       }
       const danger = dangerousOperationReason(name, args, workspaceRoot);
-      const memberNeedsConfirm = member ? memberConfirmKind(member, name, args) : null;
       const isReadOnlyCmd = name === 'run_command' && !danger && isSafeReadOnlyShellCommand(args.command);
       // allde-highrisk-same-20261215: high-risk calls follow the same rules as every other call (remembered approvals, allow rules, mode);
       // only an explicit 危险操作 setting (categories.danger) makes them stricter, and a tool set to 允许 still wins
@@ -2040,7 +2032,7 @@ export async function runCollabMemberTurn({
       const learnedMatch = workspaceRoot && ocApprovalEnabled() ? ocApprovalMatch(workspaceRoot, name, args) : null;
 
       let mustAsk = false;
-      if (ruleDecision === 'ask' || memberNeedsConfirm || (dangerRule === 'ask' && !learnedMatch?.rule)) {
+      if (ruleDecision === 'ask' || (dangerRule === 'ask' && !learnedMatch?.rule)) {
         mustAsk = true;
       } else if (ruleDecision === 'allow' || learnedMatch?.rule || isReadOnlyCmd) {
         mustAsk = false;
@@ -2053,9 +2045,7 @@ export async function runCollabMemberTurn({
       }
 
       if (mustAsk) {
-        const whatLabel = memberNeedsConfirm
-          ? (MEMBER_CONFIRM_KINDS.find(k => k.id === memberNeedsConfirm)?.label || memberNeedsConfirm)
-          : ({ command: '运行终端命令', edit: '修改项目文件', desktop: '桌面/键鼠操作', mcp: '调用外部 MCP 工具', custom: '调用自定义工具' }[cat] || '调用工具');
+        const whatLabel = { command: '运行终端命令', edit: '修改项目文件', desktop: '桌面/键鼠操作', mcp: '调用外部 MCP 工具', custom: '调用自定义工具' }[cat] || '调用工具';
         const detail = name === 'apply_patch'
           ? patchTargets(args?.patch).map(t => `${t.action.toUpperCase()} ${t.path}`).join('\n') + '\n\n' + String(args?.patch || '').slice(0, 1600)
           : String(args?.command ?? args?.input ?? JSON.stringify(args || {}, null, 2)).slice(0, 1600);

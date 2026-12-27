@@ -10,7 +10,7 @@ import { collaborationLimits } from './collaboration-policy.mjs';
 import { isActiveSingleWriter } from './collaboration-runtime.mjs';
 import { claimFiles, releaseFiles } from './collab-ports.mjs';
 import { collabToolSummary } from './collab-agent-engine.mjs';
-import { memberPromptLayer, memberAllowsTool, memberWantsMcp, memberWriteViolation, memberConfirmKind, memberRequestOptions, withFallbackModel, toolError, patchTargets, MEMBER_CONFIRM_KINDS } from './member-custom.mjs';
+import { memberPromptLayer, memberWriteViolation, memberRequestOptions, withFallbackModel, toolError } from './member-custom.mjs';
 import { MEMBER_MEMORY_TOOL_NAME, MEMBER_MEMORY_TOOL_DEFINITION, readMemberMemory, executeMemberMemoryTool, formatMemberMemoryPromptBlock } from './member-memory.mjs';
 
 const MUTATING_TOOLS = new Set(['apply_patch', 'write_files', 'run_command', 'send_command_input']);
@@ -217,7 +217,7 @@ export class NativeTaskWorkers {
     await this.service.collaboration.editAttempt(task.id, owner, lease, attempt => { const actual = selected.map((skill, index) => ({ id: skill.name, version: files[index].version })); if (attempt.loadedSkills && digest(attempt.loadedSkills) !== digest(actual)) fail('TASK_SKILL_CHANGED', '所选 Skill 正文版本已变化，不把旧上下文当作新配置继续；请核对后交接。'); attempt.loadedSkills = actual; });
     return '\n\n已加载任务 Skills（非额外权限授权，执行外部脚本前须先审阅）：\n' + files.map((file, index) => `### ${selected[index].name}\n${file.content}`).join('\n\n');
   }
-  // member-custom: write-scope rejection and per-member confirmation, before the call reaches the dispatcher.
+  // member-custom: write-scope rejection and shared-workspace file conflict guard, before the call reaches the dispatcher.
   // A rejection is returned to the model as a tool error (nothing ran), so it does not block the task.
   async memberGate(member, name, args, root, owner, workspaceId, parallelRoot = false) {
     if (!member) return null;
@@ -233,19 +233,7 @@ export class NativeTaskWorkers {
         return toolError('SHARED_FILE_BUSY', `SHARED_FILE_BUSY: 「${scopeName}」里这些文件正被别的成员修改：${busy.map(b => b.path + '（' + b.by + '）').join('、')}。本次写入未执行，先做别的文件，或等对方完成后再改。`);
       }
     }
-    const kind = memberConfirmKind(member, name, args); if (!kind) return null;
-    const policy = this.service.policy; let fingerprint = null; try { fingerprint = policy?.fingerprint?.(owner, name, args) || null; } catch {}
-    if (fingerprint && policy.approved?.(owner, fingerprint)) return null;
-    const label = MEMBER_CONFIRM_KINDS.find(item => item.id === kind)?.label || kind;
-    if (!await this.confirmMemberAction(member, kind, name, args)) return toolError('MEMBER_CONFIRM_DENIED', `MEMBER_CONFIRM_DENIED: 用户没有批准成员「${member.name || ''}」的「${label}」（${name}），操作未执行。不要换其他工具或命令绕过；需要时在结果里说明并等待用户。`);
-    if (fingerprint) { try { this.service.approveToolGate?.(owner, fingerprint); } catch {} }
     return null;
-  }
-  async confirmMemberAction(member, kind, name, args) {
-    const label = MEMBER_CONFIRM_KINDS.find(item => item.id === kind)?.label || kind;
-    const detail = name === 'apply_patch' ? patchTargets(args?.patch).map(item => item.action + ' ' + item.path).join('\n') : String(args?.command ?? args?.input ?? JSON.stringify(args ?? {})).slice(0, 600);
-    const answer = await vscode.window.showWarningMessage(`成员「${member.name || ''}」请求「${label}」（${name}）：\n${detail}`, { modal: true }, '允许一次');
-    return answer === '允许一次';
   }
   async run(id, entry, cts) {
     const service = this.service, runtime = service.collaboration, initial = service.task(service.read(), id), old = initial.attempts.find(attempt => attempt.id === initial.activeAttemptId);
@@ -318,7 +306,7 @@ export class NativeTaskWorkers {
       /* collab-stream2: 从这里开始记录实时过程（领取成功、真正开始跑模型前） */
       liveRec = liveRecorder(live => { try { this.onLive?.(id, live); } catch {} }); this.live.set(id, liveRec.live); this.lastLive.delete(id); try { this.onLive?.(id, liveRec.live); } catch {}
       const definitions = await this.bridge.nativeWorkerToolDefinitions();
-      const tools = definitions.filter(tool => (service.isStaffService || !STAFF_TOOL_NAMES.has(tool.name)) && (service.allowNativeTool?.(tool.name, task) !== false) && !['bridge_claim_task', 'bridge_update_task', 'bridge_join_collaboration', 'bridge_leave_collaboration', 'bridge_checkpoint_task', 'bridge_resume_task', 'configure_mcp'].includes(tool.name) && (tool.name !== 'bridge_create_task' || rules.role.allowedTools.includes('bridge_create_task')) && service.allows(rules.role, tool.name) && (!tool.name.startsWith('ext__') || memberWantsMcp(member, tool.name)) && memberAllowsTool(member, tool.name) && (service.readOnlyOperation(tool.name, {}) || tool.name === 'lsp' || MUTATING_TOOLS.has(tool.name) && !rules.role.readOnly || tool.name === 'cancel_command' || tool.name.startsWith('bridge_') || CONTROL_TOOLS.has(tool.name) || memberWantsMcp(member, tool.name) && !rules.role.readOnly) && !(claimed.attempt.workspace.mode === 'worktree' && ['get_diagnostics', 'lsp'].includes(tool.name))).map(tool => service.nativeToolDefinition?.(tool, task) || tool).map(tool => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema }));
+      const tools = definitions.filter(tool => (service.isStaffService || !STAFF_TOOL_NAMES.has(tool.name)) && (service.allowNativeTool?.(tool.name, task) !== false) && !['bridge_claim_task', 'bridge_update_task', 'bridge_join_collaboration', 'bridge_leave_collaboration', 'bridge_checkpoint_task', 'bridge_resume_task', 'configure_mcp'].includes(tool.name) && (tool.name !== 'bridge_create_task' || rules.role.allowedTools.includes('bridge_create_task')) && service.allows(rules.role, tool.name) && !tool.name.startsWith('ext__') && !/^desktop_/.test(tool.name) && (service.readOnlyOperation(tool.name, {}) || tool.name === 'lsp' || MUTATING_TOOLS.has(tool.name) && !rules.role.readOnly && member?.readOnly !== true || tool.name === 'cancel_command' || tool.name.startsWith('bridge_') || CONTROL_TOOLS.has(tool.name)) && !(claimed.attempt.workspace.mode === 'worktree' && ['get_diagnostics', 'lsp'].includes(tool.name))).map(tool => service.nativeToolDefinition?.(tool, task) || tool).map(tool => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema }));
       if (member?.longTermMemory === true && this.memberMemoryDir && !tools.some(t => t.name === MEMBER_MEMORY_TOOL_NAME)) {
         tools.push({ name: MEMBER_MEMORY_TOOL_DEFINITION.name, description: MEMBER_MEMORY_TOOL_DEFINITION.description, inputSchema: MEMBER_MEMORY_TOOL_DEFINITION.inputSchema });
       }

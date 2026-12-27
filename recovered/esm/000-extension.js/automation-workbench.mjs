@@ -13,7 +13,7 @@ import { MCP_TUNNELS, MCP_TUNNEL_NAMES } from './automation-store.mjs';
 import { canvasConsole, argPaths as cvArgPaths, toolKind as cvToolKind, describeCall as cvDescribeCall } from './canvas-console.mjs';
 import { richAction, richLocalRoots, richCsp, richInjectAssets, richCodiconDir, richCodiconFace, pdfjsDir, resolveBrowserUrl } from './rich-media.mjs';
 import { readJsonGuardedSync, withFileLockSync, mergeThreeWay, applyTeamTombstones, addTeamTombstone, capTeamChat, acquireFileLeaseSync, readFileLeaseSync } from './concurrency-runtime.mjs';
-import { memberPromptLayer, memberRequestOptions, withFallbackModel, memberEffectiveParallel, memberParallelInfo, configureMemberLimitStore, MEMBER_TOOL_CATEGORIES, MEMBER_CONFIRM_KINDS, MEMBER_REASONING_EFFORTS, mcpServerOf, toolCategory } from './member-custom.mjs';
+import { memberPromptLayer, memberRequestOptions, withFallbackModel, memberEffectiveParallel, memberParallelInfo, configureMemberLimitStore, MEMBER_REASONING_EFFORTS, mcpServerOf, toolCategory } from './member-custom.mjs';
 import { loadPortsState, normalizeProviderConfig, checkFeed, effectiveMember, portsSnapshot, boardWrites, boardAppend, pushEvent, linked as portsLinked, reviewVerdicts, PROVIDER_TYPES, isProviderId, cleanVia as portsCleanVia } from './collab-ports.mjs';
 import { cleanGraphGroups, mutateGraphPorts, buildMemberCatalog } from './node-graph-core.mjs';
 import {
@@ -48,7 +48,7 @@ export function registerAutomationWorkbench(context,bridge,output){
   const screens={rules:{viewType:'allde.rules',title:'规则中心',html:'rules.html',script:'rules.js'},collaboration:{viewType:'allde.collaboration',title:'团队协作',html:'collaboration.html',script:'collaboration.js'},persona:{viewType:'allde.personas',title:'人设库',html:'persona.html',script:'persona.js'}};
   const sharedActions=new Set(['refresh','selectWorkspace','addWorkspace']);
   const pageActions={rules:new Set(['selectGlobal','selectChat','savePreset','deletePreset','bindWorkspace','clearWorkspaceRules','exportRules','saveLibraryRule','deleteLibraryRule','savePersonaPreset','deletePersonaPreset','previewRules']),persona:new Set(['savePersonaPreset','deletePersonaPreset','setSurfacePersona']),collaboration:new Set(['pickModelShared','modelConfigShared','teamOpenStandaloneChat','teamOpenPeerSession','teamChatSlot','teamPinTargets','teamMoreCmd','teamChatPersona','teamThreadNew','teamThreadRename','teamThreadDelete','teamCreate','teamRename','teamRemove','teamSetRoot','teamChatRoot','teamChatPerm','teamSandbox','teamRevealRoot','teamPermScope','teamSubView','teamSubSend','teamSubStop','teamOpenChat','saveEmployee','teamMemberMemory','setNativeTaskReviewRequired','resumeNative','openTaskDiff','previewLocalMerge','confirmLocalMerge','mergeTaskFiles','cleanupWorktrees','refreshCatalog','saveRole','startNative','confirmTask','cancelTask','teamLayout','teamEdge','teamDeleteMember','teamSend','teamStop','teamClearChat','teamDismissBlockedTasks','teamMemberSettings','teamMemberAvatar','teamDeleteSubagent','teamEdges','teamRules','portProvider','portProviderMove','portProviderDelete','portFeed','portUnfeed','portFeedMode','portBoardClear','portBoardAdd','teamGroups','teamCollapse','portProviderFlags','portFeedVia'])};
-  // member-custom: what the 成员 page / canvas 「更多」 panel offers (tool categories, MCP servers the host knows, confirm kinds, efforts).
+  // member-custom: what the 成员 page / canvas 「更多」 panel offers (MCP servers the host knows, reasoning efforts).
   function memberCatalog(){let servers=[];try{servers=(bridge.externalMcpHealth?.()||[]).map(h=>({id:String(h.id),state:h.state||''})).filter(h=>/^[a-z0-9_-]{1,64}$/i.test(h.id));}catch{}return buildMemberCatalog(servers);}
   function resolveCollabConvTitle(tid,ch,fallback=''){
     try{
@@ -938,16 +938,12 @@ export function registerAutomationWorkbench(context,bridge,output){
         execute:async(args)=>executeMemberMemoryTool(teamDir,eff,eff.name,args)
       });
     }
-    const restrictedTools=Array.isArray(eff.tools)?new Set(eff.tools):null;
+    const isReadOnlyMember=eff.readOnly===true;
     const allowTool=(tName)=>{
       if(tName==='allde_ai_chat')return true;
       if(eff.longTermMemory===true&&tName===MEMBER_MEMORY_TOOL_NAME)return true;
-      if(eff.writeScope==='readonly'&&['apply_patch','write_files','run_command','send_command_input','desktop_act','desktop_uia'].includes(tName))return false;
-      if(!restrictedTools)return true;
-      if(TEAM_TOOL_DEFINITIONS.some(d=>d.name===tName))return true;
-      const srv=mcpServerOf(tName);
-      if(srv)return restrictedTools.has('mcp:'+srv)||restrictedTools.has(tName);
-      return restrictedTools.has(toolCategory(tName))||restrictedTools.has(tName);
+      if(isReadOnlyMember&&['apply_patch','write_files','run_command','send_command_input','desktop_act','desktop_uia'].includes(tName))return false;
+      return true;
     };
     const mRef=eff.model&&eff.model.vendor&&eff.model.vendor!=='allde-follow-chat'?eff.model:null;
     const speakerOwnerId=collabNativeOwner(`${tid}|${ch}|${eff.id}`);
@@ -1022,7 +1018,7 @@ export function registerAutomationWorkbench(context,bridge,output){
       parallel:!!opts.parallel,
       ownerId:speakerOwnerId,
       root:wsRoot||void 0,
-      readOnly:eff.writeScope==='readonly',
+      readOnly:isReadOnlyMember,
       permissionMode:permMode,
       modelRef:mRef,
       modelConfig:eff.modelConfig||void 0,
@@ -1171,7 +1167,7 @@ export function registerAutomationWorkbench(context,bridge,output){
             roleName:`${parent.name} 的子代理`,
             ownerId:collabNativeOwner(`${tid}|${ch}|sub`),
             root:team.chatRoots?.[ch]||void 0,
-            readOnly:eff.writeScope==='readonly',
+            readOnly:eff.readOnly===true,
             permissionMode:chatPerm(tid,ch,team),
             modelRef:mRef,
             modelConfig:eff.modelConfig||void 0,
@@ -3213,8 +3209,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
           backstory: m.backstory || '',
           readOnly: Boolean(m.readOnly),
           longTermMemory: Boolean(m.longTermMemory),
-          allowSubagents: v.settings?.[m.memberId || m.id]?.allowSubagents === true,
-          tools: Array.isArray(m.tools) ? m.tools : null
+          allowSubagents: v.settings?.[m.memberId || m.id]?.allowSubagents === true
         })),
         canvas: {
           nodes: v.nodes || {},

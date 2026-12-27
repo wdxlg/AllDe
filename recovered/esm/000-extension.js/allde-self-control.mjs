@@ -2062,7 +2062,6 @@ export function createAllDeSelfControlHost(deps = {}) {
             ...(personaIdVal !== undefined ? { personaId: personaIdVal } : {}),
             ...(args.goal !== undefined || args.text !== undefined || p.goal !== undefined ? { goal: String(args.goal ?? args.text ?? p.goal ?? "") } : {}),
             ...(args.backstory !== undefined || p.backstory !== undefined ? { backstory: String(args.backstory ?? p.backstory ?? "") } : {}),
-            ...(Array.isArray(args.tools ?? p.tools) ? { tools: args.tools ?? p.tools } : {}),
             ...(typeof readOnlyFlag === "boolean" ? { readOnly: readOnlyFlag } : {}),
             ...(typeof allowSubagentsFlag === "boolean" ? { allowSubagents: allowSubagentsFlag } : {}),
             ...(typeof longTermMemoryFlag === "boolean" ? { longTermMemory: longTermMemoryFlag } : {}),

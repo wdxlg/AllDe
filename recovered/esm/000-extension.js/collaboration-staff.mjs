@@ -47,8 +47,9 @@ export class StaffService {
       if (previous && data.tasks.some(task => task.staff.employeeId === previous.id && task.owner)) fail('STAFF_EMPLOYEE_BUSY', '员工仍持有执行，先结束或核对交接，不在运行中换身份/职位/模型。');
       /* no-caps-20261210: 员工数量不设上限 */
       const employee = { ...(previous || {}), ...value, id: previous?.id || 'employee_' + crypto.randomUUID(), version: (previous?.version || 0) + 1, updatedAt: now() };
+      delete employee.tools; delete employee.confirm;
       if (previous && previous.kind !== value.kind && (previous.pairedAgentId || [...this.bindings.values()].some(binding => binding.employeeId === previous.id))) fail('STAFF_BINDING_ACTIVE', '先解除连接绑定，再改变执行后端。');
-      if (previous) Object.assign(previous, employee); else data.employees.push(employee);
+      if (previous) { Object.assign(previous, employee); delete previous.tools; delete previous.confirm; } else data.employees.push(employee);
       return publicEmployee(employee);
     });
   }

@@ -9,7 +9,7 @@
   (()=>{try{if(document.getElementById('oc-native-css')){document.body.classList.add('oc-rd');return;}const base=document.querySelector('link[rel="stylesheet"][href*="automation.css"]');if(!base)return;const l=document.createElement('link');l.id='oc-native-css';l.rel='stylesheet';l.href=base.href.replace(/automation\.css(?=$|[?#])/,'collaboration-native.css');const n=document.querySelector('script[nonce]')?.nonce;if(n)l.nonce=n;const de=document.documentElement;/* collab-redesign-20261125: 新版布局（标题栏分段标签、居中对话列、任务卡等）只在样式表加载后生效 */document.body.classList.add('oc-rd');de.style.visibility='hidden';const show=()=>{de.style.visibility='';};l.onload=show;l.onerror=show;setTimeout(show,1000);document.head.append(l);}catch{}})();
   const NODE_W=224,NODE_H=116,GAP_X=44,GAP_Y=76,PAD=40,TOP=84,PILL_H=24,PILL_GAP=6,TITLE_H=30,SLOT1=47,SLOT2=72,WID1=37,WID2=62,COL_GAP=120,ROW_GAP=36;
   // member-custom：与成员页统一的轻量配置项（人设 / 职责与提示词 / 只读模式 / 模型额外配置）
-  const CUSTOM_KEYS=['personaId','goal','backstory','tools','modelConfig','modelConfigSummary','longTermMemory'];
+  const CUSTOM_KEYS=['personaId','goal','backstory','readOnly','modelConfig','modelConfigSummary','longTermMemory'];
   const customOf=m=>Object.fromEntries(CUSTOM_KEYS.map(k=>[k,m?.[k]??null])),customized=m=>Boolean(m?.personaId||String(m?.goal||'').trim()||String(m?.backstory||'').trim()||isMemberReadOnly(m)||m?.longTermMemory===true||(m?.modelConfig&&Object.keys(m.modelConfig).length));
   const stateLabels={queued:'待开始',running:'进行中',blocked:'受阻',review:'待验收',completed:'已完成',cancelled:'已取消'};
   const subLabels={queued:'排队',running:'工作中',idle:'空闲',error:'出错'};
@@ -579,7 +579,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
   async function saveSubRec(id,allow){id=baseOf(id);try{const old=await putSub(id,allow);record(allow?'允许子代理':'关闭子代理',()=>putSub(id,old),()=>putSub(id,allow));}catch{}}
   // ---------- member-custom：画布节点设置浮动面板（与成员页内部设置统一）----------
   const EFFORT_LABEL={minimal:'极低',low:'低',medium:'中',high:'高',xhigh:'很高',max:'最高',disabled:'关闭思考'};
-  function isMemberReadOnly(m){return Array.isArray(m?.tools)&&!m.tools.includes('write')&&!m.tools.includes('command');}
+  function isMemberReadOnly(m){return m?.readOnly===true||(m?.readOnly==null&&Array.isArray(m?.tools)&&!m.tools.includes('write')&&!m.tools.includes('command'));}
   var morePanel=null;
   function closeMorePanel(){if(!morePanel)return;const id=morePanel.id;morePanel.box.remove();morePanel=null;document.querySelector(`#tc-nodes [data-id="${CSS.escape(id)}"] .tc-wmore`)?.classList.remove('open');}
   function placeMorePanel(){if(!morePanel)return;const box=morePanel.box,n=document.querySelector(`#tc-nodes [data-id="${CSS.escape(morePanel.id)}"]`),r=n?n.getBoundingClientRect():{left:80,right:80,top:80},w=box.offsetWidth||340,h=Math.min(560,innerHeight-16);
@@ -709,8 +709,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
       err.textContent='';
       const cur=members().find(y=>y.id===baseOf(id));if(!cur){closeMorePanel();return;}
       const mc=Object.fromEntries(mCfgKeys(mcfg));
-      const nextTools=roSw.inp.checked?['read','browser']:(isMemberReadOnly(cur)?null:(cur.tools??null));
-      const patch={enabled:enSw.inp.checked,personaId:curPersona||null,goal:null,backstory:promptInp.value.trim()||null,tools:nextTools};
+      const patch={enabled:enSw.inp.checked,personaId:curPersona||null,goal:null,backstory:promptInp.value.trim()||null,readOnly:roSw.inp.checked};
       if(cur.kind==='api'){
         patch.model=curModelRef;
         patch.modelConfig=Object.keys(mc).length?mc:null;
@@ -848,7 +847,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
   const portRowsH=id=>{const n=portRows(id).length;return n?n*PROW+6:0;};
   const rowY=(id,port)=>{const i=portRows(id).indexOf(port);return i<0?null:isCollapsed(id)?TITLE_H/2:NODE_H+2+i*PROW+PROW/2;};
   function feedLabel(f){const p=providersOf()[f.from];if(p)return p.name;return memberName(baseOf(f.from))+'的'+(f.out==='conclusion'?'结论':'产物');}
-  function providerSummary(p){const c=p.config||{};switch(p.type){case 'persona':return c.goal?cut(c.goal,22):c.backstory?cut(c.backstory,22):'还没写目标 / 背景';case 'model':{const ms=c.modelConfigSummary||(c.reasoningEffort?(EFFORT_LABEL[c.reasoningEffort]||c.reasoningEffort):'');return c.model?modelName(c.model)+(ms?' · '+ms:''):'还没选模型';}case 'perm':return (c.writeScope?.length?'只写 '+c.writeScope.join('、'):'整个项目')+(c.confirm?.length?' · 需确认 '+c.confirm.length+' 项':'');case 'tools':return c.tools?.length?c.tools.map(t=>t.startsWith('mcp:')?t.slice(4):({read:'读',write:'写',command:'命令',browser:'浏览器',desktop:'桌面'}[t]||t)).join('、'):'还没选工具';case 'workspace':return c.dir&&c.dir!=='.'?c.dir:'项目根目录';case 'doc':return c.text?cut(c.text,22):c.paths?.length?c.paths.length+' 个文件':'空文档';case 'rules':return c.text?cut(c.text,22):'还没写规范';case 'board':{const n=(pstate().board?.[Object.keys(providersOf()).find(k=>providersOf()[k]===p)]||[]).length;return (c.topic?cut(c.topic,12)+' · ':'')+n+' 条';}case 'note':return c.text?cut(c.text,22):'空便签';default:return '';}}
+  function providerSummary(p){const c=p.config||{};switch(p.type){case 'persona':return c.goal?cut(c.goal,22):c.backstory?cut(c.backstory,22):'还没写目标 / 背景';case 'model':{const ms=c.modelConfigSummary||(c.reasoningEffort?(EFFORT_LABEL[c.reasoningEffort]||c.reasoningEffort):'');return c.model?modelName(c.model)+(ms?' · '+ms:''):'还没选模型';}case 'perm':return c.writeScope?.length?'只写 '+c.writeScope.join('、'):'整个项目';case 'tools':return isMemberReadOnly(c)?'仅只读模式':'正常读写';case 'workspace':return c.dir&&c.dir!=='.'?c.dir:'项目根目录';case 'doc':return c.text?cut(c.text,22):c.paths?.length?c.paths.length+' 个文件':'空文档';case 'rules':return c.text?cut(c.text,22):'还没写规范';case 'board':{const n=(pstate().board?.[Object.keys(providersOf()).find(k=>providersOf()[k]===p)]||[]).length;return (c.topic?cut(c.topic,12)+' · ':'')+n+' 条';}case 'note':return c.text?cut(c.text,22):'空便签';default:return '';}}
   function providerPos(){const out={};for(const [id,p] of Object.entries(providersOf())){const l=localPos[id];out[id]={x:l?l.x:p.x,y:l?l.y:p.y,w:pWidth(id,p),h:pHeight(id,p)};}return out;}
   /** 一根接口线的两端（世界坐标）。 */
   function feedEnds(f,pos,ppos){const to=pos[f.to]||pos[baseOf(f.to)];if(!to)return null;const ry=rowY(f.to in pos?f.to:baseOf(f.to),f.port);if(ry==null)return null;const b={x:to.x,y:to.y+ry};
@@ -883,8 +882,8 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
         L.push({key:'fallbackModel',label:'备用模型',kind:'combo',value:c.fallbackModel?modelName(c.fallbackModel):'无',empty:!c.fallbackModel});
         break;}
       case 'persona':L.push({key:'goal',label:'目标',kind:'area',rows:3,value:c.goal||'',ph:'交付物与验收标准'},{key:'backstory',label:'背景 / 专长',kind:'area',rows:3,value:c.backstory||'',ph:'技术栈、风格、禁忌'});break;
-      case 'perm':L.push({key:'writeScope',label:'可写范围',kind:'area',rows:2,list:true,value:(c.writeScope||[]).join('\n'),ph:'整个项目（每行一个路径）'},{key:'confirm',label:'需要确认',kind:'multi',value:c.confirm?.length?c.confirm.map(x=>cat.confirm.find(o=>o.id===x)?.label||x).join('、'):'不需要',empty:!c.confirm?.length});break;
-      case 'tools':{const on=c.tools||[];L.push({key:'tools',label:'工具',kind:'multi',value:on.length?on.map(t=>t.startsWith('mcp:')?t.slice(4):(cat.tools.find(x=>x.id===t)?.label||t)).join('、'):'还没选',empty:!on.length});break;}
+      case 'perm':L.push({key:'writeScope',label:'可写范围',kind:'area',rows:2,list:true,value:(c.writeScope||[]).join('\n'),ph:'整个项目（每行一个路径）'});break;
+      case 'tools':{const ro=isMemberReadOnly(c);L.push({key:'readOnly',label:'模式',kind:'combo',value:ro?'仅只读':'正常读写',empty:!ro});break;}
       case 'workspace':L.push({key:'dir',label:'目录',kind:'text',value:c.dir&&c.dir!=='.'?c.dir:'',ph:'项目根目录'});break;
       case 'doc':L.push({key:'text',label:'共享内容 / 规范',kind:'area',rows:4,max:8000,value:c.text||'',ph:'接口约定、规范要求、背景说明…'},{key:'paths',label:'关联文件',kind:'area',rows:2,list:true,value:(c.paths||[]).join('\n'),ph:'docs/api.md（每行一个路径）'});break;
       case 'rules':L.push({key:'text',label:'规范',kind:'area',rows:4,value:c.text||'',ph:'代码风格、提交前要跑的检查、交付格式…'});break;
@@ -935,12 +934,11 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     const list=el('div',null,'tc-wpop-list');let q=null,rows=[],focus=0;let picked=multi?new Set(c[w.key]||[]):null;
     const opts=()=>{const out=[];
       if(w.key==='reasoningEffort'){out.push({v:'',t:'默认'});for(const e of cat.efforts)out.push({v:e,t:EFFORT_LABEL[e]||e});return out;}
-      if(w.key==='confirm')return cat.confirm.map(o=>({v:o.id,t:o.label}));
-      if(w.key==='tools'){for(const t of cat.tools)out.push({v:t.id,t:t.label,tip:t.hint});const ids=new Set((cat.mcpServers||[]).map(x=>x.id));for(const t of c.tools||[])if(t.startsWith('mcp:'))ids.add(t.slice(4));for(const s of ids)out.push({v:'mcp:'+s,t:'MCP · '+s,g:'MCP'});return out;}
+      if(w.key==='readOnly')return [{v:'',t:'正常读写'},{v:'1',t:'仅只读模式'}];
       return out;};
-    const curOf=()=>c[w.key]||'';
+    const curOf=()=>w.key==='readOnly'?(isMemberReadOnly(c)?'1':''):(c[w.key]||'');
     const commit=v=>{if(multi){picked.has(v)?picked.delete(v):picked.add(v);const order=opts().map(o=>o.v),arr=order.filter(x=>picked.has(x));saveProvider(id,{[w.key]:w.key==='tools'?arr:(arr.length?arr:null)},'改'+w.label);draw(true);return;}
-      closeWidgetPop();const val=v||null;saveProvider(id,{[w.key]:val},'改'+w.label);};
+      closeWidgetPop();const val=w.key==='readOnly'?(v==='1'):(v||null);saveProvider(id,{[w.key]:val},'改'+w.label);};
     const focusRow=(i,reveal)=>{if(!rows.length)return;focus=Math.max(0,Math.min(rows.length-1,i));rows.forEach((r,k)=>r.classList.toggle('focused',k===focus));if(reveal)rows[focus].scrollIntoView({block:'nearest'});};
     const draw=keep=>{const f=focus;list.replaceChildren();rows=[];focus=0;const cur=curOf();let lastG=null;const os=opts();if(!os.length)list.append(el('div','没有可选项','tc-wpop-empty'));
       for(const o of os){const sel=multi?picked.has(o.v):o.v===cur,r=el('div',null,'tc-wpop-row'+(sel?' selected':''));r.setAttribute('role','option');r.setAttribute('aria-selected',String(sel));r.dataset.value=o.v;if(o.tip)r.title=o.tip;r.append(el('span',multi?(sel?'☑':'☐'):(sel?'✓':''),'tc-wpop-check'),el('span',o.t,'tc-wpop-name'));r.onclick=()=>commit(o.v);r.onmousemove=()=>focusRow(rows.indexOf(r),false);list.append(r);rows.push(r);if(sel&&!multi)focus=rows.length-1;}
@@ -1192,13 +1190,13 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     }
     else if(type==='perm'){
       const ws=area('可写范围（留空为整个项目）',(c.writeScope||[]).join('\n'),'每行一个项目内相对路径',3);
-      read=()=>{const list=ws.value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);return {writeScope:list.length?list:null,confirm:null};};
+      read=()=>{const list=ws.value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);return {writeScope:list.length?list:null};};
     }
     else if(type==='tools'){
       const lbl=el('label',null,'tc-morepanel-switch'),txt=el('span',null,'tc-morepanel-switch-text');
       txt.append(el('span','仅只读模式','tc-morepanel-switch-title'),el('span','仅允许读取文件与查看浏览器，禁止修改代码或运行命令','tc-morepanel-switch-sub'));
       const inp=el('input');inp.type='checkbox';inp.checked=isMemberReadOnly(c);lbl.append(txt,inp);body.append(lbl);
-      read=()=>({tools:inp.checked?['read','browser']:null});
+      read=()=>({readOnly:inp.checked});
     }
     else if(type==='model'){
       let pref=c.model?.id?c.model:null;const btn=el('button',null,'tc-mpick-btn');btn.type='button';btn.title='点开选择模型（Chat 的模型选择器）';
@@ -1716,7 +1714,6 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
       if(roleId==='__new'){const name=$('tc-role-name').value.trim();if(!name)throw Error('请填写新岗位名称。');const base=(data.roles||[]).find(r=>r.id==='developer')||(data.roles||[]).find(r=>!r.readOnly&&r.id!=='observer');const role=await api('saveRole',{name,instructions:$('tc-role-duty').value.trim(),allowedTools:base?.allowedTools||['read_files','find_files','search_files'],readOnly:false});roleId=role.id;}
       const kind=$('tc-kind').value,model=kind==='api'&&$('tc-model').value?JSON.parse($('tc-model').value):null;if(kind==='api'&&!model)throw Error('请选择模型。');
       const ro=$('tc-readonly').checked;
-      const tools=ro?['read','browser']:(editing&&!isMemberReadOnly(editing)?(editing.tools??null):null);
       const allowedPaths=ro?['.']:(editing?.allowedPaths?.length?editing.allowedPaths:['.']);
       const allowShell=ro?false:(editing?editing.allowShell===true:false);
       const mc=editorModelCfg&&typeof editorModelCfg==='object'?Object.fromEntries(Object.entries(editorModelCfg).filter(([k,v])=>k&&v!==''&&v!=null)):{};
@@ -1736,9 +1733,8 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
         personaId:$('tc-persona').value||null,
         goal:null,
         backstory:promptVal||null,
-        tools,
+        readOnly:ro,
         writeScope:ro?null:(editing?.writeScope??null),
-        confirm:ro?null:(editing?.confirm??null),
         reasoningEffort:null,
         temperature:null,
         maxOutputTokens:null,

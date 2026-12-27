@@ -13,7 +13,7 @@ import { MCP_TUNNELS, MCP_TUNNEL_NAMES } from './automation-store.mjs';
 import { canvasConsole, argPaths as cvArgPaths, toolKind as cvToolKind, describeCall as cvDescribeCall } from './canvas-console.mjs';
 import { richAction, richLocalRoots, richCsp, richInjectAssets, richCodiconDir, richCodiconFace, pdfjsDir, resolveBrowserUrl } from './rich-media.mjs';
 import { readJsonGuardedSync, withFileLockSync, mergeThreeWay, applyTeamTombstones, addTeamTombstone, capTeamChat, acquireFileLeaseSync, readFileLeaseSync } from './concurrency-runtime.mjs';
-import { memberPromptLayer, memberRequestOptions, withFallbackModel, memberEffectiveParallel, memberParallelInfo, configureMemberLimitStore, MEMBER_TOOL_CATEGORIES, MEMBER_CONFIRM_KINDS, MEMBER_REASONING_EFFORTS, mcpServerOf, toolCategory } from './member-custom.mjs';
+import { memberPromptLayer, memberRequestOptions, withFallbackModel, memberEffectiveParallel, memberParallelInfo, configureMemberLimitStore, MEMBER_REASONING_EFFORTS, mcpServerOf, toolCategory } from './member-custom.mjs';
 import { loadPortsState, normalizeProviderConfig, checkFeed, effectiveMember, portsSnapshot, boardWrites, boardAppend, pushEvent, linked as portsLinked, reviewVerdicts, PROVIDER_TYPES, isProviderId, cleanVia as portsCleanVia } from './collab-ports.mjs';
 import { cleanGraphGroups, mutateGraphPorts, buildMemberCatalog } from './node-graph-core.mjs';
 import {
@@ -48,7 +48,7 @@ export function registerAutomationWorkbench(context,bridge,output){
   const screens={rules:{viewType:'allde.rules',title:'规则中心',html:'rules.html',script:'rules.js'},collaboration:{viewType:'allde.collaboration',title:'团队协作',html:'collaboration.html',script:'collaboration.js'},persona:{viewType:'allde.personas',title:'人设库',html:'persona.html',script:'persona.js'}};
   const sharedActions=new Set(['refresh','selectWorkspace','addWorkspace']);
   const pageActions={rules:new Set(['selectGlobal','selectChat','savePreset','deletePreset','bindWorkspace','clearWorkspaceRules','exportRules','saveLibraryRule','deleteLibraryRule','savePersonaPreset','deletePersonaPreset','previewRules']),persona:new Set(['savePersonaPreset','deletePersonaPreset','setSurfacePersona']),collaboration:new Set(['pickModelShared','modelConfigShared','teamOpenStandaloneChat','teamOpenPeerSession','teamChatSlot','teamPinTargets','teamMoreCmd','teamChatPersona','teamThreadNew','teamThreadRename','teamThreadDelete','teamCreate','teamRename','teamRemove','teamSetRoot','teamChatRoot','teamChatPerm','teamSandbox','teamRevealRoot','teamPermScope','teamSubView','teamSubSend','teamSubStop','teamOpenChat','saveEmployee','teamMemberMemory','setNativeTaskReviewRequired','resumeNative','openTaskDiff','previewLocalMerge','confirmLocalMerge','mergeTaskFiles','cleanupWorktrees','refreshCatalog','saveRole','startNative','confirmTask','cancelTask','teamLayout','teamEdge','teamDeleteMember','teamSend','teamStop','teamClearChat','teamDismissBlockedTasks','teamMemberSettings','teamMemberAvatar','teamDeleteSubagent','teamEdges','teamRules','portProvider','portProviderMove','portProviderDelete','portFeed','portUnfeed','portFeedMode','portBoardClear','portBoardAdd','teamGroups','teamCollapse','portProviderFlags','portFeedVia'])};
-  // member-custom: what the 成员 page / canvas 「更多」 panel offers (tool categories, MCP servers the host knows, confirm kinds, efforts).
+  // member-custom: what the 成员 page / canvas 「更多」 panel offers (MCP servers the host knows, reasoning efforts).
   function memberCatalog(){let servers=[];try{servers=(bridge.externalMcpHealth?.()||[]).map(h=>({id:String(h.id),state:h.state||''})).filter(h=>/^[a-z0-9_-]{1,64}$/i.test(h.id));}catch{}return buildMemberCatalog(servers);}
   function resolveCollabConvTitle(tid,ch,fallback=''){
     try{
@@ -83,6 +83,61 @@ export function registerAutomationWorkbench(context,bridge,output){
   const collabInteractions=createCollabInteractionBroker({onUpdate:()=>{syncCollabSurfaceStatus();postAll();},osNotify:ocOsNotify});
   const COLLAB_LAUNCH_AT=Date.now(),COLLAB_ST_FAILED=0,COLLAB_ST_COMPLETED=1,COLLAB_ST_IN_PROGRESS=2,COLLAB_ST_NEEDS_INPUT=3;
   const collabConvActivity=new Map(),collabPanelViews=new Map();
+  const collabResourceByKey=new Map(),collabNativePendingByKey=new Map();
+  function extractCollabFollowUpQuestion(rawText){
+    const s=String(rawText||'').trim();if(!s)return '';
+    const lines=s.split(/\r?\n/).map(l=>l.trim()).filter(Boolean);if(!lines.length)return '';
+    const cleaned=lines.slice(-4).join(' ').replace(/[`*_#>]+/g,'').replace(/\s+/g,' ').trim();
+    if(!cleaned||!/[?？]["”’'）)\]]*$/.test(cleaned))return '';
+    const sentences=cleaned.split(/(?<=[。！？!?])\s*/).map(x=>x.trim()).filter(Boolean);
+    const lastQ=[...sentences].reverse().find(x=>/[?？]["”’'）)\]]*$/.test(x))||cleaned;
+    return lastQ.slice(0,200);
+  }
+  function resolveCollabResource(tid,ch,hintRes){
+    const mk=tid+'|'+ch;
+    if(typeof hintRes==='string'&&hintRes){collabResourceByKey.set(mk,hintRes);return hintRes;}
+    const cached=collabResourceByKey.get(mk);if(cached)return cached;
+    const map=globalThis.__ocCollabChatResourceMap;
+    if(map&&typeof map.entries==='function'){
+      const want=`collab:${tid}:${ch}`;
+      for(const [res,k] of map.entries()){if(k===want){collabResourceByKey.set(mk,res);return res;}}
+    }
+    return '';
+  }
+  function refreshCollabNativePending(tid,ch,hintRes){
+    const mk=tid+'|'+ch;
+    const resStr=resolveCollabResource(tid,ch,hintRes);
+    void Promise.resolve(vscode.commands.executeCommand('allde.chat.pendingConfirmations')).then(resp=>{
+      const rec=collabConvActivity.get(collabConvMapKey(tid,ch));
+      if(rec?.status!==COLLAB_ST_NEEDS_INPUT){collabNativePendingByKey.delete(mk);return;}
+      const items=Array.isArray(resp?.items)?resp.items:[];
+      const matched=resStr?items.filter(it=>String(it?.sessionResource||'')===resStr):[];
+      const busyHere=teamBusy.get(tid);
+      const memberId=(busyHere&&String(busyHere.channel||'group')===String(ch||'group')&&busyHere.memberId)?busyHere.memberId:(String(ch).startsWith('dm:')?String(ch).slice(3):'');
+      const memberName=(busyHere&&String(busyHere.channel||'group')===String(ch||'group')&&busyHere.name)?busyHere.name:'';
+      const normalized=matched.map(it=>({
+        id:String(it.id||''),
+        source:'native',
+        kind:it.kind==='question'?'question':'confirm',
+        rawKind:String(it.kind||'confirm'),
+        sessionResource:String(it.sessionResource||resStr),
+        teamId:tid,
+        channel:ch,
+        memberId,
+        memberName:memberName||'成员',
+        title:String(it.title||'等待确认'),
+        message:String(it.message||''),
+        detail:String(it.detail||''),
+        questions:Array.isArray(it.questions)?it.questions:[],
+        customOptions:Boolean(it.customOptions),
+        options:Array.isArray(it.options)?it.options:[]
+      }));
+      const prevSig=JSON.stringify(collabNativePendingByKey.get(mk)||[]);
+      const nextSig=JSON.stringify(normalized);
+      if(normalized.length)collabNativePendingByKey.set(mk,normalized);else collabNativePendingByKey.delete(mk);
+      if(prevSig!==nextSig)schedulePostAll(40);
+    }).catch(()=>{});
+  }
   let lastCollabSurfaceSig='';
   const collabConvMapKey=(tid,ch)=>`${String(tid||'global')}::${String(ch||'group')}`;
   const collabConvResource=(tid,ch)=>`allde-collab://${encodeURIComponent(String(tid||'global'))}/${encodeURIComponent(String(ch||'group'))}`;
@@ -507,7 +562,7 @@ export function registerAutomationWorkbench(context,bridge,output){
   function scheduleTeamTaskSync(){if(taskTransitionTimer)return;taskTransitionTimer=setTimeout(()=>{taskTransitionTimer=null;try{const ids=new Set((service.read().tasks||[]).filter(t=>t?.workspaceId&&['completed','blocked','cancelled','review'].includes(t.status)).map(t=>t.workspaceId));let any=false;for(const tid of ids)if(syncTeamTaskTransitions(tid))any=true;if(any)schedulePostAll();}catch{}},80);taskTransitionTimer.unref?.();}
   function teamSnapshot(id,standaloneChannel=''){
     // collab-v4: 预设已去掉，新团队从空画布开始
-    if(!id){const empty=teamLoadRawFrom({});return {agents:[],limits:{},limitInfo:{},ports:null,taskLive:{},convStates:{},pinnedTargets:{},threads:[],groupTitle:'',groupHidden:true,groups:[],collapsed:[],nodes:{},avatars:teamAvatars(),edges:[],chat:[],settings:{},rules:'',chatRoots:{},chatPerms:{},chatFileScope:{},chatPermRules:{},chatSubagents:{},chatToolsOff:[],chatUsage:{},hasCheckpoints:[],pendingInteractions:[],slashCommands:[],aiTitle:isAiTitleEnabled(),permGlobal:chatPermGlobal(),chatSandbox:{},chatPersona:{},draft:{root:'',perm:'',permEffective:teamDraftPerm(empty),sandbox:teamDraftSandbox(empty),sandboxCustom:false,fileScope:teamDraftFileScope(empty),persona:'',subagents:normalizeCollabSubagentOptions(null)},startedChannels:[],personas:(()=>{try{const st=service.read(),lib=Array.isArray(st.personaLibrary)?st.personaLibrary:[];return {library:lib.map(x=>({id:x.id,name:x.name})),draft:''};}catch{return {library:[],draft:''};}})(),sandbox:teamDraftSandbox(empty),recentRoots:[],rootDefault:'',rootOpen:'',permScope:teamDraftFileScope(empty),mode:'leader',subagents:[],busy:null,presets:[]};}
+    if(!id){const empty=teamLoadRawFrom({});return {agents:[],limits:{},limitInfo:{},ports:null,taskLive:{},convStates:{},pinnedTargets:{},threads:[],groupTitle:'',groupHidden:true,groups:[],collapsed:[],nodes:{},avatars:teamAvatars(),edges:[],chat:[],settings:{},rules:'',chatRoots:{},chatPerms:{},chatFileScope:{},chatPermRules:{},chatSubagents:{},chatToolsOff:[],chatUsage:{},hasCheckpoints:[],pendingInteractions:[],memberFollowUps:{},slashCommands:[],aiTitle:isAiTitleEnabled(),permGlobal:chatPermGlobal(),chatSandbox:{},chatPersona:{},draft:{root:'',perm:'',permEffective:teamDraftPerm(empty),sandbox:teamDraftSandbox(empty),sandboxCustom:false,fileScope:teamDraftFileScope(empty),persona:'',subagents:normalizeCollabSubagentOptions(null)},startedChannels:[],personas:(()=>{try{const st=service.read(),lib=Array.isArray(st.personaLibrary)?st.personaLibrary:[];return {library:lib.map(x=>({id:x.id,name:x.name})),draft:''};}catch{return {library:[],draft:''};}})(),sandbox:teamDraftSandbox(empty),recentRoots:[],rootDefault:'',rootOpen:'',permScope:teamDraftFileScope(empty),mode:'leader',subagents:[],busy:null,presets:[]};}
     const value=subSweepOrSchedule(id,teamLoad(id));
     try{if(teamFreezeOld(id,value))teamSave(id,value);}catch(error){output.appendLine('[team-cfg] '+error.message);}
     syncTeamTaskTransitions(id,value);
@@ -543,12 +598,36 @@ export function registerAutomationWorkbench(context,bridge,output){
     const convStates=chFilter?(allConvStates[chFilter]?{[chFilter]:allConvStates[chFilter]}:{}):allConvStates;
     const rawBusy=teamBusy.get(id)||null;
     const scopedBusy=!chFilter?rawBusy:(isSubStandalone?(rawBusy?.subId===chFilter.slice(4)?rawBusy:null):(String(rawBusy?.channel||'group')===chFilter?rawBusy:null));
-    const allPend=collabInteractions.listForTeam(id);
+    const brokerPend=collabInteractions.listForTeam(id).map(p=>({source:'broker',...p}));
+    const nativePend=[];
+    for(const [mk,list] of collabNativePendingByKey.entries()){
+      if(mk.startsWith(id+'|')&&Array.isArray(list))nativePend.push(...list);
+    }
+    const allPend=[...brokerPend,...nativePend];
     const pendingInteractions=!chFilter?allPend:allPend.filter(p=>p.channel===chFilter||(isSubStandalone&&subTarget?.channel&&p.channel===subTarget.channel));
+    const memberFollowUps={};
+    {
+      const lastByCh=new Map();
+      for(const m of value.chat||[]){
+        if(!m||m.kind==='stream'||m.fold||m.from==='system')continue;
+        const chKey=String(m.channel||'group');
+        if(chKey.startsWith('sub:'))continue;
+        lastByCh.set(chKey,m);
+      }
+      for(const [chKey,lastMsg] of lastByCh.entries()){
+        if(!lastMsg||lastMsg.from==='user'||!lastMsg.from)continue;
+        const q=extractCollabFollowUpQuestion(lastMsg.text);
+        if(!q)continue;
+        const mid=String(lastMsg.from);
+        if(!memberFollowUps[mid]){
+          memberFollowUps[mid]={channel:chKey,memberId:mid,memberName:String(lastMsg.name||''),text:q,fullText:String(lastMsg.text||'').slice(0,1200),time:lastMsg.time||''};
+        }
+      }
+    }
     const threadsOut=!chFilter?(value.threads||[]):(chFilter.startsWith('t:')?(value.threads||[]).filter(t=>'t:'+t.id===chFilter):[]);
     const pinnedTargets={};
     for(const [pk,list] of pinnedTargetsByKey){if(pk.startsWith(id+'|'))pinnedTargets[pk.slice(id.length+1)]=[...list];}
-    return {agents,limits,limitInfo,ports,taskLive,convStates,pinnedTargets,threads:threadsOut,groupTitle:value.groupTitle||'',groupHidden:!chFilter&&!!value.groupHidden,groups:groupsOut,collapsed:value.collapsed||[],nodes:nodesOut,avatars:teamAvatars(),edges:edgesOut,chat:chatList,settings:value.settings,rules:value.rules||'',chatRoots:value.chatRoots||{},chatPerms:value.chatPerms||{},chatFileScope:value.chatFileScope||{},chatPermRules:value.chatPermRules||{},chatSubagents:value.chatSubagents||{},chatToolsOff:value.chatToolsOff||[],chatUsage:value.chatUsage||{},hasCheckpoints:Object.keys(value.chatCheckpoints||{}),pendingInteractions,slashCommands,aiTitle:isAiTitleEnabled(),permGlobal:chatPermGlobal(),chatSandbox:value.chatSandbox||{},chatPersona:value.chatPersona||{},draft:{root:value.draft?.root||'',perm:value.draft?.perm||'',permEffective:teamDraftPerm(value),sandbox:teamDraftSandbox(value),sandboxCustom:typeof value.draft?.sandbox==='boolean',fileScope:teamDraftFileScope(value),persona:teamDraftPersona(value),subagents:normalizeCollabSubagentOptions(value.draft?.subagents)},startedChannels:[...new Set([...Object.keys(value.chatCfgAt||{}),...(value.chat||[]).map(m=>m.channel||'group')])].filter(ch=>!String(ch).startsWith('sub:')),personas:(()=>{try{const st=service.read(),lib=Array.isArray(st.personaLibrary)?st.personaLibrary:[];return {library:lib.map(x=>({id:x.id,name:x.name})),draft:teamDraftPersona(value)};}catch{return {library:[],draft:''};}})(),sandbox:teamDraftSandbox(value),recentRoots:recentRoots(id,value),rootDefault:teamDraftRoot(id,value),rootOpen:teamRoot(id),permScope:teamDraftFileScope(value),mode:value.mode,subagents,busy:scopedBusy,presets:[]};}
+    return {agents,limits,limitInfo,ports,taskLive,convStates,pinnedTargets,threads:threadsOut,groupTitle:value.groupTitle||'',groupHidden:!chFilter&&!!value.groupHidden,groups:groupsOut,collapsed:value.collapsed||[],nodes:nodesOut,avatars:teamAvatars(),edges:edgesOut,chat:chatList,settings:value.settings,rules:value.rules||'',chatRoots:value.chatRoots||{},chatPerms:value.chatPerms||{},chatFileScope:value.chatFileScope||{},chatPermRules:value.chatPermRules||{},chatSubagents:value.chatSubagents||{},chatToolsOff:value.chatToolsOff||[],chatUsage:value.chatUsage||{},hasCheckpoints:Object.keys(value.chatCheckpoints||{}),pendingInteractions,memberFollowUps,slashCommands,aiTitle:isAiTitleEnabled(),permGlobal:chatPermGlobal(),chatSandbox:value.chatSandbox||{},chatPersona:value.chatPersona||{},draft:{root:value.draft?.root||'',perm:value.draft?.perm||'',permEffective:teamDraftPerm(value),sandbox:teamDraftSandbox(value),sandboxCustom:typeof value.draft?.sandbox==='boolean',fileScope:teamDraftFileScope(value),persona:teamDraftPersona(value),subagents:normalizeCollabSubagentOptions(value.draft?.subagents)},startedChannels:[...new Set([...Object.keys(value.chatCfgAt||{}),...(value.chat||[]).map(m=>m.channel||'group')])].filter(ch=>!String(ch).startsWith('sub:')),personas:(()=>{try{const st=service.read(),lib=Array.isArray(st.personaLibrary)?st.personaLibrary:[];return {library:lib.map(x=>({id:x.id,name:x.name})),draft:teamDraftPersona(value)};}catch{return {library:[],draft:''};}})(),sandbox:teamDraftSandbox(value),recentRoots:recentRoots(id,value),rootDefault:teamDraftRoot(id,value),rootOpen:teamRoot(id),permScope:teamDraftFileScope(value),mode:value.mode,subagents,busy:scopedBusy,presets:[]};}
   /* collab-instances: 每个画布节点是一个独立的人（实例）。同一成员有多个节点时叫「名字#n」（n 按节点创建顺序）；
      实例 id = 节点 ID，memberId 指回成员模板（模型 / 提示词 / 工具 / 设置都从成员来）。不在画布上的成员仍以成员 ID 出现，只能私聊。 */
   function teamAgents(id,team){team=team||teamLoad(id);const out=[];for(const m of teamMembers(id)){const ks=teamMemberNodes(team,m.id);if(!ks.length){out.push({...m,memberId:m.id,nodeId:null,onBoard:false,baseName:m.name,nodeIndex:0,nodeCount:0});continue;}ks.forEach((k,i)=>out.push({...m,id:k,memberId:m.id,nodeId:k,onBoard:true,baseName:m.name,nodeIndex:i+1,nodeCount:ks.length,name:ks.length>1?m.name+'#'+(i+1):m.name}));}return out;}
@@ -938,16 +1017,12 @@ export function registerAutomationWorkbench(context,bridge,output){
         execute:async(args)=>executeMemberMemoryTool(teamDir,eff,eff.name,args)
       });
     }
-    const restrictedTools=Array.isArray(eff.tools)?new Set(eff.tools):null;
+    const isReadOnlyMember=eff.readOnly===true;
     const allowTool=(tName)=>{
       if(tName==='allde_ai_chat')return true;
       if(eff.longTermMemory===true&&tName===MEMBER_MEMORY_TOOL_NAME)return true;
-      if(eff.writeScope==='readonly'&&['apply_patch','write_files','run_command','send_command_input','desktop_act','desktop_uia'].includes(tName))return false;
-      if(!restrictedTools)return true;
-      if(TEAM_TOOL_DEFINITIONS.some(d=>d.name===tName))return true;
-      const srv=mcpServerOf(tName);
-      if(srv)return restrictedTools.has('mcp:'+srv)||restrictedTools.has(tName);
-      return restrictedTools.has(toolCategory(tName))||restrictedTools.has(tName);
+      if(isReadOnlyMember&&['apply_patch','write_files','run_command','send_command_input','desktop_act','desktop_uia'].includes(tName))return false;
+      return true;
     };
     const mRef=eff.model&&eff.model.vendor&&eff.model.vendor!=='allde-follow-chat'?eff.model:null;
     const speakerOwnerId=collabNativeOwner(`${tid}|${ch}|${eff.id}`);
@@ -1022,7 +1097,7 @@ export function registerAutomationWorkbench(context,bridge,output){
       parallel:!!opts.parallel,
       ownerId:speakerOwnerId,
       root:wsRoot||void 0,
-      readOnly:eff.writeScope==='readonly',
+      readOnly:isReadOnlyMember,
       permissionMode:permMode,
       modelRef:mRef,
       modelConfig:eff.modelConfig||void 0,
@@ -1171,7 +1246,7 @@ export function registerAutomationWorkbench(context,bridge,output){
             roleName:`${parent.name} 的子代理`,
             ownerId:collabNativeOwner(`${tid}|${ch}|sub`),
             root:team.chatRoots?.[ch]||void 0,
-            readOnly:eff.writeScope==='readonly',
+            readOnly:eff.readOnly===true,
             permissionMode:chatPerm(tid,ch,team),
             modelRef:mRef,
             modelConfig:eff.modelConfig||void 0,
@@ -1363,13 +1438,20 @@ export function registerAutomationWorkbench(context,bridge,output){
         deleteCollabNativeSession(tid,ch);
       }
       const rec=ensureCollabConvAct(tid,ch);
+      const mk=tid+'|'+ch;
+      if(typeof info.resource==='string'&&info.resource)collabResourceByKey.set(mk,info.resource);
       if(info.inProgress){
         if(info.needsInput){
           rec.status=COLLAB_ST_NEEDS_INPUT;rec.seenReqId='';
+          refreshCollabNativePending(tid,ch,info.resource);
         }else if(rec.status!==COLLAB_ST_IN_PROGRESS){
+          collabNativePendingByKey.delete(mk);
           touchCollabConvStart(tid,ch);
+        }else{
+          collabNativePendingByKey.delete(mk);
         }
       }else if(rec.status===COLLAB_ST_IN_PROGRESS||rec.status===COLLAB_ST_NEEDS_INPUT){
+        collabNativePendingByKey.delete(mk);
         finishCollabConvTurn(tid,ch,false);
       }
       syncCollabSurfaceStatus();
@@ -2819,6 +2901,27 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
         for(const c of cancelChs){try{await bridge.collabChat?.session?.({op:'cancel',key:`collab:${id}:${c}`});}catch{}}
         return {ok:true};
       }
+      case 'teamRespondInteraction':{
+        const iid=String(input?.interactionId||input?.id||'');
+        if(!iid)throw Error('缺少交互 ID。');
+        if(input?.source==='native'||input?.sessionResource){
+          const sessionResource=String(input.sessionResource||'');
+          if(!sessionResource)throw Error('缺少会话标识。');
+          const ok=await vscode.commands.executeCommand('allde.chat.resolveConfirmation',{
+            sessionResource,
+            id:iid,
+            allow:input.allow!==false,
+            ...(input.answers&&typeof input.answers==='object'?{answers:input.answers}:{}),
+            ...(typeof input.option==='string'?{option:input.option}:{})
+          });
+          if(ok&&input?.channel)collabNativePendingByKey.delete(id+'|'+String(input.channel));
+          postAll();
+          return {ok:Boolean(ok)};
+        }
+        const res=collabInteractions.respond(iid,input?.payload&&typeof input.payload==='object'?input.payload:input);
+        postAll();
+        return res;
+      }
       case 'teamClearChat':{const value=teamLoad(id),channel=typeof input.channel==='string'?input.channel:'group';collabInteractions.cancelChannel(id,channel);try{await bridge.collabChat?.session?.({op:'cancel',key:`collab:${id}:${channel}`});}catch{}const gone=new Set(value.chat.filter(m=>(m.channel||'group')===channel&&m.taskId).map(m=>m.taskId));for(const tid of gone){try{await taskService(tid).dismissBlockedTask(tid);}catch{}}value.chat=value.chat.filter(m=>(m.channel||'group')!==channel);for(const k of ['chatRoots','chatPerms','chatSandbox','chatPersona','chatFileScope','chatCollabCfg','chatCfgAt','chatPermRules','chatSubagents','chatUsage','chatContextCheckpoints','chatCheckpoints'])if(value[k])delete value[k][channel];addTeamTombstone(value,'channels',channel);for(const t of gone)delete value.taskSeen[t];teamSave(id,value);deleteCollabNativeSession(id,channel);await bridge.collabChat?.session?.({op:'reset',key:`collab:${id}:${channel}`,recreate:true,clearConfig:true}).catch(()=>{});postAll();return {ok:true};}
       case 'teamDismissBlockedTasks':{
         const value=teamLoad(id);
@@ -3122,7 +3225,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
             case 'setSurfacePersona':value=await service.setSurfacePersona(input.surface,input.personaId,input.expected_version);break;
             case 'previewRules':value=service.previewEffective(selected[page],input);break;
             case 'setNativeTaskReviewRequired':value=await service.setNativeTaskReviewRequired(input.required,input.expected_version);break;
-            case 'teamChatSlot':case 'teamPinTargets':case 'teamOpenPeerSession':case 'teamMoreCmd':case 'teamLayout':case 'teamEdge':case 'teamEdges':case 'teamDeleteMember':case 'teamOpenChat':case 'teamChatRoot':case 'teamChatPerm':case 'teamChatPersona':case 'teamSandbox':case 'teamRevealRoot':case 'teamPermScope':case 'teamSend':case 'teamStop':case 'teamSubView':case 'teamSubSend':case 'teamSubStop':case 'teamClearChat':case 'teamDismissBlockedTasks':case 'teamThreadNew':case 'teamThreadRename':case 'teamThreadDelete':case 'teamMemberSettings':case 'teamMemberAvatar':case 'teamDeleteSubagent':case 'teamRules':case 'portProvider':case 'portProviderMove':case 'portProviderDelete':case 'portFeed':case 'portUnfeed':case 'portFeedMode':case 'portBoardClear':case 'portBoardAdd':case 'teamGroups':case 'teamCollapse':case 'portProviderFlags':case 'portFeedVia':value=await teamAction(message.action,input,teamIdOverride);break;
+            case 'teamChatSlot':case 'teamPinTargets':case 'teamOpenPeerSession':case 'teamMoreCmd':case 'teamLayout':case 'teamEdge':case 'teamEdges':case 'teamDeleteMember':case 'teamOpenChat':case 'teamChatRoot':case 'teamChatPerm':case 'teamChatPersona':case 'teamSandbox':case 'teamRevealRoot':case 'teamPermScope':case 'teamSend':case 'teamStop':case 'teamRespondInteraction':case 'teamSubView':case 'teamSubSend':case 'teamSubStop':case 'teamClearChat':case 'teamDismissBlockedTasks':case 'teamThreadNew':case 'teamThreadRename':case 'teamThreadDelete':case 'teamMemberSettings':case 'teamMemberAvatar':case 'teamDeleteSubagent':case 'teamRules':case 'portProvider':case 'portProviderMove':case 'portProviderDelete':case 'portFeed':case 'portUnfeed':case 'portFeedMode':case 'portBoardClear':case 'portBoardAdd':case 'teamGroups':case 'teamCollapse':case 'portProviderFlags':case 'portFeedVia':value=await teamAction(message.action,input,teamIdOverride);break;
             /* model-picker-unify-20261218: 协作页的模型选择改用工作台共享模型选择器（与 Chat 输入框同一个组件） */
             case 'pickModelShared':value=(await vscode.commands.executeCommand('allde.chat.pickModel',{
               webviewAnchor:input.webviewAnchor,current:input.current&&typeof input.current==='object'?input.current:undefined,
@@ -3213,8 +3316,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
           backstory: m.backstory || '',
           readOnly: Boolean(m.readOnly),
           longTermMemory: Boolean(m.longTermMemory),
-          allowSubagents: v.settings?.[m.memberId || m.id]?.allowSubagents === true,
-          tools: Array.isArray(m.tools) ? m.tools : null
+          allowSubagents: v.settings?.[m.memberId || m.id]?.allowSubagents === true
         })),
         canvas: {
           nodes: v.nodes || {},
