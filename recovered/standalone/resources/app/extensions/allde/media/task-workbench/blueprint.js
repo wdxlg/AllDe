@@ -2176,9 +2176,21 @@ window.mountBlueprint = function (api) {
 
     ui('add').disabled = nodes().length >= MAX_NODES;
     const showConfirmBtn = hasProposals || Boolean(project.review);
-    ui('run').disabled = !data.rootAvailable || !showConfirmBtn;
-    ui('run').hidden = !showConfirmBtn;
-    if (showConfirmBtn) set('run', '确认分工并执行');
+    const readyNodes = !isRun && !hasPaused && !showConfirmBtn
+      ? nodes().filter(n => !n.skipped && !n.proposed && n.state === 'ready' && ready(n))
+      : [];
+    const hasRunnable = readyNodes.length > 0;
+    const showRunBtn = showConfirmBtn || hasRunnable;
+    ui('run').disabled = !data.rootAvailable || !showRunBtn;
+    ui('run').hidden = !showRunBtn;
+    if (showConfirmBtn) {
+      set('run', '确认分工并执行');
+      ui('run').title = '确认画布上的节点方案并开始执行';
+    } else if (hasRunnable) {
+      const runLabel = done > 0 ? `继续执行 (${readyNodes.length})` : (readyNodes.length > 1 ? `开始执行 (${readyNodes.length})` : '开始执行');
+      set('run', runLabel);
+      ui('run').title = `并行启动 ${readyNodes.length} 个已就绪节点`;
+    }
 
     detail();
     syncStandaloneHeaderTitle();

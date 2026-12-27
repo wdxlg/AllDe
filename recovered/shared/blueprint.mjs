@@ -3596,7 +3596,7 @@ export function createBlueprint({
           }
         }
       }
-      auto = true;
+      pausedProjects.delete(current.id);
       scheduleAutoNodes(current);
       publish(true);
       return snapshot();
@@ -4196,6 +4196,11 @@ export function createBlueprint({
         }
       }
       publish(false);
+      if (current && !pausedProjects.has(current.id) && current.lastOutcome === 'running') {
+        setTimeout(() => {
+          if (!disposed && current && !pausedProjects.has(current.id)) scheduleAutoNodes(current);
+        }, 800).unref?.();
+      }
     },
     async ensureNodeSession(bpNodeKey) {
       const found = findByNodeKey(bpNodeKey);
