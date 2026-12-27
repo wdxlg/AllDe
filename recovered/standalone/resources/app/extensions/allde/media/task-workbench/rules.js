@@ -1,7 +1,8 @@
 (() => {
 'use strict';
-// rules-ws-v2: 人设库页面——AllDe 默认（只读，可复制）+ 自己的人设；在各入口（Chat / Bridge / 协作成员）选择使用
-const vscode=window.__ocVs||(window.__ocVs=acquireVsCodeApi()),$=id=>document.getElementById(id),pending=new Map();let sequence=0,data,current='__default',dirty=false,isNew=false,editorMode='plain',stEditor=null,stLoadSeq=0;
+// rules-ws-v2: 人设区——修改即自动保存，保存按钮锁定检查点（保存后无法撤销），撤销恢复到上次保存点
+const vscode=window.__ocVs||(window.__ocVs=acquireVsCodeApi()),$=id=>document.getElementById(id),pending=new Map();
+let sequence=0,data,current='__default',hasUndo=false,isNew=false,editorMode='plain',stEditor=null,stLoadSeq=0,checkpoint=null,autoSaveTimer=0,savingPromise=null,pendingSave=false,loadedId='';
 const DEFAULT='__default';
 function __ocArenaToast(el,msg,forceErr){
   const text=String(msg??"").trim();
@@ -17,12 +18,59 @@ const NAMES={chat:'Chat',collab:'协作默认'};const TUN={cloudflare:'Cloudflar
 function lib(){return data?.personaLibrary||[];}
 function byId(id){return lib().find(x=>x.id===id);}
 function usedBy(id){if(!id)return [];const sel=data?.personaSelection||{},out=Object.keys(NAMES).filter(k=>(sel[k]||'')===id).map(k=>NAMES[k]);for(const t of Object.keys(TUN))if((sel.mcpTunnels?.[t]||'')===id)out.push('MCP·'+TUN[t]);return out;}
+function editorEl(){return $('persona-editor');}
+function captureSnapshot(){
+  return {
+    mode:editorMode,
+    name:$('persona-name').value,
+    text:$('persona-text').value,
+    userPrefix:$('persona-user-prefix')?.value||'',
+    userSuffix:$('persona-user-suffix')?.value||'',
+    stPayload:(editorMode==='st'&&stEditor)?structuredClone(stEditor.getPayload()):null
+  };
+}
+function upsertLocal(saved){
+  if(!saved?.id||!data)return;
+  if(!Array.isArray(data.personaLibrary))data.personaLibrary=[];
+  const idx=data.personaLibrary.findIndex(x=>x.id===saved.id);
+  if(idx>=0)data.personaLibrary[idx]=saved;else data.personaLibrary.push(saved);
+}
+async function flushAutoSave(opts={}){
+  if(autoSaveTimer){clearTimeout(autoSaveTimer);autoSaveTimer=0;}
+  if(savingPromise){pendingSave=true;try{await savingPromise;}catch{}if(pendingSave){pendingSave=false;return flushAutoSave(opts);}return true;}
+  const name=$('persona-name').value.trim();
+  if(!name){if(opts.explicit)notice('先填人设名称。',true);return false;}
+  const item=isNew?null:byId(current);
+  if(!item&&lib().some(x=>x.name===name)){if(opts.explicit)notice('已有同名人设。',true);return false;}
+  const run=async()=>{
+    if(editorMode==='st'&&stEditor){
+      const pl=stEditor.getPayload();
+      const saved=await api('savePersonaStPreset',{id:item?.id,name,rawJson:pl.rawJson,stConfig:pl.stConfig,userPrefix:pl.userPrefix,userSuffix:pl.userSuffix,expected_version:item?.version,autoSave:true});
+      if(saved?.id){current=saved.id;loadedId=saved.id;isNew=false;upsertLocal(saved);syncModeUI('st',false);list();}
+      return true;
+    }
+    const text=$('persona-text').value;
+    if(!text.trim()){if(opts.explicit)notice('人设正文不能为空。',true);return false;}
+    const saved=await api('savePersonaPreset',{id:item?.id,name,text,format:'plain',userPrefix:$('persona-user-prefix')?.value||'',userSuffix:$('persona-user-suffix')?.value||'',expected_version:item?.version,autoSave:true});
+    if(saved?.id){current=saved.id;loadedId=saved.id;isNew=false;upsertLocal(saved);syncModeUI('plain',false);list();}
+    return true;
+  };
+  savingPromise=run();
+  try{return await savingPromise;}
+  catch(err){if(opts.explicit)notice(err.message,true);return false;}
+  finally{savingPromise=null;}
+}
+function scheduleAutoSave(immediate=false){
+  hasUndo=true;foot();if(isNew)list();
+  if(autoSaveTimer){clearTimeout(autoSaveTimer);autoSaveTimer=0;}
+  if(immediate){void flushAutoSave();}
+  else{autoSaveTimer=setTimeout(()=>{autoSaveTimer=0;void flushAutoSave();},400);}
+}
 function list(){const box=$('persona-list');box.replaceChildren();const items=lib();
  if(!items.length&&!isNew){const empty=element('div','暂无人设（默认不注入；点击新建添加）','rv-empty');box.append(empty);return;}
- for(const item of items){const row=element('button',undefined,'rv-item');row.classList.toggle('selected',window.__ocMode?.()==='persona'&&!isNew&&item.id===current);row.append(element('span',item.name,'rv-item-name'));row.addEventListener('click',()=>{if(dirty&&item.id!==current){notice('先保存或放弃当前修改。',true);return;}if(window.__ocMode?.()!=='persona'){if(window.__ocRulesDirty?.()){notice('先保存或放弃当前规则的修改。',true);return;}window.__ocSetMode('persona');}load(item.id);});box.append(row);}
- if(isNew){const row=element('button',undefined,'rv-item selected');row.append(element('span',$('persona-name').value||'新人设','rv-item-name'),element('span','未保存','rv-badge rv-badge-muted'));box.append(row);}}
+ for(const item of items){const row=element('button',undefined,'rv-item');row.classList.toggle('selected',window.__ocMode?.()==='persona'&&!isNew&&item.id===current);row.append(element('span',item.name,'rv-item-name'));row.addEventListener('click',async()=>{if(window.__ocMode?.()!=='persona'){await window.__ocFlushRules?.();window.__ocSetMode('persona');}else if(item.id===current&&!isNew){return;}else if(hasUndo||autoSaveTimer){await flushAutoSave();}load(item.id);});box.append(row);}
+ if(isNew){const row=element('button',undefined,'rv-item selected');row.append(element('span',$('persona-name').value||'新人设','rv-item-name'),element('span','新建','rv-badge rv-badge-muted'));box.append(row);}}
 function usage(){const sel=data?.personaSelection||{};$('usage').textContent='新对话默认：'+Object.keys(NAMES).map(k=>NAMES[k]+' '+(byId(sel[k])?.name||'无')).join('，')+'　MCP：'+Object.keys(TUN).map(t=>TUN[t]+' '+(byId(sel.mcpTunnels?.[t])?.name||'无')).join('，');}
-function editorEl(){return $('persona-editor');}
 function syncModeUI(mode,ro){
   editorMode=mode==='st'?'st':'plain';
   const ed=editorEl();if(ed)ed.classList.toggle('st-mode-active',editorMode==='st');
@@ -36,7 +84,7 @@ function mountStEditor(rawJson,stConfig,userPrefix,userSuffix,name){
   box.removeAttribute('style');
   stEditor=window.AllDeStPresetEditor.createEditor(box,{
     rawJson,stConfig,userPrefix,userSuffix,name,
-    onDirty:()=>{dirty=true;foot();if(isNew)list();},
+    onDirty:()=>scheduleAutoSave(false),
     onUserWrapChange:(up,us)=>{if($('persona-user-prefix'))$('persona-user-prefix').value=up;if($('persona-user-suffix'))$('persona-user-suffix').value=us;}
   });
 }
@@ -51,59 +99,64 @@ async function loadStPreset(item){
     if(seq!==stLoadSeq)return;
     const raw=res?.rawJson||window.AllDeStPresetEditor.createDefaultPreset(item.text,item.name);
     mountStEditor(raw,res?.stConfig||item.stConfig,item.userPrefix||'',item.userSuffix||'',item.name);
+    checkpoint=captureSnapshot();
   }catch(err){
     if(seq!==stLoadSeq)return;
     box.replaceChildren(element('div','加载预设失败：'+(err?.message||err),'st-empty-state'));
   }
 }
-function load(id){isNew=false;dirty=false;const item=(id&&byId(id))||lib()[0]||null;current=item?item.id:'';const ro=!item;$('persona-name').value=item?item.name:'';$('persona-text').value=item?item.text:'';$('persona-name').placeholder=ro?'暂无人设，点「新建」创建':'人设名称';$('persona-text').placeholder=ro?'默认不注入任何内置人设；新建自定义人设后可在各入口选用':'输入自定义人设提示词…';$('persona-name').readOnly=ro;$('persona-text').readOnly=ro;$('delete-persona').disabled=ro;if($('copy-persona'))$('copy-persona').disabled=ro;
+function load(id){if(autoSaveTimer){clearTimeout(autoSaveTimer);autoSaveTimer=0;}isNew=false;hasUndo=false;const item=(id&&byId(id))||lib()[0]||null;current=item?item.id:'';loadedId=current;const ro=!item;$('persona-name').value=item?item.name:'';$('persona-text').value=item?item.text:'';$('persona-name').placeholder=ro?'暂无人设，点「新建」创建':'人设名称';$('persona-text').placeholder=ro?'默认不注入任何内置人设；新建自定义人设后可在各入口选用':'输入自定义人设提示词…';$('persona-name').readOnly=ro;$('persona-text').readOnly=ro;$('delete-persona').disabled=ro;if($('copy-persona'))$('copy-persona').disabled=ro;
  if($('persona-user-prefix')){$('persona-user-prefix').value=item?.userPrefix||'';$('persona-user-prefix').readOnly=ro;}
  if($('persona-user-suffix')){$('persona-user-suffix').value=item?.userSuffix||'';$('persona-user-suffix').readOnly=ro;}
  if($('persona-wrap-details'))$('persona-wrap-details').open=Boolean(item?.userPrefix||item?.userSuffix);
  const badges=$('persona-badges');badges.replaceChildren();if(item?.format==='sillytavern_card')badges.append(element('span','ST 角色卡','rv-badge'));if(item?.userPrefix)badges.append(element('span','前缀','rv-badge'));if(item?.userSuffix)badges.append(element('span','后缀','rv-badge'));const u=usedBy(current);if(u.length)badges.append(element('span','正在用于：'+u.join('、'),'rv-badge'));
- if(item?.format==='sillytavern_preset'){loadStPreset(item);}else{stLoadSeq++;stEditor=null;$('st-preset-panel')?.replaceChildren();syncModeUI('plain',ro);}
+ if(item?.format==='sillytavern_preset'){loadStPreset(item);}else{stLoadSeq++;stEditor=null;$('st-preset-panel')?.replaceChildren();syncModeUI('plain',ro);checkpoint=item?captureSnapshot():null;}
  list();foot();}
-function startNew(name,text,opts={}){isNew=true;current='';dirty=true;stLoadSeq++;$('persona-name').readOnly=false;$('persona-text').readOnly=false;$('persona-name').value=name;$('persona-text').value=text;if($('persona-user-prefix')){$('persona-user-prefix').value=opts.userPrefix||'';$('persona-user-prefix').readOnly=false;}if($('persona-user-suffix')){$('persona-user-suffix').value=opts.userSuffix||'';$('persona-user-suffix').readOnly=false;}if($('persona-wrap-details'))$('persona-wrap-details').open=Boolean(opts.userPrefix||opts.userSuffix);$('delete-persona').disabled=true;$('persona-badges').replaceChildren();
- if(opts.stPayload){syncModeUI('st',false);mountStEditor(opts.stPayload.rawJson,opts.stPayload.stConfig,opts.stPayload.userPrefix,opts.stPayload.userSuffix,name);}
- else{stEditor=null;$('st-preset-panel')?.replaceChildren();syncModeUI('plain',false);}
+function startNew(name,text,opts={}){if(autoSaveTimer){clearTimeout(autoSaveTimer);autoSaveTimer=0;}isNew=true;current='';loadedId='';hasUndo=false;stLoadSeq++;$('persona-name').readOnly=false;$('persona-text').readOnly=false;$('persona-name').value=name;$('persona-text').value=text;if($('persona-user-prefix')){$('persona-user-prefix').value=opts.userPrefix||'';$('persona-user-prefix').readOnly=false;}if($('persona-user-suffix')){$('persona-user-suffix').value=opts.userSuffix||'';$('persona-user-suffix').readOnly=false;}if($('persona-wrap-details'))$('persona-wrap-details').open=Boolean(opts.userPrefix||opts.userSuffix);$('delete-persona').disabled=true;$('persona-badges').replaceChildren();
+ if(opts.stPayload){syncModeUI('st',false);mountStEditor(opts.stPayload.rawJson,opts.stPayload.stConfig,opts.stPayload.userPrefix,opts.stPayload.userSuffix,name);checkpoint=captureSnapshot();scheduleAutoSave(true);}
+ else{stEditor=null;$('st-preset-panel')?.replaceChildren();syncModeUI('plain',false);checkpoint=captureSnapshot();if(text.trim())scheduleAutoSave(true);}
  list();foot();$('persona-name').focus();}
-function foot(){const on=window.__ocMode?.()==='persona';$('save').hidden=$('discard').hidden=!(on&&dirty);if(on)document.body.classList.toggle('rv-dirty',dirty);}
-window.__ocPersonaDirty=()=>dirty;window.__ocPersonaFoot=()=>{foot();list();};
+function foot(){const on=window.__ocMode?.()==='persona';$('save').hidden=$('discard').hidden=!(on&&hasUndo);if(on)document.body.classList.toggle('rv-dirty',hasUndo);}
+window.__ocPersonaDirty=()=>false;window.__ocFlushPersona=()=>flushAutoSave();window.__ocPersonaFoot=()=>{foot();list();};
 function uniqueName(base){let name=base,n=2;while(lib().some(x=>x.name===name))name=base+' '+(n++);return name;}
 $('persona-mode-seg')?.addEventListener('click',(ev)=>{
   const btn=ev.target.closest('button[data-mode]');if(!btn)return;
   const target=btn.dataset.mode;if(target===editorMode)return;
+  if(!checkpoint)checkpoint=captureSnapshot();
   if(target==='st'){
     const raw=window.AllDeStPresetEditor.createDefaultPreset($('persona-text').value,$('persona-name').value.trim()||'自定义预设');
     syncModeUI('st',false);
     mountStEditor(raw,null,$('persona-user-prefix')?.value||'',$('persona-user-suffix')?.value||'',$('persona-name').value.trim());
-    dirty=true;foot();
+    scheduleAutoSave(true);
   }else{
     if(stEditor){const flat=stEditor.flattenToPlainText();if(flat)$('persona-text').value=flat;}
     stEditor=null;$('st-preset-panel')?.replaceChildren();
     syncModeUI('plain',false);
-    dirty=true;foot();
+    scheduleAutoSave(true);
   }
 });
-$('new-persona').addEventListener('click',()=>{if(dirty){notice('先保存或放弃当前修改。',true);return;}if(window.__ocMode?.()!=='persona'){if(window.__ocRulesDirty?.()){notice('先保存或放弃当前规则的修改。',true);return;}window.__ocSetMode('persona');}startNew(uniqueName('新人设'),'');});
-$('import-persona')?.addEventListener('click',async()=>{if(dirty){notice('先保存或放弃当前修改。',true);return;}if(window.__ocMode?.()!=='persona'&&window.__ocRulesDirty?.()){notice('先保存或放弃当前规则的修改。',true);return;}try{const res=await act('importPersonaFile',{},$('import-persona'));if(res?.saved?.id){window.__ocSetMode?.('persona');current=res.saved.id;isNew=false;dirty=false;await api('refresh');notice(`已导入人设「${res.saved.name}」`);}}catch{}});
-$('export-persona')?.addEventListener('click',async()=>{if(dirty){notice('请先保存当前修改后再导出。',true);return;}const item=byId(current);if(!item)return;try{const res=await api('exportPersonaStPreset',{id:item.id});if(res?.path)notice('已导出 SillyTavern 预设 JSON');}catch(err){notice(err.message,true);}});
-$('copy-persona').addEventListener('click',()=>{if(dirty){notice('先保存或放弃当前修改。',true);return;}const baseName=uniqueName(($('persona-name').value||'人设')+' 副本');if(editorMode==='st'&&stEditor){startNew(baseName,'',{stPayload:stEditor.getPayload()});return;}startNew(baseName,$('persona-text').value,{userPrefix:$('persona-user-prefix')?.value,userSuffix:$('persona-user-suffix')?.value});});
-for(const id of ['persona-name','persona-text','persona-user-prefix','persona-user-suffix'])$(id)?.addEventListener('input',()=>{if($(id).readOnly)return;dirty=true;foot();if(isNew)list();});
-$('discard').addEventListener('click',()=>{dirty=false;load(isNew?DEFAULT:current);notice('');});
-$('save').addEventListener('click',async()=>{const name=$('persona-name').value.trim();if(!name){notice('先填人设名称。',true);return;}const item=isNew?null:byId(current);if(!item&&lib().some(x=>x.name===name)){notice('已有同名人设。',true);return;}
- if(editorMode==='st'&&stEditor){
-   const pl=stEditor.getPayload();
-   try{const saved=await act('savePersonaStPreset',{id:item?.id,name,rawJson:pl.rawJson,stConfig:pl.stConfig,userPrefix:pl.userPrefix,userSuffix:pl.userSuffix,expected_version:item?.version},$('save'));if(saved?.id){current=saved.id;isNew=false;dirty=false;foot();await api('refresh');}}catch{}
-   return;
- }
- const text=$('persona-text').value;if(!text.trim()){notice('人设正文不能为空。',true);return;}
- try{const saved=await act('savePersonaPreset',{id:item?.id,name,text,format:'plain',userPrefix:$('persona-user-prefix')?.value||'',userSuffix:$('persona-user-suffix')?.value||'',expected_version:item?.version},$('save'));if(saved?.id){current=saved.id;isNew=false;dirty=false;foot();await api('refresh');}}catch{}});
-$('delete-persona').addEventListener('click',async()=>{const item=byId(current);if(!item)return;try{await act('deletePersonaPreset',{id:item.id,expected_version:item.version},$('delete-persona'));current=DEFAULT;dirty=false;await api('refresh');}catch{}});
-document.addEventListener('keydown',event=>{if((event.ctrlKey||event.metaKey)&&!event.altKey&&event.key.toLowerCase()==='s'){if(window.__ocMode?.()!=='persona')return;event.preventDefault();if(dirty)$('save').click();}});
+$('new-persona').addEventListener('click',async()=>{if(window.__ocMode?.()!=='persona'){await window.__ocFlushRules?.();window.__ocSetMode('persona');}else if(hasUndo||autoSaveTimer){await flushAutoSave();}startNew(uniqueName('新人设'),'');});
+$('import-persona')?.addEventListener('click',async()=>{if(window.__ocMode?.()!=='persona'){await window.__ocFlushRules?.();}else if(hasUndo||autoSaveTimer){await flushAutoSave();}try{const res=await act('importPersonaFile',{},$('import-persona'));if(res?.saved?.id){window.__ocSetMode?.('persona');current=res.saved.id;loadedId='';isNew=false;hasUndo=false;await api('refresh');notice(`已导入人设「${res.saved.name}」`);}}catch{}});
+$('export-persona')?.addEventListener('click',async()=>{if(hasUndo||autoSaveTimer)await flushAutoSave();const item=byId(current);if(!item)return;try{const res=await api('exportPersonaStPreset',{id:item.id});if(res?.path)notice('已导出 SillyTavern 预设 JSON');}catch(err){notice(err.message,true);}});
+$('copy-persona').addEventListener('click',async()=>{if(hasUndo||autoSaveTimer)await flushAutoSave();const baseName=uniqueName(($('persona-name').value||'人设')+' 副本');if(editorMode==='st'&&stEditor){startNew(baseName,'',{stPayload:stEditor.getPayload()});return;}startNew(baseName,$('persona-text').value,{userPrefix:$('persona-user-prefix')?.value,userSuffix:$('persona-user-suffix')?.value});});
+for(const id of ['persona-name','persona-text','persona-user-prefix','persona-user-suffix'])$(id)?.addEventListener('input',()=>{if($(id).readOnly)return;scheduleAutoSave(false);});
+$('discard').addEventListener('click',async()=>{
+  if(autoSaveTimer){clearTimeout(autoSaveTimer);autoSaveTimer=0;}
+  if(!checkpoint){hasUndo=false;load(isNew?DEFAULT:current);return;}
+  const cp=structuredClone(checkpoint);
+  $('persona-name').value=cp.name;$('persona-text').value=cp.text;
+  if($('persona-user-prefix'))$('persona-user-prefix').value=cp.userPrefix||'';
+  if($('persona-user-suffix'))$('persona-user-suffix').value=cp.userSuffix||'';
+  if(cp.mode==='st'&&cp.stPayload){syncModeUI('st',false);mountStEditor(cp.stPayload.rawJson,cp.stPayload.stConfig,cp.stPayload.userPrefix,cp.stPayload.userSuffix,cp.name);}
+  else{stEditor=null;$('st-preset-panel')?.replaceChildren();syncModeUI('plain',false);}
+  hasUndo=false;foot();await flushAutoSave();notice('已撤销修改');
+});
+$('save').addEventListener('click',async()=>{const ok=await flushAutoSave({explicit:true});if(!ok)return;checkpoint=captureSnapshot();hasUndo=false;foot();notice('已彻底保存');});
+$('delete-persona').addEventListener('click',async()=>{const item=byId(current);if(!item)return;if(autoSaveTimer){clearTimeout(autoSaveTimer);autoSaveTimer=0;}try{await act('deletePersonaPreset',{id:item.id,expected_version:item.version},$('delete-persona'));current=DEFAULT;loadedId='';hasUndo=false;checkpoint=null;await api('refresh');}catch{}});
+document.addEventListener('keydown',event=>{if((event.ctrlKey||event.metaKey)&&!event.altKey&&event.key.toLowerCase()==='s'){if(window.__ocMode?.()!=='persona')return;event.preventDefault();if(hasUndo)$('save').click();}});
 let lastSig='';
-function render(next){data=next;if(!dirty){if(isNew)isNew=false;load(current||DEFAULT);}else list();}
-window.addEventListener('message',event=>{const message=event.data;if(!message||typeof message!=='object')return;if(message.type==='state'){const sig=JSON.stringify(message.value);if(sig===lastSig)return;lastSig=sig;render(message.value);}else if(message.type==='showPersona'){if(window.__ocRulesDirty?.()){notice('规则有未保存的修改，先保存或放弃。',true);return;}if(dirty){notice('先保存或放弃当前人设的修改。',true);window.__ocSetMode('persona');return;}window.__ocSetMode('persona');load(message.id||DEFAULT);}else if(message.type==='error'&&window.__ocMode?.()==='persona')notice(message.message,true);else if(message.type==='result'){const request=pending.get(message.id);if(!request)return;pending.delete(message.id);if(message.error)request.reject(Error(message.error));else request.resolve(message.value);}});
+function render(next){data=next;if(isNew){list();return;}const stillExists=current&&byId(current);if(!loadedId||!stillExists){load(current||DEFAULT);}else list();}
+window.addEventListener('message',async event=>{const message=event.data;if(!message||typeof message!=='object')return;if(message.type==='state'){const sig=JSON.stringify(message.value);if(sig===lastSig)return;lastSig=sig;render(message.value);}else if(message.type==='showPersona'){await window.__ocFlushRules?.();if(hasUndo||autoSaveTimer)await flushAutoSave();window.__ocSetMode('persona');load(message.id||DEFAULT);}else if(message.type==='error'&&window.__ocMode?.()==='persona')notice(message.message,true);else if(message.type==='result'){const request=pending.get(message.id);if(!request)return;pending.delete(message.id);if(message.error)request.reject(Error(message.error));else request.resolve(message.value);}});
 fillIcons();foot();
 if(window.__ALLDE_BOOT__?.state){try{lastSig=JSON.stringify(window.__ALLDE_BOOT__.state);render(window.__ALLDE_BOOT__.state);}catch{}}
 })();
@@ -111,14 +164,32 @@ if(window.__ALLDE_BOOT__?.state){try{lastSig=JSON.stringify(window.__ALLDE_BOOT_
 (() => {
 'use strict';
 const vscode=window.__ocVs||(window.__ocVs=acquireVsCodeApi()),$=id=>document.getElementById(id),pending=new Map();let sequence=0,data,selectedGroup,groupVersion,libraryViewVersion,draft=[],dirty=false,scope,offs=new Map();
-let noticeTimer=0;function notice(text,error=false){$('feedback').textContent=text||'';$('feedback').classList.toggle('error',error);clearTimeout(noticeTimer);if(text&&!error)noticeTimer=setTimeout(()=>{if(!dirty)$('feedback').textContent='';},4000);}
+let noticeTimer=0,ruleCheckpoint=null,ruleSaveTimer=0,ruleSavingPromise=null,rulePendingSave=false;function notice(text,error=false){$('feedback').textContent=text||'';$('feedback').classList.toggle('error',error);clearTimeout(noticeTimer);if(text&&!error)noticeTimer=setTimeout(()=>{$('feedback').textContent='';},3000);}
 function api(action,input={}){return new Promise((resolve,reject)=>{const id='rules_'+(++sequence);pending.set(id,{resolve,reject});vscode.postMessage({type:'action',id,action,input});});}
 async function act(action,input={},button){if(button)button.disabled=true;try{const value=await api(action,input);notice('已保存 / 已处理');return value;}catch(error){notice(error.message,true);throw error;}finally{if(button)button.disabled=false;}}
 function element(tag,text,className){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(className)node.className=className;return node;}
 function option(value,text){const node=element('option',text);node.value=value;return node;}
 // rules-flicker-step01: 选项没变就不重建下拉框（每 3 秒的状态推送不再让下拉框闪、也不丢当前选择）
 function options(select,items,value){const sig=JSON.stringify(items.map(item=>[item.id,item.name]));if(select.dataset.sig!==sig){select.replaceChildren(...items.map(item=>option(item.id,item.name)));select.dataset.sig=sig;}if(items.some(item=>item.id===value)&&select.value!==value)select.value=value;}
-function markDirty(){dirty=true;notice('有未保存修改');syncFoot();try{generalView();}catch{}}
+async function flushRulesAutoSave(opts={}){
+  if(ruleSaveTimer){clearTimeout(ruleSaveTimer);ruleSaveTimer=0;}
+  if(!data)return false;
+  if(ruleSavingPromise){rulePendingSave=true;try{await ruleSavingPromise;}catch{}if(rulePendingSave){rulePendingSave=false;return flushRulesAutoSave(opts);}return true;}
+  if(draft.some(rule=>rule.editingLibrary)){if(opts.explicit)notice('先保存编辑中的库正文，或改名成为独立规则。',true);return false;}
+  const name=$('scope-title').value.trim();
+  if(!name){if(opts.explicit)notice('先填规则组名称。',true);return false;}
+  const g=data.presets.find(p=>p.id===scope);
+  const run=async()=>{
+    const saved=await api('savePreset',g?{id:g.id,expected_version:groupVersion,name,rules:draft}:{name,rules:draft});
+    if(saved?.id){scope=saved.id;selectedGroup=saved.id;groupVersion=saved.version;const idx=data.presets.findIndex(p=>p.id===saved.id);if(idx>=0)data.presets[idx]={...data.presets[idx],...saved};groupsSig='';groups();}
+    return true;
+  };
+  ruleSavingPromise=run();
+  try{return await ruleSavingPromise;}
+  catch(err){if(opts.explicit)notice(err.message,true);return false;}
+  finally{ruleSavingPromise=null;}
+}
+function markDirty(){dirty=true;syncFoot();try{generalView();}catch{}if(ruleSaveTimer)clearTimeout(ruleSaveTimer);ruleSaveTimer=setTimeout(()=>{ruleSaveTimer=0;void flushRulesAutoSave();},400);}
 const uiState=Object.assign({scope:'general'},vscode.getState?.()||{});
 function keepState(){try{vscode.setState?.(uiState);}catch{}}
 // rules-ws-v2: 规则中心只有「通用规则 + 每个工作区」；工作区规则叠加在通用之上，规则组概念对用户隐藏
@@ -128,12 +199,12 @@ function generalNames(){return new Set((generalGroup()?.rules||[]).map(rule=>Str
 function wsBinding(id){const b=data?.bindings?.[id];return b?.mode==='preset'&&b.presetId!==data.globalPresetId&&data.presets.some(p=>p.id===b.presetId)?b:null;}
 function scopeItems(){return [{id:'general',name:'通用规则',kind:'general'},...(data?.workspaces||[]).map(w=>({id:w.id,name:w.name,root:w.root,kind:'workspace'}))];}
 let groupsSig='';
-let ocMode='rules';window.__ocMode=()=>ocMode;window.__ocRulesDirty=()=>dirty;window.__ocSetMode=m=>{ocMode=m==='persona'?'persona':'rules';$('rules-editor').hidden=ocMode!=='rules';$('persona-editor').hidden=ocMode!=='persona';groupsSig='';groups();syncFoot();window.__ocPersonaFoot?.();};
+let ocMode='rules';window.__ocMode=()=>ocMode;window.__ocRulesDirty=()=>false;window.__ocFlushRules=()=>flushRulesAutoSave();window.__ocSetMode=m=>{ocMode=m==='persona'?'persona':'rules';$('rules-editor').hidden=ocMode!=='rules';$('persona-editor').hidden=ocMode!=='persona';groupsSig='';groups();syncFoot();window.__ocPersonaFoot?.();};
 /* rules-ws-v5: 左侧「规则组」自由编辑；「使用」里给通用和每个工作区选规则组 */
 function groupUses(id){const out=[];if(data.globalPresetId===id)out.push('通用');if(data.chatPresetId&&data.chatPresetId===id&&id!==data.globalPresetId)out.push('Chat');for(const w of data.workspaces||[]){const b=data.bindings?.[w.id];if(b?.mode==='preset'&&b.presetId===id&&id!==data.globalPresetId)out.push(w.name);}return out;}
 function groups(){if(!data)return;const list=$('group-list');{const sig=JSON.stringify([scope,ocMode,data.presets.map(g=>[g.id,g.name,g.rules.length,g.rules.filter(r=>r.enabled).length]),data.bindings,data.globalPresetId,data.chatPresetId||'',(data.workspaces||[]).map(w=>w.id)]);if(sig===groupsSig&&list.childElementCount)return;groupsSig=sig;}list.replaceChildren();
  for(const g of data.presets){const row=element('button',undefined,'rv-item');row.classList.toggle('selected',ocMode==='rules'&&g.id===scope);row.append(element('span',g.name,'rv-item-name'),element('span',`${g.rules.filter(r=>r.enabled).length}/${g.rules.length}`,'rv-count'));
-  row.addEventListener('click',()=>{if(ocMode==='persona'){if(window.__ocPersonaDirty?.()){notice('先保存或放弃当前人设的修改。',true);return;}window.__ocSetMode('rules');groupsSig='';loadScope(g.id);return;}if(dirty&&g.id!==scope){notice('先保存或放弃当前修改。',true);return;}loadScope(g.id);});list.append(row);}
+  row.addEventListener('click',async()=>{if(ocMode==='persona'){await window.__ocFlushPersona?.();window.__ocSetMode('rules');groupsSig='';loadScope(g.id);return;}if(g.id===scope)return;if(dirty||ruleSaveTimer)await flushRulesAutoSave();loadScope(g.id);});list.append(row);}
  applyList();}
 function applyList(){const box=$('apply-list');box.replaceChildren();const rows=[{id:'general',name:'通用'},{id:'__chat__',name:'Chat'},...(data.workspaces||[]).map(w=>({id:w.id,name:w.name,root:w.root}))];/* chat-rules-20261210: Chat 行只对 AllDe 自带对话生效 */
  for(const item of rows){const row=element('div',undefined,'rv-item');Object.assign(row.style,{cursor:'default',display:'flex',alignItems:'center',gap:'6px'});row.title=item.id==='__chat__'?'只对 AllDe 自带的 Chat 对话生效；优先级 Chat > 工作区 > 通用。外部 MCP 和协作不受影响。':item.root||'所有工作区';const nm=element('span',item.name,'rv-item-name');Object.assign(nm.style,{flex:'1 1 auto',minWidth:'0',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'});row.append(nm);const sel=document.createElement('allde-select');sel.className='rv-select';Object.assign(sel.style,{flex:'0 0 auto',width:'54%',height:'22px',padding:'0 5px',background:'var(--ad-bg-input, var(--vscode-dropdown-background))',color:'var(--ad-fg-1, var(--vscode-dropdown-foreground))',border:'1px solid var(--ad-line-rest, transparent)',borderRadius:'var(--ad-radius-s, 6px)',fontSize:'12px',outline:'none'});
@@ -142,9 +213,11 @@ function applyList(){const box=$('apply-list');box.replaceChildren();const rows=
   const b=data.bindings?.[item.id];sel.value=item.id==='__chat__'?(data.chatPresetId&&data.chatPresetId!==data.globalPresetId&&data.presets.some(p=>p.id===data.chatPresetId)?data.chatPresetId:''):item.id==='general'?data.globalPresetId:(b?.mode==='preset'&&b.presetId!==data.globalPresetId?b.presetId:'');
   sel.addEventListener('change',async()=>{try{if(item.id==='__chat__')await act('selectChat',{presetId:sel.value||'',expected_version:data.chatSelectionVersion||0},sel);else if(item.id==='general')await act('selectGlobal',{presetId:sel.value,expected_version:data.globalSelectionVersion},sel);else await act('bindWorkspace',{workspaceId:item.id,mode:sel.value?'preset':'global',presetId:sel.value||undefined,expected_version:b?.version||0},sel);await api('refresh');}catch{groupsSig='';groups();}});
   row.append(sel);box.append(row);}}
-function loadScope(id){if(!data)return;if(!data.presets.some(p=>p.id===id))id=data.globalPresetId;scope=id;offs=new Map();const group=data.presets.find(p=>p.id===id);
+function loadScope(id){if(!data)return;if(ruleSaveTimer){clearTimeout(ruleSaveTimer);ruleSaveTimer=0;}if(!data.presets.some(p=>p.id===id))id=data.globalPresetId;scope=id;offs=new Map();const group=data.presets.find(p=>p.id===id);
  selectedGroup=group?.id??null;groupVersion=group?.version;libraryViewVersion=data.ruleLibraryVersion;dirty=false;
- draft=structuredClone(group?.rules||[]).map(rule=>resolveLink(rule));uiState.scope=id;keepState();head();groups();rules();generalView();syncFoot();}
+ draft=structuredClone(group?.rules||[]).map(rule=>resolveLink(rule));
+ ruleCheckpoint={name:group?.name||'',rules:structuredClone(draft)};
+ uiState.scope=id;keepState();head();groups();rules();generalView();syncFoot();}
 function resolveLink(rule){const preset=data?.ruleLibrary?.find(item=>item.name===rule.name);if(preset){rule.libraryRuleId=preset.id;rule.libraryVersion=preset.version;rule.text=preset.text;}else{delete rule.libraryRuleId;delete rule.libraryVersion;}delete rule.editingLibrary;return rule;}
 function head(){if(!data)return;const g=data.presets.find(p=>p.id===scope);const t=$('scope-title');if(document.activeElement!==t||!dirty)t.value=g?.name||'';const badges=$('group-badges');badges.replaceChildren();const u=g?groupUses(g.id):[];if(u.length)badges.append(element('span',u.join('、'),'rv-badge'));$('scope-hint').textContent='';$('delete-group').hidden=false;$('delete-group').disabled=!g||u.length>0;$('delete-group').title=u.length?'正在使用，不能删除':'删除规则组';}
 function generalView(){$('general-section').hidden=true;return;const section=$('general-section');if(scope==='general'||!data){section.hidden=true;return;}section.hidden=false;const list=$('general-list');list.replaceChildren();const g=generalGroup();const own=new Set(draft.map(r=>String(r.name||'').trim()));
@@ -159,14 +232,12 @@ function syncFoot(){if(typeof ocMode!=='undefined'&&ocMode==='persona'){$('save-
 $('add-workspace').addEventListener('click',()=>act('addWorkspace',{},$('add-workspace')).catch(()=>{}));
 $('refresh').addEventListener('click',()=>act('refresh',{},$('refresh')).catch(()=>{}));
 $('add-rule').addEventListener('click',()=>{if(draft.length>=128)return;draft.push({name:'新规则 '+(draft.length+1),text:'',enabled:true,scope:'all'});markDirty();rules();generalView();});
-$('discard-group').addEventListener('click',()=>{dirty=false;loadScope(scope);notice('');});
-$('save-group').addEventListener('click',async()=>{if(!data)return;try{if(draft.some(rule=>rule.editingLibrary)){notice('先保存编辑中的库正文，或改名成为独立规则。',true);return;}const name=$('scope-title').value.trim();if(!name){notice('先填规则组名称。',true);return;}
- const g=data.presets.find(p=>p.id===scope);const saved=await act('savePreset',g?{id:g.id,expected_version:groupVersion,name,rules:draft}:{name,rules:draft},$('save-group'));if(saved?.id)scope=saved.id;
- dirty=false;selectedGroup=undefined;await api('refresh');}catch{}});
-$('delete-group').addEventListener('click',async()=>{const g=data?.presets.find(p=>p.id===scope);if(!g)return;if(dirty){notice('先保存或放弃当前修改。',true);return;}try{await act('deletePreset',{presetId:g.id,expected_version:g.version},$('delete-group'));scope=data.globalPresetId;await api('refresh');}catch{}});
-$('new-group').addEventListener('click',async()=>{if(ocMode==='persona'){if(window.__ocPersonaDirty?.()){notice('先保存或放弃当前人设的修改。',true);return;}window.__ocSetMode('rules');}if(dirty){notice('先保存或放弃当前修改。',true);return;}let name='新规则组',n=2;while(data.presets.some(p=>p.name===name))name='新规则组 '+(n++);try{const g=await act('savePreset',{name,rules:[]},$('new-group'));if(g?.id)scope=g.id;await api('refresh');}catch{}});
-$('import-rules')?.addEventListener('click',async()=>{if(ocMode==='persona'){if(window.__ocPersonaDirty?.()){notice('先保存或放弃当前人设的修改。',true);return;}}if(dirty){notice('先保存或放弃当前修改。',true);return;}try{const res=await act('importRulesFile',{},$('import-rules'));if(res?.saved?.id){window.__ocSetMode?.('rules');scope=res.saved.id;dirty=false;selectedGroup=undefined;await api('refresh');notice(`已导入规则组「${res.saved.name}」（${res.ruleCount||0} 条）`);}}catch{}});
-$('scope-title').addEventListener('input',()=>{dirty=true;syncFoot();});
+$('discard-group').addEventListener('click',async()=>{if(ruleSaveTimer){clearTimeout(ruleSaveTimer);ruleSaveTimer=0;}if(!ruleCheckpoint){dirty=false;loadScope(scope);return;}$('scope-title').value=ruleCheckpoint.name;draft=structuredClone(ruleCheckpoint.rules);dirty=false;syncFoot();rules();generalView();await flushRulesAutoSave();notice('已撤销修改');});
+$('save-group').addEventListener('click',async()=>{const ok=await flushRulesAutoSave({explicit:true});if(!ok)return;ruleCheckpoint={name:$('scope-title').value.trim(),rules:structuredClone(draft)};dirty=false;syncFoot();notice('已彻底保存');});
+$('delete-group').addEventListener('click',async()=>{const g=data?.presets.find(p=>p.id===scope);if(!g)return;if(dirty||ruleSaveTimer)await flushRulesAutoSave();try{await act('deletePreset',{presetId:g.id,expected_version:groupVersion||g.version},$('delete-group'));scope=data.globalPresetId;await api('refresh');}catch{}});
+$('new-group').addEventListener('click',async()=>{if(ocMode==='persona'){await window.__ocFlushPersona?.();window.__ocSetMode('rules');}else if(dirty||ruleSaveTimer){await flushRulesAutoSave();}let name='新规则组',n=2;while(data.presets.some(p=>p.name===name))name='新规则组 '+(n++);try{const g=await act('savePreset',{name,rules:[]},$('new-group'));if(g?.id)scope=g.id;await api('refresh');}catch{}});
+$('import-rules')?.addEventListener('click',async()=>{if(ocMode==='persona'){await window.__ocFlushPersona?.();}else if(dirty||ruleSaveTimer){await flushRulesAutoSave();}try{const res=await act('importRulesFile',{},$('import-rules'));if(res?.saved?.id){window.__ocSetMode?.('rules');scope=res.saved.id;dirty=false;selectedGroup=undefined;await api('refresh');notice(`已导入规则组「${res.saved.name}」（${res.ruleCount||0} 条）`);}}catch{}});
+$('scope-title').addEventListener('input',()=>{markDirty();});
 $('export-rules').addEventListener('click',()=>act('exportRules',{},$('export-rules')).catch(()=>{}));
 const ruleExpanded=new WeakMap();let draggedRule=null,pickerSequence=0;
 function closeRulePickers(){for(const popup of document.querySelectorAll('.rule-name-options'))popup.hidden=true;for(const input of document.querySelectorAll('.rule-name-input')){input.setAttribute('aria-expanded','false');input.removeAttribute('aria-activedescendant');}}
