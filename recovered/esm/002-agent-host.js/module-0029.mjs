@@ -25,7 +25,7 @@ import { OC_GLOB_RULE_TOOLS, ocLoadGlobRules, ocLoadedRuleKeys, ocGlobRuleAttach
 import { createOcToolPitfalls } from "./oc-tool-pitfalls.mjs"; // tool-pitfalls-20261210
 import { ocTokenOptSettings, ocReadDedupPlan, ocBatchReadDedupPlan, ocReadDedupNote, ocChangedFiles, ocChangedFilesBlock, ocDropStaleToolResults, ocDigestMessages } from "./oc-token-opt.mjs";
 import { OC_CHARS_PER_TOKEN, OC_BLOCK_OVERHEAD, ocCharTokenWeight, estimatedTokens, OC_PRIOR_TOOL_CONTEXT_OPEN, OC_PRIOR_TOOL_CONTEXT_CLOSE, OC_PRIOR_TOOL_CONTEXT_TRIMMED, shrinkPriorToolContextBlocks, CONTEXT_IMAGE_TOKENS, CLEARED_TOOL_RESULT_PREFIX, CONTEXT_FALLBACK_WINDOW, isDutyModelInput, contextCompactionSettings, contextTextOf, contextContentTokens, contextMessageTokens, contextMessagesTokens, contextBreakdownOf, contextHistoryItemTokens, contextClip, isContextOverflowError, serializeForCompaction, CONTEXT_COMPACTION_SYSTEM, contextCompactionPrompt, COMPACTION_TOOL_RESULT_MAX_CHARS, COMPACTION_TOOL_RESULT_HEAD_CHARS, COMPACTION_TOOL_RESULT_TAIL_CHARS, trimToolTextForCompaction, trimContextToolResultsForCompaction, clearOldContextToolResults, isContextImagePart, contextMaxImages, offloadOldContextImages, isSyntheticUserMessage, permanentPrefixEnd, WORKSPACE_INSTRUCTIONS_PATH_RE } from "./agent-context.mjs";
-import { extractSamplingOverrides, extractSPresetConfig, extractAllRegexScripts, applySPresetChatSquash, extractSPresetToolBindings, runSPresetFinalRequest, runSPresetOutputPreprocessing, applyStRegexScripts } from "./sillytavern-preset.mjs";
+import { extractSamplingOverrides, extractSPresetConfig, extractAllRegexScripts, applySPresetChatSquash, extractSPresetToolBindings, runSPresetFinalRequest, runSPresetOutputPreprocessing, applyStRegexScripts, stripLeakedModelMarkup } from "./sillytavern-preset.mjs";
 // AllDe context-compaction-dsh PART B: dsh-compaction-basic 默认值（lib/index.js :15/:17/:63/:82）与「每个模型只警告一次」的配置错误记录（:843-850）
 var DSH_COMPACTION_THRESHOLD_RATIO = 0.8;
 var DSH_COMPACTION_RETAIN_RATIO = 0.16;
@@ -3419,9 +3419,10 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         }
         sessionGoal?.acceptFinal(step);
         const rawFinalAnswer = message.content == null ? "" : typeof message.content === "string" ? message.content : JSON.stringify(message.content);
+        const cleanedFinalAnswer = stActive ? stripLeakedModelMarkup(rawFinalAnswer) : rawFinalAnswer;
         const displayFinalAnswer = stActive && stConfig.enableRegex !== false && stRegexScripts.length
-          ? applyStRegexScripts(rawFinalAnswer, stRegexScripts, { mode: "display", placement: 2, depth: 0, macroCtx: { userName: stSessionState.userName, charName: stSessionState.charName }, wrapHtmlWidgets: stConfig.enableFrontendWidgets !== false })
-          : rawFinalAnswer;
+          ? applyStRegexScripts(cleanedFinalAnswer, stRegexScripts, { mode: "display", placement: 2, depth: 0, macroCtx: { userName: stSessionState.userName, charName: stSessionState.charName }, wrapHtmlWidgets: stConfig.enableFrontendWidgets !== false })
+          : cleanedFinalAnswer;
         if (stHasDisplayTransform && displayFinalAnswer && input2.onTrace) {
           emitTrace({ type: "model_delta", step, data: { content: displayFinalAnswer } });
           completion.emittedContent = true;

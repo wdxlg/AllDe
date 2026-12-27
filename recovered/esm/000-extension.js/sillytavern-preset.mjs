@@ -165,7 +165,7 @@ export function buildPresetSummaryMeta(preset) {
   const sp = extractSPresetConfig(preset);
   const regexes = extractAllRegexScripts(preset);
   const thScripts = extractTavernHelperScripts(preset);
-  const toolBindings = Array.isArray(sp?.ToolBindings?.tools) ? sp.ToolBindings.tools : [];
+  const toolBindings = extractSPresetToolBindings(sp).tools;
   const hasFinalReq = Boolean(sp?.FinalRequestProcessing?.enabled && typeof sp?.FinalRequestProcessing?.script === 'string' && sp.FinalRequestProcessing.script.trim());
   const hasOutputPre = Boolean(sp?.OutputPreprocessing?.enabled && (
     (typeof sp?.OutputPreprocessing?.script === 'string' && sp.OutputPreprocessing.script.trim()) ||
@@ -876,29 +876,77 @@ export function applySPresetChatSquash(messages, spreset, macroCtx = {}) {
 
 export function extractSPresetToolBindings(spreset) {
   const tb = spreset?.ToolBindings;
-  if (!tb || tb.enabled === false) return { tools: [], virtualToolNames: new Set() };
-  const rawTools = Array.isArray(tb.tools) ? tb.tools : [];
+  if (!tb || typeof tb !== 'object' || tb.enabled === false) return { tools: [], virtualToolNames: new Set() };
   const tools = [];
   const virtualToolNames = new Set();
-  for (const t of rawTools) {
-    if (!t || typeof t !== 'object' || t.enabled === false) continue;
-    const fn = t.function && typeof t.function === 'object' ? t.function : t;
-    const name = String(fn.name || '').trim();
-    if (!name) continue;
-    virtualToolNames.add(name);
-    let parameters = fn.parameters || fn.inputSchema || { type: 'object', properties: {} };
-    if (typeof parameters === 'string') {
-      parameters = safeJsonParse(parameters) || { type: 'object', properties: {} };
+  const pushTool = (name, description, parameters) => {
+    const cleanName = String(name || '').trim();
+    if (!cleanName || virtualToolNames.has(cleanName)) return;
+    virtualToolNames.add(cleanName);
+    let schema = parameters || { type: 'object', properties: {} };
+    if (typeof schema === 'string') {
+      schema = safeJsonParse(schema) || { type: 'object', properties: {} };
+    }
+    if (!schema || typeof schema !== 'object' || Array.isArray(schema)) {
+      schema = { type: 'object', properties: {} };
     }
     tools.push({
       type: 'function',
       function: {
+        name: cleanName,
+        description: String(description || ''),
+        parameters: schema
+      }
+    });
+  };
+
+  // Legacy array format: ToolBindings.tools = [...]
+  if (Array.isArray(tb.tools)) {
+    for (const t of tb.tools) {
+      if (!t || typeof t !== 'object' || t.enabled === false) continue;
+      const fn = t.function && typeof t.function === 'object' ? t.function : t;
+      pushTool(fn.name, fn.description, fn.parameters || fn.inputSchema);
+    }
+  }
+
+  // Official SPreset object-map format: ToolBindings = { [entryId]: { enabled, resolvedName, form, code } }
+  for (const [k, entry] of Object.entries(tb)) {
+    if (k === 'tools' || k === 'enabled' || !entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    if (entry.enabled === false) continue;
+    if (entry.form && typeof entry.form === 'object' && typeof entry.form.name === 'string' && entry.form.name.trim()) {
+      const props = {};
+      const required = [];
+      if (Array.isArray(entry.form.parameters)) {
+        for (const p of entry.form.parameters) {
+          if (!p || typeof p !== 'object' || !p.name) continue;
+          const pName = String(p.name).trim();
+          props[pName] = {
+            type: String(p.type || 'string'),
+            ...(p.description ? { description: String(p.description) } : {})
+          };
+          if (p.required) required.push(pName);
+        }
+      }
+      pushTool(entry.form.name, entry.form.description, {
+        type: 'object',
+        properties: props,
+        ...(required.length ? { required } : {})
+      });
+      continue;
+    }
+    const name = String(entry.resolvedName || entry.name || '').trim();
+    if (!name) continue;
+    virtualToolNames.add(name);
+    tools.push({
+      type: 'function',
+      function: {
         name,
-        description: String(fn.description || ''),
-        parameters
+        description: String(entry.description || ''),
+        parameters: entry.parameters && typeof entry.parameters === 'object' ? entry.parameters : { type: 'object', properties: {} }
       }
     });
   }
+
   return { tools, virtualToolNames };
 }
 
@@ -950,7 +998,7 @@ export async function runSPresetFinalRequest(requestObj, spreset, sessionState =
   if (!frp || frp.enabled !== true || typeof frp.script !== 'string' || !frp.script.trim()) {
     return { request: requestObj, ran: false };
   }
-  const scriptSrc = frp.script.trim();
+  const scriptSrc = frp.script.trim().replace(/;+\s*$/, '');
   try {
     const sandbox = createStSandboxContext(sessionState);
     const wrapped = `(async () => {
@@ -986,10 +1034,50 @@ export async function runSPresetOutputPreprocessing(content, toolCalls, spreset,
   let consumed = false;
 
   if (virtualCalls.length > 0 && (!op || op.consumeToolCalls !== false)) {
-    consumed = true;
     const formattedParts = [];
-    const formatterScript = typeof op?.toolCallFormatter?.script === 'string' ? op.toolCallFormatter.script.trim() : '';
+    const formatterScript = typeof op?.toolCallFormatter?.script === 'string' ? op.toolCallFormatter.script.trim().replace(/;+\s*$/, '') : '';
+    const formatterEnabled = Boolean(formatterScript && op?.toolCallFormatter?.enabled !== false);
+    const expectsCallsBatch = formatterEnabled && /\{\s*calls\b|\bcalls\s*,|\bdefaultText\b/.test(formatterScript);
+    let batchHandled = false;
+    let passthroughAll = false;
 
+    const normalizedCalls = virtualCalls.map((call) => {
+      const rawArgs = call?.function?.arguments;
+      const argsObj = typeof rawArgs === 'string' ? (safeJsonParse(rawArgs) || { raw: rawArgs }) : (rawArgs && typeof rawArgs === 'object' ? rawArgs : {});
+      return {
+        id: call?.id || '',
+        name: call?.function?.name || '',
+        function: { name: call?.function?.name || '', arguments: typeof rawArgs === 'string' ? rawArgs : JSON.stringify(argsObj) },
+        arguments: argsObj,
+        rawArguments: rawArgs
+      };
+    });
+
+    if (expectsCallsBatch) {
+      try {
+        const sandbox = createStSandboxContext(sessionState);
+        sandbox.__CALLS_PAYLOAD__ = { calls: normalizedCalls, defaultText: text };
+        const wrapped = `(async () => {
+          const __fn = (${formatterScript});
+          if (typeof __fn === 'function') return await __fn(__CALLS_PAYLOAD__);
+          return '';
+        })()`;
+        const res = await Promise.race([
+          Promise.resolve(new vm.Script(wrapped, { filename: 'spreset-tool-formatter.js' }).runInContext(sandbox, { timeout: 1500 })),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('formatter timeout')), 2000))
+        ]);
+        if (typeof res === 'string' && res.trim()) {
+          text = res;
+          batchHandled = true;
+          consumed = true;
+        }
+      } catch (err) {
+        if (/passthrough/i.test(String(err?.message || err))) passthroughAll = true;
+      }
+    }
+
+    if (!batchHandled && !passthroughAll) {
+      consumed = true;
     for (const call of virtualCalls) {
       let argsObj = {};
       const rawArgs = call?.function?.arguments;
@@ -1000,7 +1088,7 @@ export async function runSPresetOutputPreprocessing(content, toolCalls, spreset,
       }
 
       let formatted = '';
-      if (formatterScript) {
+      if (formatterEnabled && !expectsCallsBatch) {
         try {
           const sandbox = createStSandboxContext(sessionState);
           sandbox.__CALL__ = { name: call?.function?.name || '', arguments: argsObj, rawArguments: rawArgs };
@@ -1035,16 +1123,23 @@ export async function runSPresetOutputPreprocessing(content, toolCalls, spreset,
     if (formattedParts.length) {
       text = [text.trim(), ...formattedParts].filter(Boolean).join('\n\n');
     }
+    }
+    if (passthroughAll) {
+      return { content: text, remainingToolCalls: calls, consumedVirtualTools: false };
+    }
   }
 
-  // Optional OutputPreprocessing.script
+  // Optional OutputPreprocessing.script (supports SPreset ({ buffer, final, state }) => ({ output, hold, state }) and legacy (text) => string)
   if (op?.enabled === true && typeof op.script === 'string' && op.script.trim()) {
     try {
+      const scriptSrc = op.script.trim().replace(/;+\s*$/, '');
+      const expectsBufferObj = /\{\s*buffer\b|\bbuffer\s*,|\bstate\b/.test(scriptSrc);
       const sandbox = createStSandboxContext(sessionState);
       sandbox.__TEXT__ = text;
+      sandbox.__OP_PAYLOAD__ = { buffer: text, final: true, state: sessionState.__opState && typeof sessionState.__opState === 'object' ? sessionState.__opState : {} };
       const wrapped = `(async () => {
-        const __fn = (${op.script.trim()});
-        if (typeof __fn === 'function') return await __fn(__TEXT__);
+        const __fn = (${scriptSrc});
+        if (typeof __fn === 'function') return await __fn(${expectsBufferObj ? '__OP_PAYLOAD__' : '__TEXT__'});
         return __TEXT__;
       })()`;
       const res = await Promise.race([
@@ -1052,10 +1147,28 @@ export async function runSPresetOutputPreprocessing(content, toolCalls, spreset,
         new Promise((_, reject) => setTimeout(() => reject(new Error('output pre timeout')), 2000))
       ]);
       if (typeof res === 'string') text = res;
+      else if (res && typeof res === 'object') {
+        if (typeof res.output === 'string') text = res.output;
+        if (res.state && typeof res.state === 'object') sessionState.__opState = res.state;
+      }
     } catch {}
   }
 
   return { content: text, remainingToolCalls: remainingCalls, consumedVirtualTools: consumed };
+}
+
+// Strip leaked model-internal XML/DSML tool-call fragments (e.g. DeepSeek `< | | DSML | | ...`) outside fenced code blocks
+export function stripLeakedModelMarkup(text) {
+  const src = String(text ?? '');
+  if (!src) return src;
+  const parts = src.split(/(```[\s\S]*?```|~~~[\s\S]*?~~~)/g);
+  return parts.map((chunk, idx) => {
+    if (idx % 2 === 1) return chunk; // preserve code fences verbatim
+    return chunk
+      .replace(/\s*<\s*\|\s*\|\s*DSML\s*\|\s*\|[\s\S]*$/i, '')
+      .replace(/\s*<｜DSML｜[\s\S]*$/i, '')
+      .replace(/<\/body>\s*$/i, '');
+  }).join('');
 }
 
 // ============================================================================

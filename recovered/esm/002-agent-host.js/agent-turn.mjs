@@ -402,7 +402,7 @@ function buildFreshTurnMessages(messages, env, deps) {
       const histSlice = messages.slice(1);
       const compiled = compileSillyTavernMessages(stData, stCfg, {
         historyMessages: histSlice,
-        alldeSystemTail: tailSys,
+        alldeSystemTail: keepDirectives ? "" : tailSys,
         model: input2.model || "",
         keepPresetDirectives: keepDirectives
       });
