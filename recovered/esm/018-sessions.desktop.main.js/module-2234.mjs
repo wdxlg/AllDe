@@ -157,8 +157,10 @@ var ChatCheckpointFileChangesSummaryContentPart = class extends Disposable {
       const additions = diffs.reduce((total, diff4) => total + diff4.added, 0);
       const deletions = diffs.reduce((total, diff4) => total + diff4.removed, 0);
       filesLabel.textContent = fileCountLabel;
-      addedLabel.textContent = `+${additions}`;
-      removedLabel.textContent = `-${deletions}`;
+      const hasCounts = additions > 0 || deletions > 0;
+      addedLabel.textContent = hasCounts ? `+${additions}` : "";
+      removedLabel.textContent = hasCounts ? `-${deletions}` : "";
+      counts.style.display = hasCounts ? "" : "none";
       container2.setAttribute("aria-label", localize(
         11887,
         null,
@@ -315,7 +317,7 @@ var CollapsibleChangesSummaryListRenderer = class _CollapsibleChangesSummaryList
       title: data.modifiedURI.path
     });
     templateData.changesElement?.remove();
-    if (!data.identical && !data.isBusy) {
+    if (!data.identical && !data.isBusy && (data.added > 0 || data.removed > 0)) {
       const changesSummary = templateData.changesContainer.appendChild($(`.${_CollapsibleChangesSummaryListRenderer.CHANGES_SUMMARY_CLASS_NAME}`));
       const added = changesSummary.appendChild($(`.insertions`));
       added.textContent = `+${data.added}`;
@@ -580,6 +582,7 @@ function ocCollectTurnEdits(element) {
       const k = ocUriKey(u);
       const addNum = typeof sf.added === "number" && Number.isFinite(sf.added) ? sf.added : 0;
       const remNum = typeof sf.removed === "number" && Number.isFinite(sf.removed) ? sf.removed : 0;
+      if (addNum <= 0 && remNum <= 0) continue;
       const prev = map.get(k);
       if (!prev) {
         map.set(k, { uri: u, added: addNum, removed: remNum, isNew: false, deleted: false });
@@ -599,9 +602,10 @@ function ocMergeRequestEdits(base, diffs) {
     const uri = ChatEditingSnapshotTextModelContentProvider.getOriginalFileURI(diff.modifiedURI) ?? diff.modifiedURI;
     const key = ocUriKey(uri);
     if (diff.identical) byPath.delete(key);
+    else if (diff.added === 0 && diff.removed === 0 && !byPath.get(key)?.isNew && !byPath.get(key)?.deleted) byPath.delete(key);
     else if (diff.added || diff.removed) byPath.set(key, { ...byPath.get(key), uri, added: diff.added, removed: diff.removed, snapshotOnly: false });
   }
-  return [...byPath.values()].filter(edit => !edit.snapshotOnly);
+  return [...byPath.values()].filter(edit => !edit.snapshotOnly && (edit.added > 0 || edit.removed > 0 || edit.isNew || edit.deleted));
 }
 /** 本轮 present_files（AI 主动交付，工具卡 presentationKind = artifacts）交付了哪些文件。产物只认它。 */
 function ocCollectTurnArtifacts(element) {

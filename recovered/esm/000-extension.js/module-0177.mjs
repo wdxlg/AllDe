@@ -1078,6 +1078,24 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
   let subagentMutationRan = false;
   let mayHaveMutated = false;
   let lastLiveSig = "";
+  const turnMutationCorpusChunks = [];
+  let turnMutationCorpusCache = "";
+  const appendMutationCorpus = (raw) => {
+    const s = String(raw ?? "").trim();
+    if (!s || turnMutationCorpusChunks.length >= 120) return;
+    turnMutationCorpusChunks.push(s.slice(0, 8000).toLowerCase());
+    turnMutationCorpusCache = "";
+  };
+  const isRelMentionedInTurn = (rel) => {
+    if (!rel) return false;
+    if (!turnMutationCorpusChunks.length) return false;
+    if (!turnMutationCorpusCache) turnMutationCorpusCache = turnMutationCorpusChunks.join("\n");
+    const normRel = String(rel).replace(/\\/g, "/").toLowerCase();
+    const base = import_node_path_mm.default.posix.basename(normRel);
+    if (normRel.length >= 3 && turnMutationCorpusCache.includes(normRel)) return true;
+    if (base && base.length >= 3 && turnMutationCorpusCache.includes(base)) return true;
+    return false;
+  };
   const normKey = (fsP) => String(fsP || "").replace(/\\/g, "/").replace(/^\/([a-z]:\/)/i, "$1").toLowerCase();
   const bareToolName = (name) => {
     const raw = String(name || "").trim();
@@ -1262,6 +1280,7 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
             if (!m) continue;
             const rel = m[2].split("\t").pop().trim().replace(/\\/g, "/");
             if (!rel || OC_NOISY_CHANGE_PATH_RE.test(rel)) continue;
+            if (!isRelMentionedInTurn(rel)) continue;
             const abs = import_node_path_mm.default.join(repoRoot, rel);
             const k = normKey(abs);
             if (reportedFsPaths.has(k)) continue;
@@ -1282,6 +1301,7 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
       let untrackedAddedCount = 0;
       for (const [rel, xy] of postStatus.entries()) {
         if (!rel || OC_NOISY_CHANGE_PATH_RE.test(rel)) continue;
+        if (!isRelMentionedInTurn(rel)) continue;
         const abs = import_node_path_mm.default.join(repoRoot, rel);
         const k = normKey(abs);
         if (reportedFsPaths.has(k)) continue;
@@ -1387,7 +1407,7 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
         baseList.push([k, {
           repoRoot: v.repoRoot,
           head: v.head,
-          preMeta: [...v.preMeta.entries()].slice(0, 250),
+          preMeta: [...v.preMeta.entries()].slice(0, 2000),
           prePaths: v.prePaths ? [...v.prePaths].slice(0, 20000) : []
         }]);
       }
@@ -1492,7 +1512,7 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
         const preMeta = /* @__PURE__ */ new Map();
         let count = 0;
         for (const [rel, xy] of statusMap.entries()) {
-          if (++count > 250) break;
+          if (++count > 2000) break;
           const abs = import_node_path_mm.default.join(repoRoot, rel);
           let mtimeMs = -1, size = -1;
           try {
@@ -1541,6 +1561,7 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
         if (shellToolNames.has(t)) {
           const cmd = String(a?.command ?? a?.cmd ?? "");
           if (!cmd || !isShellMutationCmd(cmd)) return;
+          appendMutationCorpus(cmd);
           const cwd = typeof a?.cwd === "string" && a.cwd.trim() ? a.cwd.trim() : "";
           const gitHead = gitHeadMutationRe.test(cmd);
           if (gitHead) gitHeadMutationRan = true;
@@ -1556,11 +1577,13 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
         }
         if (subagentMutationTools.has(t)) {
           subagentMutationRan = true;
+          appendMutationCorpus(a?.prompt ?? a?.description ?? a?.task ?? "");
           const cand = typeof a?.cwd === "string" && a.cwd.trim() ? a.cwd.trim() : "";
           markMutatedRepo(cand);
           return;
         }
         if (!writeTools.has(t) && (presentationKind(t) === "edit" || explicitMutationToolRe.test(t))) {
+          appendMutationCorpus(a?.path ?? a?.file ?? a?.target ?? "");
           const cand = typeof a?.cwd === "string" && a.cwd.trim() ? a.cwd.trim() : typeof a?.path === "string" && a.path.trim() ? a.path.trim() : "";
           markMutatedRepo(cand);
         }
@@ -1586,8 +1609,13 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
       let changed = recordPatch(data);
       const cursor = id ? stepCursorsById.get(id) : void 0;
       if (cursor) {
+        const outText = typeof data.text === "string" && data.text ? data.text : data.output;
+        if (typeof outText === "string" && outText) appendMutationCorpus(outText);
         stepCursorsById.delete(id);
         if (scanLiveStepDelta(cursor)) changed = true;
+      } else if (!data.isError && !data.is_error && subagentMutationTools.has(bareToolName(data.name))) {
+        const outText = typeof data.text === "string" && data.text ? data.text : data.output;
+        if (typeof outText === "string" && outText) appendMutationCorpus(outText);
       }
       if (id) callArgsById.delete(id);
       if (!data.isError && !data.is_error) {
@@ -1618,10 +1646,12 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
                 const code = m[1];
                 const rel = m[2].split("\t").pop().trim().replace(/\\/g, "/");
                 if (!rel || OC_NOISY_CHANGE_PATH_RE.test(rel)) continue;
+                if (!isRelMentionedInTurn(rel)) continue;
                 const abs = import_node_path_mm.default.join(repoRoot, rel);
                 const k = normKey(abs);
                 if (reportedFsPaths.has(k)) continue;
                 const st = commitNum.get(rel) || { added: 0, removed: 0 };
+                if (st.added + st.removed <= 0) continue;
                 const action = code === "A" ? "added" : code === "D" ? "deleted" : "updated";
                 found.set(k, { path: rel, absolutePath: abs, action, added: st.added, removed: st.removed });
               }
@@ -1634,6 +1664,7 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
           let untrackedAddedCount = 0;
           for (const [rel, xy] of postStatus.entries()) {
             if (!rel || OC_NOISY_CHANGE_PATH_RE.test(rel)) continue;
+            if (!isRelMentionedInTurn(rel)) continue;
             const abs = import_node_path_mm.default.join(repoRoot, rel);
             const k = normKey(abs);
             if (reportedFsPaths.has(k)) continue;

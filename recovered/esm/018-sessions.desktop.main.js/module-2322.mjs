@@ -166,7 +166,7 @@ var ChatModifiedFilesConfirmationSubPart = class extends AbstractToolConfirmatio
         removed += file.deletions ?? 0;
       }
     }
-    if (hasDiffStats) {
+    if (hasDiffStats && (added > 0 || removed > 0)) {
       addedSpan.textContent = `+${added}`;
       removedSpan.textContent = `-${removed}`;
       titleButton.element.setAttribute("aria-label", localize(12224, null, filesLabel, added, removed));
@@ -204,7 +204,7 @@ var ChatModifiedFilesConfirmationSubPart = class extends AbstractToolConfirmatio
         state: 1 /* Accepted */,
         showModifiedState: true,
         options: {
-          diffMeta: typeof file.insertions === "number" || typeof file.deletions === "number" ? {
+          diffMeta: (file.insertions ?? 0) > 0 || (file.deletions ?? 0) > 0 ? {
             added: file.insertions ?? 0,
             removed: file.deletions ?? 0
           } : void 0,

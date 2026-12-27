@@ -3677,13 +3677,18 @@ var ChatInputPart = class extends Disposable {
           seenEntries.add(entry.modifiedURI);
           const linesAdded = entry.linesAdded?.read(reader);
           const linesRemoved = entry.linesRemoved?.read(reader);
+          const addNum = linesAdded ?? 0;
+          const remNum = linesRemoved ?? 0;
+          if (!entry.isDeletion && linesAdded === 0 && linesRemoved === 0) {
+            continue;
+          }
           entries2.push({
             reference: entry.modifiedURI,
             state: 0 /* Modified */,
             kind: "reference",
             options: {
               status: void 0,
-              diffMeta: { added: linesAdded ?? 0, removed: linesRemoved ?? 0 },
+              diffMeta: { added: addNum, removed: remNum },
               isDeletion: !!entry.isDeletion,
               originalUri: entry.isDeletion ? entry.originalURI : void 0
             }
@@ -3714,7 +3719,7 @@ var ChatInputPart = class extends Disposable {
       }
     );
     const sessionFiles = derived(
-      (reader) => sessionFileChanges.read(reader).map((entry) => ({
+      (reader) => sessionFileChanges.read(reader).filter((entry) => entry.modifiedUri === void 0 || (entry.insertions ?? 0) > 0 || (entry.deletions ?? 0) > 0).map((entry) => ({
         reference: isIChatSessionFileChange2(entry) ? entry.modifiedUri ?? entry.uri : entry.modifiedUri,
         state: 1 /* Accepted */,
         kind: "reference",
@@ -3831,8 +3836,11 @@ var ChatInputPart = class extends Disposable {
       const buttonLabel = files === 1 ? localize(12493, null) : localize(12492, null, files);
       button.label = buttonLabel;
       button.element.setAttribute("aria-label", localize(12491, null, buttonLabel, added, removed));
-      this._workingSetLinesAddedSpan.value.textContent = `+${added}`;
-      this._workingSetLinesRemovedSpan.value.textContent = `-${removed}`;
+      const hasLineCounts = added > 0 || removed > 0;
+      this._workingSetLinesAddedSpan.value.textContent = hasLineCounts ? `+${added}` : "";
+      this._workingSetLinesRemovedSpan.value.textContent = hasLineCounts ? `-${removed}` : "";
+      this._workingSetLinesAddedSpan.value.style.display = hasLineCounts ? "" : "none";
+      this._workingSetLinesRemovedSpan.value.style.display = hasLineCounts ? "" : "none";
       this.setChatEditingSessionVisible(shouldShowEditingSession);
     }));
     const countsContainer = $(".working-set-line-counts");

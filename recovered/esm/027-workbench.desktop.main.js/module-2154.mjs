@@ -379,9 +379,11 @@ var CollapsibleListRenderer = class {
           if (!templateData.fileDiffsContainer || !templateData.addedSpan || !templateData.removedSpan) {
             return;
           }
-          templateData.addedSpan.textContent = `+${diffMeta.added}`;
-          templateData.removedSpan.textContent = `-${diffMeta.removed}`;
-          templateData.fileDiffsContainer.setAttribute("aria-label", localize(12045, null, diffMeta.added, diffMeta.removed));
+          const hasLineCounts = (diffMeta.added ?? 0) > 0 || (diffMeta.removed ?? 0) > 0;
+          templateData.addedSpan.textContent = hasLineCounts ? `+${diffMeta.added}` : "";
+          templateData.removedSpan.textContent = hasLineCounts ? `-${diffMeta.removed}` : "";
+          templateData.fileDiffsContainer.style.display = hasLineCounts ? "" : "none";
+          templateData.fileDiffsContainer.setAttribute("aria-label", hasLineCounts ? localize(12045, null, diffMeta.added, diffMeta.removed) : "");
         }
         templateData.label.element.querySelector(".monaco-icon-name-container")?.classList.add("modified");
       }
