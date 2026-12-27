@@ -1038,7 +1038,26 @@ export function createBlueprint({
     p.collapsed = cleanCollapsedIds(p.collapsed || []);
     for (const n of p.nodes) {
       n.messages = Array.isArray(n.messages) ? n.messages.map(normalizeMessage).filter(Boolean) : [];
-      n.files = Array.isArray(n.files) ? n.files : [];
+      if (n.readOnly) {
+        if (Array.isArray(n.files) && n.files.length) {
+          n.files = [];
+          recoveredOnBoot = true;
+        } else {
+          n.files = [];
+        }
+      } else if (Array.isArray(n.files)) {
+        const dedup = new Map();
+        for (const f of n.files) {
+          if (!f || typeof f.path !== 'string' || !f.path.trim()) continue;
+          const normAbs = path.resolve(f.path);
+          const dk = process.platform === 'win32' ? normAbs.toLowerCase() : normAbs;
+          dedup.set(dk, { ...f, path: normAbs });
+        }
+        if (dedup.size !== n.files.length) recoveredOnBoot = true;
+        n.files = [...dedup.values()];
+      } else {
+        n.files = [];
+      }
       n.tools = Array.isArray(n.tools) ? n.tools.filter(t => t && typeof t === 'object').map(t => ({ ...t, running: false })) : [];
       n.requestCount = Number(n.requestCount) || n.messages.filter(m => m.role === 'user').length || ((n.messages.length || n.lastAnswer) ? 1 : 0);
       n.skipped = n.skipped === true || n.enabled === false;
@@ -2225,21 +2244,30 @@ export function createBlueprint({
     const VISUAL_EXT_RE = /\.(?:html?|svg|png|jpe?g|gif|webp|bmp|ico|avif|mp3|wav|ogg|oga|m4a|flac|aac|opus|weba|mp4|webm|mov|m4v|pdf)$/i;
     const MEDIA_ASSET_EXT_RE = /\.(?:svg|png|jpe?g|gif|webp|bmp|ico|avif|mp3|wav|ogg|oga|m4a|flac|aac|opus|weba|mp4|webm|mov|m4v)$/i;
     const VISUAL_FILE_RE = /(?:^|[\s"'`([<：:=])((?:[a-zA-Z]:[\\/]|[^\s"'`<>|*?()（）]+?[\\/])?[^\s"'`<>|*?()（）]+?\.(?:html?|svg|png|jpe?g|gif|webp|bmp|ico|avif|mp3|wav|ogg|oga|m4a|flac|aac|opus|weba|mp4|webm|mov|m4v|pdf))(?=$|[\s"'`),，。；;:）\]>])/gi;
+    const CAN_PRODUCE_DISK_FILES_RE = /^(run_command|execute_bash|run_in_terminal|apply_patch|write_files?|create_file|edit_file|replace_file_content|multi_replace_file_content|present_files|generate_image|generate_video|generate_music|text_to_speech|speech_generate)$/i;
+    const normFileKey = (fp) => {
+      const norm = path.resolve(fp);
+      return process.platform === 'win32' ? norm.toLowerCase() : norm;
+    };
 
     const syncLiveFiles = () => {
       if (!roundFiles.size) return;
-      const mergedFiles = new Map((n.files || []).map(f => [f.path, f]));
-      for (const [fp, entry] of roundFiles) mergedFiles.set(fp, entry);
+      const mergedFiles = new Map();
+      for (const f of n.files || []) {
+        if (f?.path) mergedFiles.set(normFileKey(f.path), f);
+      }
+      for (const [fk, entry] of roundFiles) mergedFiles.set(fk, entry);
       n.files = [...mergedFiles.values()].slice(-48);
     };
 
     const recordFile = (absOrRel, action = '更新', added, removed) => {
+      if (readOnly) return;
       if (typeof absOrRel !== 'string' || !absOrRel.trim()) return;
-      const abs = path.isAbsolute(absOrRel) ? absOrRel : path.resolve(p.root, absOrRel);
+      const abs = path.resolve(p.root, absOrRel);
       const rel = path.relative(p.root, abs);
       if (!rel || rel === '..' || path.isAbsolute(rel) || rel.startsWith('..' + path.sep)) return;
       if (rel.startsWith('.blueprint' + path.sep) || rel.startsWith('.blueprint/')) return;
-      roundFiles.set(abs, {
+      roundFiles.set(normFileKey(abs), {
         path: abs,
         relPath: rel.replace(/\\/g, '/'),
         action,
@@ -2251,6 +2279,7 @@ export function createBlueprint({
     };
 
     const scanOutputVisualFiles = (rawText) => {
+      if (readOnly) return;
       const s = String(rawText || '').replace(/\\\\/g, '\\');
       if (!s || s.length > 60000) return;
       VISUAL_FILE_RE.lastIndex = 0;
@@ -2260,21 +2289,28 @@ export function createBlueprint({
         const cand = m[1];
         if (!cand || /^https?:\/\//i.test(cand)) continue;
         try {
-          const abs = path.isAbsolute(cand) ? cand : path.resolve(p.root, cand);
+          const abs = path.resolve(p.root, cand);
           const rel = path.relative(p.root, abs);
           if (!rel || rel === '..' || path.isAbsolute(rel) || rel.startsWith('..' + path.sep)) continue;
           if (rel.startsWith('.blueprint' + path.sep) || rel.startsWith('.blueprint/')) continue;
-          if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
-            if (!roundFiles.has(abs)) recordFile(abs, '产物');
-            hits++;
+          const fk = normFileKey(abs);
+          if (roundFiles.has(fk)) continue;
+          if (fs.existsSync(abs)) {
+            const st = fs.statSync(abs);
+            if (st.isFile() && st.mtimeMs >= runStartedAt - 2000) {
+              recordFile(abs, '产物');
+              hits++;
+            }
           }
         } catch {}
       }
     };
 
     const discoverHtmlAndSiblingAssets = () => {
+      if (readOnly || !roundFiles.size) return;
       const checkedDirs = new Set();
-      const htmlFiles = [...roundFiles.keys()].filter(fp => /\.html?$/i.test(fp));
+      const htmlFiles = [...roundFiles.values()].map(e => e.path).filter(fp => /\.html?$/i.test(fp));
+      if (!htmlFiles.length) return;
       const assetRefRe = /(?:src|href)\s*=\s*["']([^"'#?]+)["']|url\(\s*["']?([^"')#?]+)["']?\s*\)|["']([^"'#?]+\.(?:svg|png|jpe?g|gif|webp|bmp|ico|avif|mp3|wav|ogg|m4a|flac|aac|opus|mp4|webm|mov))["']/gi;
       for (const hf of htmlFiles.slice(0, 6)) {
         const dir = path.dirname(hf);
@@ -2290,7 +2326,7 @@ export function createBlueprint({
             const rawRef = (m[1] || m[2] || m[3] || '').trim();
             if (!rawRef || /^(?:https?:|data:|blob:|mailto:|javascript:|\/\/)/i.test(rawRef)) continue;
             const absRef = path.resolve(dir, rawRef);
-            if (VISUAL_EXT_RE.test(absRef) && !roundFiles.has(absRef) && fs.existsSync(absRef) && fs.statSync(absRef).isFile()) {
+            if (VISUAL_EXT_RE.test(absRef) && !roundFiles.has(normFileKey(absRef)) && fs.existsSync(absRef) && fs.statSync(absRef).isFile()) {
               recordFile(absRef, '素材');
               refCount++;
             }
@@ -2298,7 +2334,6 @@ export function createBlueprint({
         } catch {}
       }
       const mediaSubdirs = ['', 'assets', 'img', 'images', 'sprites', 'audio', 'sfx', 'sound', 'sounds', 'music', 'media'];
-      if (p.root) checkedDirs.add(p.root);
       let added = 0;
       for (const baseDir of checkedDirs) {
         for (const sub of mediaSubdirs) {
@@ -2310,10 +2345,10 @@ export function createBlueprint({
             if (added >= 16) break;
             if (!ent.isFile() || !MEDIA_ASSET_EXT_RE.test(ent.name)) continue;
             const abs = path.join(dir, ent.name);
-            if (roundFiles.has(abs)) continue;
+            if (roundFiles.has(normFileKey(abs))) continue;
             try {
               const st = fs.statSync(abs);
-              if (st.mtimeMs >= runStartedAt - 10000) {
+              if (st.mtimeMs >= runStartedAt - 2000) {
                 recordFile(abs, '素材');
                 added++;
               }
@@ -2453,7 +2488,10 @@ export function createBlueprint({
           } else if (d.name) {
             liveTools.set(id || randomUUID(), { id, name: text(d.name, 90), running: false, error: isErr, errorMessage: errMsg, ms });
           }
-          if (!isErr) scanOutputVisualFiles(d.text || d.output || '');
+          const finishedToolName = String(prev?.name || d.name || '').trim();
+          if (!isErr && !readOnly && CAN_PRODUCE_DISK_FILES_RE.test(finishedToolName)) {
+            scanOutputVisualFiles(d.text || d.output || '');
+          }
           const activeTool = [...liveTools.values()].reverse().find(t => t.running);
           n.currentActivity = activeTool ? (activeTool.detail || `调用 ${activeTool.name}`) : (prev?.detail ? `刚完成：${prev.detail}` : '');
           n.tools = [...liveTools.values()].slice(-24).map(({ name: nm, detail: dt, running, error, errorMessage, ms: durMs }) => ({ name: nm, ...(dt ? { detail: dt } : {}), running, error, ...(errorMessage ? { errorMessage } : {}), ms: durMs }));
@@ -2491,8 +2529,10 @@ export function createBlueprint({
         }
         for (const t of liveTools.values()) t.running = false;
         n.tools = [...liveTools.values()].slice(-24).map(({ name: nm, detail: dt, running, error: errFlag, errorMessage, ms }) => ({ name: nm, ...(dt ? { detail: dt } : {}), running, error: errFlag, ...(errorMessage ? { errorMessage } : {}), ms }));
-        if (typeof answer === 'string' && answer) scanOutputVisualFiles(answer);
-        discoverHtmlAndSiblingAssets();
+        if (!readOnly) {
+          if (typeof answer === 'string' && answer) scanOutputVisualFiles(answer);
+          discoverHtmlAndSiblingAssets();
+        }
         syncLiveFiles();
         delete n.currentActivity;
 

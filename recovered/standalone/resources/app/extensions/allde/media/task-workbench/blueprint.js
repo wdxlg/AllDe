@@ -71,14 +71,16 @@ window.mountBlueprint = function (api) {
 
   const VISUAL_ORDER = { html: 0, audio: 1, video: 2, image: 3, pdf: 4 };
   function visualFilesOf(n) {
-    if (!n || !Array.isArray(n.files) || !UC?.detectVisualKind) return [];
+    if (!n || n.readOnly || !Array.isArray(n.files) || !UC?.detectVisualKind) return [];
     const seen = new Set();
     const out = [];
     for (const f of n.files) {
-      if (!f?.path || seen.has(f.path)) continue;
+      if (!f?.path || f.action === '删除') continue;
+      const normKey = String(f.path).replace(/\\/g, '/').toLowerCase();
+      if (seen.has(normKey)) continue;
       const meta = UC.detectVisualKind(f.path);
       if (!meta) continue;
-      seen.add(f.path);
+      seen.add(normKey);
       out.push({ ...f, meta });
     }
     out.sort((a, b) => (VISUAL_ORDER[a.meta.kind] ?? 9) - (VISUAL_ORDER[b.meta.kind] ?? 9));

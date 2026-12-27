@@ -2645,6 +2645,14 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     const UC = window.AllDeUnifiedCanvas;
     const byKey = new Map();
     const norm = s => String(s || '').trim().toLowerCase();
+    const normArtifactKey = p => String(p || '').replace(/\\/g, '/').toLowerCase();
+    const isArtifactProducerEvent = ev => {
+      if (!ev || ev.status === 'error' || ev.status === 'failed') return false;
+      const t = String(ev.tool || '').trim().toLowerCase();
+      if (/^(delete_file|remove_file|rm)$/i.test(t)) return false;
+      if (ev.kind === 'file') return true;
+      return /^(apply_patch|write_files?|edit_file|create_file|replace_file_content|multi_replace_file_content|present_files)$/i.test(t);
+    };
     const ensureBucket = k => {
       if (!byKey.has(k)) byKey.set(k, { text: '', active: false, error: false, artifacts: [], seenPaths: new Set() });
       return byKey.get(k);
@@ -2682,11 +2690,12 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
         if (label && !b.text) b.text = label;
         if (ev.status === 'running' || ev.status === 'in_progress') b.active = true;
         if (ev.status === 'error' || ev.status === 'failed') b.error = true;
-        if (UC?.detectVisualKind) {
+        if (UC?.detectVisualKind && isArtifactProducerEvent(ev)) {
           for (const p of paths) {
             const rp = resolveArtifactPath(p, ev.project);
-            if (!rp || b.seenPaths.has(rp.toLowerCase()) || !UC.detectVisualKind(rp)) continue;
-            b.seenPaths.add(rp.toLowerCase());
+            const rk = normArtifactKey(rp);
+            if (!rp || b.seenPaths.has(rk) || !UC.detectVisualKind(rp)) continue;
+            b.seenPaths.add(rk);
             b.artifacts.push({ path: rp, updatedAt: ev.at || 0, title: rp.replace(/\\/g, '/').split('/').pop() || rp });
           }
         }
@@ -2694,15 +2703,17 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     }
     if (UC?.detectVisualKind) {
       for (const chg of snap?.changes || []) {
+        if (!chg || chg.lastStatus === 'error' || /^(delete_file|remove_file|rm)$/i.test(String(chg.tool || ''))) continue;
         const rp = resolveArtifactPath(chg?.path, chg?.project);
         if (!rp || !UC.detectVisualKind(rp)) continue;
+        const rk = normArtifactKey(rp);
         for (const rawAi of chg.ais || []) {
           const sAi = String(rawAi || '');
           const keys = [sAi, sAi.replace(/^member:/, ''), norm(aiNameOf(sAi))].filter(Boolean);
           for (const k of keys) {
             const b = ensureBucket(k);
-            if (b.seenPaths.has(rp.toLowerCase())) continue;
-            b.seenPaths.add(rp.toLowerCase());
+            if (b.seenPaths.has(rk)) continue;
+            b.seenPaths.add(rk);
             b.artifacts.push({ path: rp, updatedAt: chg.at || 0, title: rp.replace(/\\/g, '/').split('/').pop() || rp });
           }
         }
@@ -2718,7 +2729,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
       if (!box) continue;
       if (!nodePosMap[k]) nodePosMap[k] = box;
       for (const art of b.artifacts) {
-        const vkey = `${k}::${art.path}`;
+        const vkey = `${k}::${normArtifactKey(art.path)}`;
         if (seenVisual.has(vkey)) continue;
         seenVisual.add(vkey);
         visualItems.push({ key: vkey, nodeId: k, nodeName: aiNameOf('member:' + k) || k, path: art.path, title: art.title, updatedAt: art.updatedAt });
