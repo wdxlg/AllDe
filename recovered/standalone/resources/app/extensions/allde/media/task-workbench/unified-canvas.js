@@ -6811,6 +6811,24 @@
       }
 
       // 2) 再保留已自动定位且无碰撞的卡片与分组，彻底杜绝周期刷新导致位置乱跳
+      const primaryOwnerOf = (item) => {
+        if (item?.nodeId && lastNodePos[item.nodeId]) return item.nodeId;
+        const ids = Array.isArray(item?.nodeIds) ? item.nodeIds : [];
+        for (const nid of ids) if (lastNodePos[nid]) return nid;
+        return '';
+      };
+      const anchorForCard = (item, cardW) => {
+        const ownerId = primaryOwnerOf(item);
+        const np = ownerId ? lastNodePos[ownerId] : null;
+        if (!np) return null;
+        const nw = np.w || NODE_W;
+        const nh = np.h || NODE_H;
+        return {
+          ownerId,
+          x: Math.round(np.x + nw * 0.5 - cardW * 0.5),
+          y: Math.round(np.y + nh + 34)
+        };
+      };
       for (const band of bands) {
         for (const blk of band.blocks) {
           if (lockedBlocks.has(blk)) continue;
@@ -6818,7 +6836,9 @@
             const k = blk.rec.item.key;
             if (hiddenKeys.has(k)) continue;
             const g = layout.get(k);
-            if (g) {
+            const curOwnerId = primaryOwnerOf(blk.rec.item);
+            const ownerChanged = Boolean(curOwnerId && g?.anchorNodeId && g.anchorNodeId !== curOwnerId);
+            if (g && !ownerChanged) {
               const curRect = { x: g.x, y: g.y, w: g.w, h: collapsedKeys.has(k) ? COLLAPSED_H : g.h };
               if (!occupiedRects.some(r => rectsOverlap(curRect, r, 6))) {
                 occupiedRects.push(curRect);
@@ -6904,8 +6924,11 @@
               const cardW = rootBlk.rec.meta.w;
               const cardH = rootBlk.rec.meta.h;
               const effH = collapsedKeys.has(rootKey) ? COLLAPSED_H : cardH;
-              rootRect = findCleanSlot(cardW, effH, shelfLeft, bandY);
-              layout.set(rootKey, { x: rootRect.x, y: rootRect.y, w: cardW, h: cardH });
+              const anc = anchorForCard(rootBlk.rec.item, cardW);
+              const startX = anc ? anc.x : shelfLeft;
+              const startY = anc ? anc.y : bandY;
+              rootRect = findCleanSlot(cardW, effH, startX, startY, startX, MAX_ROW_W);
+              layout.set(rootKey, { x: rootRect.x, y: rootRect.y, w: cardW, h: cardH, anchorNodeId: anc?.ownerId || '' });
             }
           }
           const anchorX = rootRect ? rootRect.x + rootRect.w + SIDE_GAP : shelfLeft;
@@ -6968,13 +6991,20 @@
               const cardW = prevEntry?.naturalW || meta.w;
               const cardH = prevEntry?.naturalH || meta.h;
               const effH = collapsedKeys.has(key) ? COLLAPSED_H : cardH;
+              const anc = anchorForCard(normalized, cardW);
+              if (anc) {
+                const placed = findCleanSlot(cardW, effH, anc.x, anc.y, anc.x, MAX_ROW_W);
+                layout.set(key, { x: placed.x, y: placed.y, w: cardW, h: cardH, anchorNodeId: anc.ownerId });
+                rowMaxH = Math.max(rowMaxH, placed.h);
+                continue;
+              }
               if (curX > shelfLeft && (curX - shelfLeft) + cardW > MAX_ROW_W) {
                 rowY = Math.round(rowY + Math.max(rowMaxH, effH) + GAP_Y);
                 curX = shelfLeft;
                 rowMaxH = 0;
               }
               const placed = findCleanSlot(cardW, effH, curX, rowY);
-              layout.set(key, { x: placed.x, y: placed.y, w: cardW, h: cardH });
+              layout.set(key, { x: placed.x, y: placed.y, w: cardW, h: cardH, anchorNodeId: '' });
               curX = placed.x + placed.w + GAP_X;
               rowY = placed.y;
               rowMaxH = Math.max(rowMaxH, placed.h);

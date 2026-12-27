@@ -1454,8 +1454,16 @@ export function createBlueprint({
     if (!p || !n) return '';
     const hasHistory = (Number(n.requestCount) || 0) > 0 || (n.messages && n.messages.length > 0);
     if (n.state === 'paused' && hasHistory) return '继续';
-    if (!hasHistory) {
-      return text(n.task || (p.nodes.length === 1 ? p.goal : '') || `开始执行 ${n.number}「${n.name}」`, 8000);
+    if (!hasHistory || n.state === 'ready') {
+      const base = text(n.task || (p.nodes.length === 1 ? p.goal : '') || `开始执行 ${n.number}「${n.name}」`, 8000);
+      const pendingNotes = !hasHistory
+        ? (n.notes || []).filter(nt => nt && nt.direction === 'in' && nt.text)
+        : [];
+      if (pendingNotes.length) {
+        const noteBlock = pendingNotes.slice(-8).map(nt => `- 来自 ${nt.peerNumber || ''}「${nt.peerName || ''}」：${nt.text}`).join('\n');
+        return text(`${base}\n\n【上游/同图节点留给你的纸条】\n${noteBlock}`, 10000);
+      }
+      return base;
     }
     return '';
   }
@@ -1812,6 +1820,10 @@ export function createBlueprint({
         }
       });
     };
+    if (!isNodeBusy(toNode.id) && toNode.state === 'ready' && !wantReply && !isReplyBack) {
+      // 目标节点尚未启动正式任务且无需回话：纸条已写入 toNode.notes，待其正式启动任务时自动附带，不提前唤醒
+      return;
+    }
     if (isNodeBusy(toNode.id)) {
       const q = queuedNotesByNodeKey.get(k) || [];
       q.push({ dispatchNow });
@@ -2074,6 +2086,7 @@ export function createBlueprint({
         }].slice(-60);
 
         const targetBusy = active.has(target.id);
+        const deferredUntilStart = !targetBusy && target.state === 'ready' && !wantReply;
         deliverOrQueueNote(p, {
           fromNode: n,
           toNode: target,
@@ -2090,7 +2103,9 @@ export function createBlueprint({
         } catch {}
 
         return {
-          text: `纸条已${targetBusy ? '放入队列（对方忙完即读）' : '送达并唤醒'} ${target.number}「${target.name}」${wantReply ? '；对方答复后会自动回传给你' : ''}${hopNote}。`,
+          text: deferredUntilStart
+            ? `纸条已留给 ${target.number}「${target.name}」（对方尚未启动正式任务，启动时会自动附带阅读）${hopNote}。`
+            : `纸条已${targetBusy ? '放入队列（对方忙完即读）' : '送达并唤醒'} ${target.number}「${target.name}」${wantReply ? '；对方答复后会自动回传给你' : ''}${hopNote}。`,
           isError: false
         };
       } catch (err) {
@@ -2234,12 +2249,13 @@ export function createBlueprint({
     if (request?.modelConfiguration && typeof request.modelConfiguration === 'object' && !Array.isArray(request.modelConfiguration)) {
       n.modelConfig = { ...request.modelConfiguration };
     }
-    if (!isUpdateResume) invalidateDownstreamFor(p, n);
-
     const collabMember = n.collabMemberId ? resolveCollabMember(n.collabMemberId) : null;
     const now = Date.now();
     const peerFromPending = pendingPeerByNodeKey.get(key) || null;
     if (peerFromPending) pendingPeerByNodeKey.delete(key);
+    const prevState = n.state;
+    const isPeerNoteOnUnstarted = Boolean(peerFromPending && (prevState === 'ready' || prevState === 'paused'));
+    if (!isUpdateResume && !isPeerNoteOnUnstarted) invalidateDownstreamFor(p, n);
 
     const hasPriorTurns = (Number(n.requestCount) || 0) >= 1 || Boolean(n.messages?.length);
     if (!isUpdateResume && !peerFromPending && hasPriorTurns && readsIn(p, n) && DIRECT_EXEC_PROMPT_RE.test(String(request?.prompt || '').trim())) {
@@ -2256,7 +2272,7 @@ export function createBlueprint({
     const readOnly = readsIn(p, n);
     const permissionMode = nodeSessionConfig(p, n).perm?.mode || (readOnly ? 'readonly' : 'ask');
 
-    active.set(n.id, { projectId: p.id, readOnly, started: now, peerMeta: peerFromPending });
+    active.set(n.id, { projectId: p.id, readOnly, started: now, peerMeta: peerFromPending, prevState });
     launching.delete(n.id);
     if (!isUpdateResume) p.runSeq = (Number(p.runSeq) || 0) + 1;
     p.lastRequestStarted = now;
@@ -2660,12 +2676,16 @@ export function createBlueprint({
         const finishedJob = active.get(n.id);
         active.delete(n.id);
 
+        const wasPeerNoteOnUnstarted = Boolean(finishedJob?.peerMeta && (finishedJob.prevState === 'ready' || finishedJob.prevState === 'paused'));
         if (canceled) {
-          n.state = 'paused';
+          n.state = wasPeerNoteOnUnstarted ? finishedJob.prevState : 'paused';
           n.error = '';
         } else if (error) {
           n.state = 'error';
           n.error = text(error, 1400);
+        } else if (wasPeerNoteOnUnstarted) {
+          n.state = finishedJob.prevState;
+          n.error = '';
         } else {
           n.state = 'done';
           n.error = '';
@@ -2736,9 +2756,13 @@ export function createBlueprint({
 
         if (!disposed && !canceled) {
           const drained = drainQueuedNotes(p, n);
-          if (!drained && n.state === 'done') {
-            scheduleAutoNodes(p);
-            syncWorkItemOnBlueprintComplete(p);
+          if (!drained) {
+            if (n.state === 'done') {
+              scheduleAutoNodes(p);
+              syncWorkItemOnBlueprintComplete(p);
+            } else if (wasPeerNoteOnUnstarted && n.state === 'ready' && readyIn(p, n)) {
+              scheduleAutoNodes(p);
+            }
           }
         }
       }

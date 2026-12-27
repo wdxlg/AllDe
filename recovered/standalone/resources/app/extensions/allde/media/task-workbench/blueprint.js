@@ -128,41 +128,118 @@ window.mountBlueprint = function (api) {
   function projectVisualArtifacts() {
     const list = nodes();
     const dirLatestTs = new Map();
+    const dirTouchedNodes = new Map();
     for (const n of list) {
+      if (n.readOnly) continue;
       for (const f of n.files || []) {
-        if (!f?.path || !f.updatedAt) continue;
+        if (!f?.path || f.action === '删除') continue;
         const norm = String(f.path).replace(/\\/g, '/').toLowerCase();
+        const nonTest = isPreviewableVisualFile(f) || (!NON_PREVIEW_DIR_RE.test(String(f.relPath || f.path).replace(/\\/g, '/')) && !NON_PREVIEW_DIR_RE.test(norm));
         let idx = norm.lastIndexOf('/');
         while (idx > 0) {
           const dir = norm.slice(0, idx);
-          const prev = dirLatestTs.get(dir) || 0;
-          if (f.updatedAt > prev) dirLatestTs.set(dir, f.updatedAt);
+          if (f.updatedAt) {
+            const prev = dirLatestTs.get(dir) || 0;
+            if (f.updatedAt > prev) dirLatestTs.set(dir, f.updatedAt);
+          }
+          if (nonTest) {
+            let set = dirTouchedNodes.get(dir);
+            if (!set) { set = new Set(); dirTouchedNodes.set(dir, set); }
+            set.add(n.id);
+          }
           idx = dir.lastIndexOf('/');
         }
       }
     }
-    const out = [];
+    // 计算每个节点的拓扑深度，用于把同目录 HTML 成果挂靠到最下游已执行/正在执行的节点上
+    const depthMemo = new Map();
+    const depthOf = (id, seen = new Set()) => {
+      if (depthMemo.has(id)) return depthMemo.get(id);
+      if (seen.has(id)) return 0;
+      seen.add(id);
+      const nd = find(id);
+      const d = nd && nd.deps?.length ? Math.max(...nd.deps.map(depId => depthOf(depId, seen) + 1)) : 0;
+      depthMemo.set(id, d);
+      return d;
+    };
+    const descendantsOf = (rootId) => {
+      const res = new Set();
+      const q = [rootId];
+      while (q.length) {
+        const cur = q.shift();
+        for (const nd of list) {
+          if (res.has(nd.id) || nd.readOnly || nd.skipped) continue;
+          if ((nd.deps || []).includes(cur)) {
+            res.add(nd.id);
+            q.push(nd.id);
+          }
+        }
+      }
+      return res;
+    };
+    const byNormPath = new Map();
     for (const n of list) {
       for (const f of visualFilesOf(n)) {
+        const norm = String(f.path).replace(/\\/g, '/').toLowerCase();
         let effUpdatedAt = f.updatedAt || 0;
+        const ownerIdSet = new Set([n.id]);
         if (f.meta?.kind === 'html') {
-          const norm = String(f.path).replace(/\\/g, '/').toLowerCase();
           const slash = norm.lastIndexOf('/');
           const dir = slash > 0 ? norm.slice(0, slash) : '';
           if (dir && (dirLatestTs.get(dir) || 0) > effUpdatedAt) {
             effUpdatedAt = dirLatestTs.get(dir);
           }
+          const touched = dir ? dirTouchedNodes.get(dir) : null;
+          const desc = descendantsOf(n.id);
+          // 找出同目录参与产出或位于下游且已运行/已完成的节点，让成果直接挂到最下游执行节点
+          const candidates = [];
+          for (const nd of list) {
+            if (nd.readOnly || nd.skipped) continue;
+            const isSelf = nd.id === n.id;
+            const isTouched = Boolean(touched?.has(nd.id));
+            const isActiveDesc = desc.has(nd.id) && (nd.state === 'running' || nd.state === 'done');
+            if (isSelf || isTouched || isActiveDesc) {
+              candidates.push(nd);
+            }
+          }
+          if (candidates.length) {
+            candidates.sort((a, b) => (depthOf(b.id) - depthOf(a.id)) || ((b.lastRequestEnded || b.started || 0) - (a.lastRequestEnded || a.started || 0)));
+            const lead = candidates[0];
+            ownerIdSet.add(lead.id);
+          }
         }
-        out.push({
-          key: `${n.id}::${f.path}`,
-          nodeId: n.id,
-          nodeName: displayNameOf(n),
-          path: f.path,
-          title: baseName(f.relPath || f.path),
-          kind: f.meta?.kind || '',
-          updatedAt: effUpdatedAt
-        });
+        const prev = byNormPath.get(norm);
+        if (!prev) {
+          byNormPath.set(norm, {
+            path: f.path,
+            title: baseName(f.relPath || f.path),
+            kind: f.meta?.kind || '',
+            updatedAt: effUpdatedAt,
+            ownerIdSet
+          });
+        } else {
+          if (effUpdatedAt > prev.updatedAt) prev.updatedAt = effUpdatedAt;
+          for (const oid of ownerIdSet) prev.ownerIdSet.add(oid);
+        }
       }
+    }
+    const out = [];
+    for (const rec of byNormPath.values()) {
+      const ownerList = [...rec.ownerIdSet].map(id => find(id)).filter(Boolean);
+      ownerList.sort((a, b) => (depthOf(b.id) - depthOf(a.id)) || ((b.lastRequestEnded || b.started || 0) - (a.lastRequestEnded || a.started || 0)));
+      const primary = ownerList[0];
+      if (!primary) continue;
+      out.push({
+        key: `${primary.id}::${rec.path}`,
+        nodeId: primary.id,
+        nodeName: displayNameOf(primary),
+        nodeIds: ownerList.map(x => x.id),
+        nodeNames: ownerList.map(x => displayNameOf(x)),
+        path: rec.path,
+        title: rec.title,
+        kind: rec.kind,
+        updatedAt: rec.updatedAt
+      });
     }
     out.sort((a, b) => (VISUAL_ORDER[a.kind] ?? 9) - (VISUAL_ORDER[b.kind] ?? 9) || (b.updatedAt - a.updatedAt));
     return out;
@@ -1590,15 +1667,6 @@ window.mountBlueprint = function (api) {
       }
     };
   }
-  if (ui('preview-result')) {
-    ui('preview-result').onclick = () => {
-      const visuals = projectVisualArtifacts();
-      const primary = visuals[0];
-      if (!primary) { toast('当前蓝图暂无可预览的可视化产物'); return; }
-      stage?.focusVisualArtifact?.(primary.key);
-      if (richHost?.preview) richHost.preview(primary.path);
-    };
-  }
   ui('stop-all').onclick = () => {
     if (running()) void send('pause');
     else void send('resume');
@@ -2172,7 +2240,6 @@ window.mountBlueprint = function (api) {
   let prevGraphShape = '';
   let prevProjectPhase = '';
   let prevVisualCount = 0;
-  let autoFocusedDoneKey = '';
 
   function receive(data) {
     if (!data || (state && data.revision < state.revision)) return;
@@ -2271,7 +2338,6 @@ window.mountBlueprint = function (api) {
 
     const projectVisuals = projectVisualArtifacts();
     const visualAppeared = !switched && prevVisualCount === 0 && projectVisuals.length > 0;
-    const justCompleted = !switched && prevProjectPhase && prevProjectPhase !== 'done' && phase === 'done';
     prevProjectPhase = phase;
     prevVisualCount = projectVisuals.length;
 
@@ -2287,14 +2353,6 @@ window.mountBlueprint = function (api) {
     } else {
       stage.draw();
       if (shapeExpanded || visualAppeared) fitSoon();
-      if (justCompleted && projectVisuals.length > 0 && !isStandaloneNode) {
-        const doneKey = `${project.id}::${project.runSeq || 0}`;
-        if (autoFocusedDoneKey !== doneKey) {
-          autoFocusedDoneKey = doneKey;
-          const primary = projectVisuals[0];
-          requestAnimationFrame(() => { stage?.focusVisualArtifact?.(primary.key); });
-        }
-      }
     }
 
     const done = nodes().filter(n => n.state === 'done').length;
@@ -2360,16 +2418,6 @@ window.mountBlueprint = function (api) {
       const runLabel = done > 0 ? `继续执行 (${readyNodes.length})` : (readyNodes.length > 1 ? `开始执行 (${readyNodes.length})` : '开始执行');
       set('run', runLabel);
       ui('run').title = `并行启动 ${readyNodes.length} 个已就绪节点`;
-    }
-    const previewResBtn = ui('preview-result');
-    if (previewResBtn) {
-      const primary = projectVisuals[0] || null;
-      previewResBtn.hidden = !primary || isStandaloneNode;
-      if (primary) {
-        const emphasize = phase === 'done' && !showRunBtn;
-        previewResBtn.className = `wk-btn ${emphasize ? 'primary' : 'ghost'} sm`;
-        previewResBtn.title = `聚焦并打开预览：${primary.title}`;
-      }
     }
 
     detail();
