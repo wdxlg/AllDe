@@ -736,15 +736,18 @@ export function registerAutomationWorkbench(context,bridge,output){
     const dm=String(ch).startsWith('dm:');
     if(dm){
       const raw=String(ch).slice(3),ag=teamAgents(id).find(a=>a.id===raw||a.memberId===raw);
-      return ag?`私聊 ${ag.name}（输入消息、/ 斜杠命令或 @ 引用上下文）…`:'输入消息…';
+      return ag?`私聊 ${ag.name}…`:'输入消息…';
     }
+    const names=collabPinnedMentions(id,ch);
+    if(names.length)return `${names.map(n=>'@'+n).join(' ')} …`;
+    return '发给团队…';
+  }
+  function collabPinnedMentions(id,ch){
+    if(String(ch).startsWith('sub:')||String(ch).startsWith('dm:'))return [];
     const pinned=pinnedTargetsByKey.get(id+'|'+ch)||[];
-    if(pinned.length){
-      const ags=teamAgents(id);
-      const names=pinned.map(pid=>ags.find(a=>a.id===pid||a.memberId===pid)?.name).filter(Boolean);
-      if(names.length)return `已固定 ${names.map(n=>'@'+n).join(' ')} 回复（全员可见，再点上方头像取消）…`;
-    }
-    return '发给团队（全员可见，点击上方头像可固定 @ 指定成员回复）…';
+    if(!pinned.length)return [];
+    const ags=teamAgents(id);
+    return pinned.map(pid=>ags.find(a=>a.id===pid||a.memberId===pid)?.name).filter(Boolean);
   }
   // collab-avatar-20261224: 原生聊天里成员发言头部的小头像（自定义头像裁成圆形，没设的用与画布一致的颜色 + 首字），写成 svg 文件引用
   const COLLAB_AV_PALETTE=['#4f8cff','#22b8a6','#f0a030','#e0607e','#9b7bf2','#4cbb5e','#e07a3c','#3fa7d6'];
@@ -2525,8 +2528,11 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
         const key=`collab:${id}:${ch}`;
         // slot-geometry-20261224: 拖动/缩放时同一会话只改位置，不再每帧读整份会话文件、整包传给界面
         const memo=collabSlotMemo.get(pk);
-        if(memo&&memo.key===key&&!input.focus&&Date.now()-memo.at<5000&&bridge.collabChat.geometry){
-          const fast=await bridge.collabChat.geometry({panelKey:pk,key,box:input.box,modalBlocked:input.modalBlocked===true,placeholder:memo.placeholder});
+        const slotPlaceholder=collabSessionPlaceholder(id,ch);
+        const slotPinnedMentions=collabPinnedMentions(id,ch);
+        const slotPinnedSig=slotPinnedMentions.join('\u0000');
+        if(memo&&memo.key===key&&!input.focus&&memo.placeholder===slotPlaceholder&&memo.pinnedSig===slotPinnedSig&&Date.now()-memo.at<5000&&bridge.collabChat.geometry){
+          const fast=await bridge.collabChat.geometry({panelKey:pk,key,box:input.box,modalBlocked:input.modalBlocked===true,placeholder:memo.placeholder,pinnedMentions:slotPinnedMentions});
           if(fast)return {ok:true};
         }
         const team=teamLoad(id);
@@ -2542,7 +2548,6 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
           }
         }
         const legacyRoot=team.chatRoots?.[ch]||void 0;
-        const slotPlaceholder=collabSessionPlaceholder(id,ch);
         const ok=await bridge.collabChat.layout({
           panelKey:pk,
           key,
@@ -2554,9 +2559,10 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
           model:dmModel,
           modelConfig:dmModelConfig,
           serializedData:readCollabSessionDataOrSeed(id,ch),
-          placeholder:slotPlaceholder
+          placeholder:slotPlaceholder,
+          pinnedMentions:slotPinnedMentions
         });
-        if(ok)collabSlotMemo.set(pk,{key,placeholder:slotPlaceholder,at:Date.now()});else collabSlotMemo.delete(pk);
+        if(ok)collabSlotMemo.set(pk,{key,placeholder:slotPlaceholder,pinnedSig:slotPinnedSig,at:Date.now()});else collabSlotMemo.delete(pk);
         return {ok:!!ok};
       }
       case 'teamPinTargets':{
@@ -2566,6 +2572,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
         const pk=id+'|'+ch;
         if(clean.length)pinnedTargetsByKey.set(pk,clean);
         else pinnedTargetsByKey.delete(pk);
+        collabSlotMemo.clear();
         postAll();
         return {ok:true,targets:clean};
       }

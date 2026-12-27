@@ -480,6 +480,17 @@ function mountBlueprintEditor(accessor, webview, mountOpts) {
             options3.storeToHistory = false;
           }
         }
+        if (isCollabPanel && !isEmpty && Array.isArray(active.pinnedMentions) && active.pinnedMentions.length && !widget.viewModel?.editing && !options3?.preserveInput) {
+          const baseText = String(options3?.overrideQueryText ?? inputValue2 ?? rawText ?? "");
+          const missing = active.pinnedMentions.filter((name) => {
+            const esc = String(name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            return !new RegExp(`(^|\\s)@${esc}(?=$|[\\s,，。.:：;；!！?？])`).test(baseText);
+          });
+          if (missing.length && options3 && typeof options3 === "object") {
+            const prefix = missing.map((n) => "@" + n).join(" ");
+            options3.overrideQueryText = baseText.trim() ? `${prefix} ${baseText.trimStart()}` : prefix;
+          }
+        }
         return false;
       }
     });
@@ -582,6 +593,41 @@ function mountBlueprintEditor(accessor, webview, mountOpts) {
       host.style.display = "none";
       host.style.pointerEvents = "none";
     };
+    const syncCollabPinnedMentions = (draftObj, nextMentions, prevMentions) => {
+      if (!isCollabPanel) return;
+      const cur = typeof widget.getInput === "function" ? String(widget.getInput() ?? "") : "";
+      const known = [...new Set([...(Array.isArray(prevMentions) ? prevMentions : []), ...nextMentions].map((s) => String(s || "").trim()).filter(Boolean))];
+      let rest = cur;
+      if (known.length) {
+        const sorted = [...known].sort((a, b) => b.length - a.length);
+        let changed = true;
+        while (changed) {
+          changed = false;
+          for (const name of sorted) {
+            const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            const m = rest.match(new RegExp(`^\\s*@${esc}(?:\\s+|$)`));
+            if (m) {
+              rest = rest.slice(m[0].length);
+              changed = true;
+              break;
+            }
+          }
+        }
+      }
+      const prefix = nextMentions.length ? nextMentions.map((n) => "@" + n).join(" ") + " " : "";
+      const nextVal = rest.trim() ? `${prefix}${rest}` : prefix;
+      if (nextVal !== cur) {
+        widget.setInput(nextVal);
+        const edModel = widget.inputEditor?.getModel?.();
+        if (edModel) {
+          const lastLine = edModel.getLineCount();
+          const lastCol = edModel.getLineMaxColumn(lastLine);
+          widget.inputEditor.setPosition({ lineNumber: lastLine, column: lastCol });
+        }
+      }
+      draftObj.pinnedMentions = nextMentions;
+      draftObj.pinnedSig = nextMentions.join("\u0000");
+    };
     const layout = async spec => {
       const mySeq = ++layoutSeq;
       if (!spec?.box) { hide(); return; }
@@ -592,6 +638,10 @@ function mountBlueprintEditor(accessor, webview, mountOpts) {
       const nextPlaceholder = typeof spec.placeholder === "string" && spec.placeholder
         ? spec.placeholder
         : (isNode ? "输入消息、@引用上下文，或直接回车…" : "描述蓝图目标，或添加上下文…");
+      const nextPinnedMentions = isCollabPanel && Array.isArray(spec.pinnedMentions)
+        ? spec.pinnedMentions.map((s) => String(s || "").trim()).filter(Boolean)
+        : [];
+      const nextPinnedSig = nextPinnedMentions.join("\u0000");
       // Fast synchronous path for pure geometry / cutout / modalBlocked updates on the already-active session.
       // Avoids an async executeCommand round-trip so webview hover tooltips and menus never clip or lag.
       if (isNode && active && active.slot === "node" && active.key === key && active.bound
@@ -599,6 +649,7 @@ function mountBlueprintEditor(accessor, webview, mountOpts) {
         && widget.viewModel?.model === active.ref.object
         && !spec.focus
         && active.placeholder === nextPlaceholder
+        && (!isCollabPanel || active.pinnedSig === nextPinnedSig)
         && (!root || active.nodeEntry?.root === root)
         && (!config || active.nodeEntry?.configSig === JSON.stringify(config))
         && (!model?.vendor || !model?.id || active.nodeEntry?.modelKey === model.vendor + ":" + model.id)
@@ -709,13 +760,26 @@ function mountBlueprintEditor(accessor, webview, mountOpts) {
         draft.placeholder = nextPlaceholder;
         widget.setInputPlaceholder(nextPlaceholder);
         widget.inputEditor?.updateOptions?.({ placeholder: nextPlaceholder });
+        if (isCollabPanel) {
+          if (draft.pinnedSig !== nextPinnedSig) {
+            syncCollabPinnedMentions(draft, nextPinnedMentions, draft.pinnedMentions);
+          } else {
+            draft.pinnedMentions = nextPinnedMentions;
+            draft.pinnedSig = nextPinnedSig;
+          }
+        }
         controls.ocMountInputChips();
         controls.ocRefreshWorkspaceUi(true);
         applyPendingSlotUi(widget, key);
-      } else if (draft.placeholder !== nextPlaceholder) {
-        draft.placeholder = nextPlaceholder;
-        widget.setInputPlaceholder(nextPlaceholder);
-        widget.inputEditor?.updateOptions?.({ placeholder: nextPlaceholder });
+      } else {
+        if (draft.placeholder !== nextPlaceholder) {
+          draft.placeholder = nextPlaceholder;
+          widget.setInputPlaceholder(nextPlaceholder);
+          widget.inputEditor?.updateOptions?.({ placeholder: nextPlaceholder });
+        }
+        if (isCollabPanel && draft.pinnedSig !== nextPinnedSig) {
+          syncCollabPinnedMentions(draft, nextPinnedMentions, draft.pinnedMentions);
+        }
       }
       if (model && draft.model !== model.vendor + ":" + model.id && !draft.ref.object.requestInProgress.get()) {
         const selected = widget.input.getModels().find(m => m.metadata.vendor === model.vendor && m.metadata.id === model.id) ?? buildBlueprintOfflineModelStub(model);

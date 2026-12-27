@@ -2056,13 +2056,15 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     if(!data?.workspaceId||!isGroupCh(channel))return;
     const k=data.workspaceId+'|'+channel;
     const set=new Set(getPinnedSet(channel));
-    if(set.has(memberId))set.delete(memberId);
-    else set.add(memberId);
+    const adding=!set.has(memberId);
+    if(adding)set.add(memberId);
+    else set.delete(memberId);
     pinnedByCh.set(k,set);
     lastStatusKey='';
     drawStatus();
     act('teamPinTargets',{channel,targets:[...set]}).then(()=>{
       lastSlotKey=undefined;
+      if(adding)focusSlot=true;
       syncChatSlot(true);
     }).catch(()=>{});
   }
