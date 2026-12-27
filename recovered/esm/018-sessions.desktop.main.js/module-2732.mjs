@@ -87,7 +87,7 @@ var ChatViewTitleControl = class extends Disposable {
       actionViewItemProvider: (action) => {
         if (action.id === ChatViewTitleControl.PICK_AGENT_SESSION_ACTION_ID) {
           this.titleLabel.value = new ChatViewTitleLabel(action);
-          this.titleLabel.value.updateTitle(this.title ?? ChatViewTitleControl.DEFAULT_TITLE);
+          this.titleLabel.value.updateTitle(this.title || ChatViewTitleControl.DEFAULT_TITLE);
           return this.titleLabel.value;
         }
         return void 0;
@@ -132,22 +132,36 @@ var ChatViewTitleControl = class extends Disposable {
   bindTitlePreview() {
     const model = this.model;
     const label = this.titleLabel.value?.titleLabel;
-    this.roundBinding.value = label && model?.sessionResource ? bindRound(label, this.instantiationService, model.sessionResource, { label: model.title }) : undefined;
+    this.roundBinding.value = label && model?.sessionResource ? bindRound(label, this.instantiationService, model.sessionResource, { label: this.title || model.title || ChatViewTitleControl.DEFAULT_TITLE }) : undefined;
   }
   update(model) {
     this.model = model;
     this.bindTitlePreview();
     this.modelDisposables.value = model?.onDidChange((e4) => {
-      if (e4.kind === "setCustomTitle" || e4.kind === "addRequest") {
+      if (e4.kind === "setCustomTitle" || e4.kind === "addRequest" || e4.kind === "removeRequest" || e4.kind === "initialize" || e4.kind === "changePendingRequests") {
         this.doUpdate();
       }
     });
     this.doUpdate();
   }
+  getFallbackRequestTitle() {
+    const requests = this.model?.getRequests?.() ?? [];
+    for (const req of requests) {
+      const vars = req?.variableData?.variables;
+      if (Array.isArray(vars)) {
+        for (const v of vars) {
+          const name = typeof v?.name === "string" ? v.name.trim() : "";
+          if (name) return name.slice(0, 200);
+        }
+      }
+    }
+    return "";
+  }
   doUpdate() {
     const markdownTitle = new MarkdownString(this.model?.title ?? "");
-    this.title = renderAsPlaintext(markdownTitle);
-    this.updateTitle(this.title ?? ChatViewTitleControl.DEFAULT_TITLE);
+    const plainTitle = renderAsPlaintext(markdownTitle).trim();
+    this.title = plainTitle || this.getFallbackRequestTitle() || ChatViewTitleControl.DEFAULT_TITLE;
+    this.updateTitle(this.title);
     const context2 = this.model && {
       $mid: 19 /* ChatViewContext */,
       sessionResource: this.model.sessionResource
@@ -167,7 +181,22 @@ var ChatViewTitleControl = class extends Disposable {
     this.titleLabel.value?.updateTitle(title);
   }
   shouldRender() {
-    return !!this.model?.title;
+    if (!this.model) {
+      return false;
+    }
+    if (this.model.title?.trim()) {
+      return true;
+    }
+    if ((this.model.getRequests?.().length ?? 0) > 0) {
+      return true;
+    }
+    if ((this.model.getPendingRequests?.().length ?? 0) > 0) {
+      return true;
+    }
+    if (this.model.requestInProgress?.get?.()) {
+      return true;
+    }
+    return false;
   }
   getHeight() {
     return this.lastKnownHeight;
