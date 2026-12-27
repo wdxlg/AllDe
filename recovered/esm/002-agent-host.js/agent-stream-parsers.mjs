@@ -503,6 +503,9 @@ function createChatEventStreamProcessor(timers, onContentDelta, onReasoningDelta
       if (typeof delta.content === "string" && delta.content) {
         thinkSplitter.push(delta.content);
       }
+      if (typeof delta.refusal === "string" && delta.refusal) {
+        thinkSplitter.push(delta.refusal);
+      }
       // media-out-20261213
       if (Array.isArray(delta.content)) { for (const part of delta.content) { const t = ocMediaPartText(part); if (t) thinkSplitter.push(t); } }
       { const t = ocMediaExtrasText(delta); if (t) thinkSplitter.push(t); }
@@ -635,6 +638,9 @@ async function parseChatCompletionResponse(response, endpoint, timers, onContent
     if (!message) throw new Error("Invalid Chat Completions response: missing message. Check the API Base URL and protocol in provider settings.");
     let reasoning = ocExtractReasoningDelta(message);
     let content = typeof message.content === "string" ? message.content : Array.isArray(message.content) ? message.content.map(ocMediaPartText).join("") : "";
+    if (!content && typeof message.refusal === "string" && message.refusal) {
+      content = message.refusal;
+    }
     content += ocMediaExtrasText(message) + (message.audio?.data ? (message.audio.transcript && !content ? message.audio.transcript : "") + ocSaveMediaMarkdown(message.audio.data, "audio/" + (message.audio.format ?? "wav")) : ""); // media-out-20261213
     if (!reasoning && content) {
       const m = content.match(/^\s*<think>\r?\n?([\s\S]*?)<\/think>(?:\r?\n)*/);

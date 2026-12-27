@@ -2433,6 +2433,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     const ocBaseAutoRetry = boundedInteger(input2.autoRetry, 0, 0, OC_AUTO_RETRY_LIMIT);
     const ocEffectiveAutoRetryMax = () => isDutyModel ? 0 : (ocFullAuto || (sessionGoal?.active && !sessionGoal?.terminal && ocBaseAutoRetry > 0)) ? OC_AUTO_RETRY_LIMIT : ocBaseAutoRetry;
     let ocAutoRetryUsed = 0;
+    let ocEmptyReplyRetries = 0;
     const gxHistoryHadPadRefusal = isGxModelId(input2.model) && Array.isArray(input2.history) && input2.history.slice(-10).some((m) => m?.role === "assistant" && isGxPadExhaustionReply(m.content, m.reasoning_content));
     let gxPadRefusalRetriedCount = 0;
     const ocTextToolRetryMax = isDutyModel ? 1 : ocFullAuto ? 10 : 3;
@@ -3170,6 +3171,58 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       });
       const toolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
       if (toolCalls.length === 0) {
+        const ocVisibleContent = String(message.content ?? "").trim();
+        const ocReasoningText = String(ocThinkThisAttempt || message.reasoning_content || completion.reasoning || "").trim();
+        const ocFinishReason = String(completion.finishReason ?? "").trim();
+        const ocFilteredFinish = /^(?:content_filter|safety|prohibited_content|recitation|blocklist|spii|image_safety|refusal)$/i.test(ocFinishReason);
+        if (!ocVisibleContent && !ocCardStopped() && !sessionGoal?.terminal && !isDutyModel && !input2.compactOnly && !ocPresentReminded) {
+          if (ocFilteredFinish) {
+            console.error(`[agent-host] step ${step}: empty completion blocked by finish_reason=${ocFinishReason} on ${input2.model}`);
+            return {
+              status: "completed",
+              answer: `模型未返回内容：上游触发内容安全拦截（finish_reason: ${ocFinishReason}）。请调整表述后重试，或切换其他模型。`,
+              trace,
+              toolNames,
+              answerStreamed: false,
+              ...contextCheckpointResult(),
+              ...ocTurnReplayResult(input2, messages, cs, { ...message, ...deepSeekThinking ? {} : { reasoning_content: void 0 } })
+            };
+          }
+          const ocEmptyMax = 2;
+          if (ocEmptyReplyRetries < ocEmptyMax && ocTakeRetry(step, {
+            attempt: ocEmptyReplyRetries + 1,
+            max: ocEmptyMax,
+            kind: "empty_response",
+            delayMs: 1200 * (ocEmptyReplyRetries + 1),
+            reason: ocReasoningText
+              ? `模型仅输出思考过程未返回正文（finish_reason: ${ocFinishReason || "none"}），自动重试`
+              : `模型返回空响应（finish_reason: ${ocFinishReason || "none"}），自动重试`
+          })) {
+            ocEmptyReplyRetries += 1;
+            console.error(`[agent-host] step ${step}: empty completion (finish_reason=${ocFinishReason || "none"}, reasoning=${ocReasoningText.length} chars) on ${input2.model}; auto retry ${ocEmptyReplyRetries}/${ocEmptyMax}`);
+            await retryDelay(ocEmptyReplyRetries, input2.signal, 1200 * ocEmptyReplyRetries);
+            input2.signal?.throwIfAborted();
+            step -= 1;
+            continue;
+          }
+          if (toolNames.length === 0) {
+            const ocEmptyMsg = ocReasoningText
+              ? (ocFinishReason === "length"
+                ? "模型思考过程已达到输出上限（finish_reason: length），未生成最终回复。可调低思考强度、发送「继续」或重试。"
+                : `模型仅返回了思考过程，未输出正式回复（finish_reason: ${ocFinishReason || "none"}，已自动重试 ${ocEmptyReplyRetries} 次）。可重试或切换其他模型。`)
+              : `模型未返回任何内容（finish_reason: ${ocFinishReason || "none"}，已自动重试 ${ocEmptyReplyRetries} 次）。可能是上游网关空流、触发静默安全拦截或模型侧异常，请重试或切换其他模型。`;
+            console.error(`[agent-host] step ${step}: empty completion persisted after ${ocEmptyReplyRetries} retries (finish_reason=${ocFinishReason || "none"}) on ${input2.model}`);
+            return {
+              status: "completed",
+              answer: ocEmptyMsg,
+              trace,
+              toolNames,
+              answerStreamed: false,
+              ...contextCheckpointResult(),
+              ...ocTurnReplayResult(input2, messages, cs, { ...message, ...deepSeekThinking ? {} : { reasoning_content: void 0 } })
+            };
+          }
+        }
         if (gxPadRefusalRetriedCount < 1 && isGxModelId(input2.model) && !ocCardStopped() && !sessionGoal?.terminal && isGxPadExhaustionReply(message.content, ocThinkThisAttempt || message.reasoning_content || completion.reasoning)) {
           gxPadRefusalRetriedCount += 1;
           console.error(`[agent-host] step ${step}: gx pad-capacity refusal on ${input2.model}; nudging smaller focused tool call while keeping GX shield intact`);
@@ -3296,6 +3349,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         };
       }
       ocTextToolRetryUsed = 0; // hark-texttool-retry-20261206: 这一步有真正的工具调用，文本工具调用的重试重新计数
+      ocEmptyReplyRetries = 0;
       ocTextToolSeen = "";
       messages.push({
         role: "assistant",

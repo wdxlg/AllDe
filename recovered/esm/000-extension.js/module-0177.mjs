@@ -6410,9 +6410,18 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       if (!result?.answerStreamed) {
         if (result?.answer) { const ocF = ocCreateTextToolFilter(); const ocS = ocF.push(result.answer) + ocF.flush(); if (ocS) { stream.markdown(ocS); if (ocS.trim()) ocEmittedTurnMarkdown = true; } } // leak-guard
       }
+      const ocLastFinishReason = (() => {
+        const arr = Array.isArray(result?.trace) ? result.trace : [];
+        for (let i = arr.length - 1; i >= 0; i -= 1) {
+          if (arr[i]?.type === "model" && arr[i]?.data?.finish_reason) return String(arr[i].data.finish_reason);
+        }
+        return "";
+      })();
       if (!ocEmittedTurnMarkdown && !ocDutyMidText.trim() && !token.isCancellationRequested && result?.status === "completed") {
         if (toolCalls.length === 0) {
-          stream.markdown("(AllDe returned an empty response.)");
+          stream.markdown(ocLastFinishReason
+            ? `模型未返回任何内容（finish_reason: ${ocLastFinishReason}）。可能是上游触发安全拦截、网关空流或模型侧异常，请重试或切换其他模型。`
+            : "模型未返回任何内容。可能是上游触发安全拦截、网关空流或模型侧异常，请重试或切换其他模型。");
         } else if (!toolCalls.includes("present_files") && !codeWorktree && !bpTurn) {
           const ocFinishedCard = chatTaskBridge?.dispatcher?.taskStore?.chatTurnCard?.(chatTaskOwnerId) ?? (chatTask?.id ? chatTaskBridge?.dispatcher?.taskStore?.tasks?.get?.(chatTask.id) : void 0);
           const ocCardTodos = Array.isArray(ocFinishedCard?.todos) ? ocFinishedCard.todos : [];
@@ -6461,7 +6470,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       }
       if (ocDutyTurn) turnUsageMeta = ocDutyUsageOnly({ durationMs }); // watch-no-tok-20261128: 值守模型只保留真实用时
       else ocCostAttach(turnUsageMeta ??= { version: 2, durationMs }, ocLive.key, turnUsage);
-      output2.appendLine(`[native-chat] completed model=${selectedModel} duration=${durationMs}ms attached=${attachedReferenceCount} tools=${toolCalls.join(",")}${turnUsage ? ` tokens=${turnUsage.total} in=${turnUsage.input} cacheRead=${turnUsage.cacheRead} cacheWrite=${turnUsage.cacheWrite} out=${turnUsage.output}` : ""}`);
+      output2.appendLine(`[native-chat] completed model=${selectedModel} duration=${durationMs}ms attached=${attachedReferenceCount} tools=${toolCalls.join(",")}${ocLastFinishReason ? ` finishReason=${ocLastFinishReason}` : ""}${turnUsage ? ` tokens=${turnUsage.total} in=${turnUsage.input} cacheRead=${turnUsage.cacheRead} cacheWrite=${turnUsage.cacheWrite} out=${turnUsage.output}` : ""}`);
       if (autoBranchGroupId) {
         branchStore.setCanonical(autoBranchGroupId, requestVariantId());
       }
