@@ -316,9 +316,13 @@ function renderHtml(d, host, opts) {
       f.body.append(tb);
     }
     (opts.fresh ? host.resolveFresh(d.path) : srcFor(d, host)).then((r) => {
-      const targetUrl = r?.previewUrl || r?.url;
-      if (targetUrl) ifr.src = targetUrl;
-      else throw new Error((r && r.error) || '文件不存在');
+      let targetUrl = r?.previewUrl || r?.url;
+      if (!targetUrl) throw new Error((r && r.error) || '文件不存在');
+      if (opts && opts.fresh && d.updatedAt) {
+        const sep = targetUrl.includes('?') ? '&' : '?';
+        targetUrl = `${targetUrl}${sep}_b=${encodeURIComponent(String(Math.floor(d.updatedAt)))}`;
+      }
+      ifr.src = targetUrl;
     }).catch((e) => { loadTip.remove(); missing(f, e, opts); });
   }
   return f.box;

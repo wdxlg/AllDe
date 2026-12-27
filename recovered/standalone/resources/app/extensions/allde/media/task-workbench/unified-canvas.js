@@ -1366,7 +1366,12 @@
     }
 
     function fitView() {
-      const rects = Object.values(allNodeRects());
+      const nodeRects = Object.values(allNodeRects());
+      const vis = visualMgr.getMinimapItems?.() || { cards: [] };
+      const visCards = Array.isArray(vis.cards)
+        ? vis.cards.filter(c => c && Number.isFinite(c.x) && Number.isFinite(c.y) && c.w > 0 && c.h > 0)
+        : [];
+      const rects = [...nodeRects, ...visCards];
       const w = stageEl.clientWidth || 800;
       const h = stageEl.clientHeight || 500;
       const topPad = chipsEl.hidden ? 36 : 56;
@@ -4223,8 +4228,16 @@
         if (!rect) return false;
         const cx = rect.x + rect.w / 2;
         const cy = rect.y + rect.h / 2;
+        const sw = stageEl.clientWidth || 800;
+        const sh = stageEl.clientHeight || 500;
+        const fitK = Math.min(1.15, (sw - 96) / Math.max(1, rect.w), (sh - 120) / Math.max(1, rect.h));
+        const nextK = view.k < 0.85 ? Math.max(view.k, Math.min(0.95, Math.max(0.55, fitK))) : view.k;
         animView(() => {
-          view = { ...view, x: (stageEl.clientWidth || 800) / 2 - cx * view.k, y: (stageEl.clientHeight || 500) / 2 - cy * view.k };
+          view = {
+            k: nextK,
+            x: sw / 2 - cx * nextK,
+            y: sh / 2 - cy * nextK
+          };
           applyView();
           adapter.onViewChange?.({ ...view });
         });

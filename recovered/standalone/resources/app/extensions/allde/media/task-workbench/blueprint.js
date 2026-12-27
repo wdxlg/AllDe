@@ -125,6 +125,49 @@ window.mountBlueprint = function (api) {
     return out;
   }
 
+  function projectVisualArtifacts() {
+    const list = nodes();
+    const dirLatestTs = new Map();
+    for (const n of list) {
+      for (const f of n.files || []) {
+        if (!f?.path || !f.updatedAt) continue;
+        const norm = String(f.path).replace(/\\/g, '/').toLowerCase();
+        let idx = norm.lastIndexOf('/');
+        while (idx > 0) {
+          const dir = norm.slice(0, idx);
+          const prev = dirLatestTs.get(dir) || 0;
+          if (f.updatedAt > prev) dirLatestTs.set(dir, f.updatedAt);
+          idx = dir.lastIndexOf('/');
+        }
+      }
+    }
+    const out = [];
+    for (const n of list) {
+      for (const f of visualFilesOf(n)) {
+        let effUpdatedAt = f.updatedAt || 0;
+        if (f.meta?.kind === 'html') {
+          const norm = String(f.path).replace(/\\/g, '/').toLowerCase();
+          const slash = norm.lastIndexOf('/');
+          const dir = slash > 0 ? norm.slice(0, slash) : '';
+          if (dir && (dirLatestTs.get(dir) || 0) > effUpdatedAt) {
+            effUpdatedAt = dirLatestTs.get(dir);
+          }
+        }
+        out.push({
+          key: `${n.id}::${f.path}`,
+          nodeId: n.id,
+          nodeName: displayNameOf(n),
+          path: f.path,
+          title: baseName(f.relPath || f.path),
+          kind: f.meta?.kind || '',
+          updatedAt: effUpdatedAt
+        });
+      }
+    }
+    out.sort((a, b) => (VISUAL_ORDER[a.kind] ?? 9) - (VISUAL_ORDER[b.kind] ?? 9) || (b.updatedAt - a.updatedAt));
+    return out;
+  }
+
   function liveActivityOf(n, s) {
     const ownViz = visualFilesOf(n);
     const viz = ownViz.length ? ownViz : inheritedVisualFilesOf(n);
@@ -1043,20 +1086,7 @@ window.mountBlueprint = function (api) {
     toast: (msg, isErr) => toast(msg, isErr),
     getRichHost: () => richHost,
     getVisualArtifacts() {
-      const out = [];
-      for (const n of nodes()) {
-        for (const f of visualFilesOf(n)) {
-          out.push({
-            key: `${n.id}::${f.path}`,
-            nodeId: n.id,
-            nodeName: displayNameOf(n),
-            path: f.path,
-            title: baseName(f.relPath || f.path),
-            updatedAt: f.updatedAt || 0
-          });
-        }
-      }
-      return out;
+      return projectVisualArtifacts();
     },
 
     getNodes() {
@@ -1558,6 +1588,15 @@ window.mountBlueprint = function (api) {
       if (res?.exportedSkill?.slug) {
         toast(`已保存为可复用 Skill：${res.exportedSkill.slug}`);
       }
+    };
+  }
+  if (ui('preview-result')) {
+    ui('preview-result').onclick = () => {
+      const visuals = projectVisualArtifacts();
+      const primary = visuals[0];
+      if (!primary) { toast('当前蓝图暂无可预览的可视化产物'); return; }
+      stage?.focusVisualArtifact?.(primary.key);
+      if (richHost?.preview) richHost.preview(primary.path);
     };
   }
   ui('stop-all').onclick = () => {
@@ -2131,6 +2170,9 @@ window.mountBlueprint = function (api) {
   }
 
   let prevGraphShape = '';
+  let prevProjectPhase = '';
+  let prevVisualCount = 0;
+  let autoFocusedDoneKey = '';
 
   function receive(data) {
     if (!data || (state && data.revision < state.revision)) return;
@@ -2157,6 +2199,8 @@ window.mountBlueprint = function (api) {
       tab = 'chat';
       lastLog = null;
       prevGraphShape = '';
+      prevProjectPhase = '';
+      prevVisualCount = 0;
     }
 
     ui('recent').hidden = Boolean(standalone) || (!project && !(data.recent?.length));
@@ -2225,6 +2269,12 @@ window.mountBlueprint = function (api) {
     const shapeExpanded = !switched && prevGraphShape && prevGraphShape !== shapeKey && Object.keys(project.positions || {}).length === 0;
     prevGraphShape = shapeKey;
 
+    const projectVisuals = projectVisualArtifacts();
+    const visualAppeared = !switched && prevVisualCount === 0 && projectVisuals.length > 0;
+    const justCompleted = !switched && prevProjectPhase && prevProjectPhase !== 'done' && phase === 'done';
+    prevProjectPhase = phase;
+    prevVisualCount = projectVisuals.length;
+
     if (switched) {
       const savedView = api.canvasViews[project.id];
       if (savedView?.pos && !Object.keys(project.positions || {}).length) {
@@ -2236,7 +2286,15 @@ window.mountBlueprint = function (api) {
       else fitSoon();
     } else {
       stage.draw();
-      if (shapeExpanded) fitSoon();
+      if (shapeExpanded || visualAppeared) fitSoon();
+      if (justCompleted && projectVisuals.length > 0 && !isStandaloneNode) {
+        const doneKey = `${project.id}::${project.runSeq || 0}`;
+        if (autoFocusedDoneKey !== doneKey) {
+          autoFocusedDoneKey = doneKey;
+          const primary = projectVisuals[0];
+          requestAnimationFrame(() => { stage?.focusVisualArtifact?.(primary.key); });
+        }
+      }
     }
 
     const done = nodes().filter(n => n.state === 'done').length;
@@ -2302,6 +2360,16 @@ window.mountBlueprint = function (api) {
       const runLabel = done > 0 ? `继续执行 (${readyNodes.length})` : (readyNodes.length > 1 ? `开始执行 (${readyNodes.length})` : '开始执行');
       set('run', runLabel);
       ui('run').title = `并行启动 ${readyNodes.length} 个已就绪节点`;
+    }
+    const previewResBtn = ui('preview-result');
+    if (previewResBtn) {
+      const primary = projectVisuals[0] || null;
+      previewResBtn.hidden = !primary || isStandaloneNode;
+      if (primary) {
+        const emphasize = phase === 'done' && !showRunBtn;
+        previewResBtn.className = `wk-btn ${emphasize ? 'primary' : 'ghost'} sm`;
+        previewResBtn.title = `聚焦并打开预览：${primary.title}`;
+      }
     }
 
     detail();
