@@ -207,7 +207,7 @@ body[data-bp-opening] #rg-replay,
 :is(#bp-project [data-state],#bp-actions [data-state]):is([data-state=running],[data-state=stopping]) { --status:var(--bp-run); }
 :is(#bp-project [data-state],#bp-actions [data-state])[data-state=done] { --status:var(--bp-ok); }
 :is(#bp-project [data-state],#bp-actions [data-state]):is([data-state=error],[data-state=paused],[data-state=storage],[data-state=unavailable]) { --status:var(--bp-fail); }
-:is(#bp-project [data-state],#bp-actions [data-state]):is([data-state=ask],[data-state=confirm],[data-state=review]) { --status:var(--bp-ask); }
+:is(#bp-project [data-state],#bp-actions [data-state]):is([data-state=ask],[data-state=confirm],[data-state=review],[data-state=proposed]) { --status:var(--bp-ask); }
 .bp-run-state, #bp-alert { font-weight:500; }
 .bp-run-state::before, #bp-name::before {
   content:''; display:inline-block; width:7px; height:7px; margin-right:6px; vertical-align:1px;

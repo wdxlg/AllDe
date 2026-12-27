@@ -32,7 +32,7 @@ const TYPES = {
   web: { label: '网页', icon: 'globe', c: '#0ea5e9' }, mcp: { label: 'MCP 工具', icon: 'tools', c: '#f97316' },
   tool: { label: '工具', icon: 'tools', c: '#fb923c' }, plan: { label: '任务卡', icon: 'list-tree', c: '#94a3b8' },
   talk: { label: '沟通', icon: 'discussion', c: '#ec4899' }, wait: { label: '等待消息', icon: 'debug-pause', c: '#a78bfa' },
-  agent: { label: '子代理', icon: 'type-hierarchy', c: '#a855f7' }, approval: { label: '待确认', icon: 'lock', c: '#f97316' },
+  agent: { label: '子代理', icon: 'type-hierarchy', c: '#a855f7' }, approval: { label: '待确认', icon: 'lock', c: '#e68214' },
   reply: { label: '回复', icon: 'symbol-text', c: '#22c55e' }, progress: { label: '进度', icon: 'list-tree', c: '#64748b' }, warn: { label: '出错', icon: 'error', c: '#ef4444' },
   end: { label: '结束', icon: 'pass-filled', c: '#22c55e' }
 };

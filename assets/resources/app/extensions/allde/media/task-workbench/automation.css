@@ -790,9 +790,10 @@ body.tc-body .tc-sys .tc-ic-warn { color: var(--vscode-editorWarning-foreground,
 body.tc-body .tc-preset-star.on .tc-ic svg { fill: currentColor; }
 
 /* ===== 团队协作 v5：成员状态 ===== */
-body.tc-body { --tc-s-speaking: var(--vscode-charts-green, #89d185); --tc-s-working: var(--vscode-charts-blue, #3794ff); --tc-s-blocked: var(--vscode-charts-orange, #d18616); --tc-s-waiting: var(--vscode-charts-yellow, #cca700); --tc-s-idle: var(--vscode-disabledForeground, #6f6f6f); --tc-s-off: transparent; }
+body.tc-body { --tc-s-ask: #e68214; --tc-s-speaking: var(--vscode-charts-green, #89d185); --tc-s-working: var(--vscode-charts-blue, #3794ff); --tc-s-blocked: var(--vscode-charts-orange, #d18616); --tc-s-waiting: var(--vscode-charts-yellow, #cca700); --tc-s-idle: var(--vscode-disabledForeground, #6f6f6f); --tc-s-off: transparent; }
 body.tc-body .tc-av-wrap { position: relative; display: inline-flex; flex: none; }
 body.tc-body .tc-sdot { position: absolute; right: -2px; bottom: -2px; width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--vscode-sideBar-background, var(--vscode-editor-background)); background: var(--tc-s-idle); box-sizing: content-box; transition: background-color var(--tc-mid); }
+body.tc-body .tc-sdot.s-ask { background: var(--tc-s-ask, #e68214); animation: tc-pulse 1.4s ease-in-out infinite; }
 body.tc-body .tc-sdot.s-speaking { background: var(--tc-s-speaking); animation: tc-pulse 1.2s ease-in-out infinite; }
 body.tc-body .tc-sdot.s-working { background: var(--tc-s-working); animation: tc-pulse 1.6s ease-in-out infinite; }
 body.tc-body .tc-sdot.s-blocked { background: var(--tc-s-blocked); }
@@ -809,6 +810,8 @@ body.tc-body .tc-schip .tc-avatar-chip { width: 18px; height: 18px; font-size:11
 body.tc-body .tc-schip .tc-sdot { width: 7px; height: 7px; right: -2px; bottom: -2px; border-color: var(--vscode-editor-background); }
 body.tc-body .tc-schip-name { font-weight: 600; }
 body.tc-body .tc-schip-state { color: var(--vscode-descriptionForeground); max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+body.tc-body .tc-schip.s-ask { border-color: color-mix(in srgb, var(--tc-s-ask, #e68214) 70%, transparent); background: color-mix(in srgb, var(--tc-s-ask, #e68214) 10%, transparent); }
+body.tc-body .tc-schip.s-ask .tc-schip-state { color: var(--tc-s-ask, #e68214); font-weight: 500; }
 body.tc-body .tc-schip.s-speaking { border-color: color-mix(in srgb, var(--tc-s-speaking) 60%, transparent); }
 body.tc-body .tc-schip.s-speaking .tc-schip-state { color: var(--tc-s-speaking); }
 body.tc-body .tc-schip.s-working { border-color: color-mix(in srgb, var(--tc-s-working) 60%, transparent); }

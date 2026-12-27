@@ -78,7 +78,7 @@ var SessionStatusIcon = class extends Disposable {
       const isNeedsInput = status2 === 2 /* NeedsInput */;
       const variant = isNeedsInput ? "ring" : "grid";
       cacheKey2 = isNeedsInput ? PIXEL_SPINNER_RING_KEY : PIXEL_SPINNER_GRID_KEY;
-      color2 = isNeedsInput ? asCssVariable("list.warningForeground") : asCssVariable("textLink.foreground");
+      color2 = isNeedsInput ? "#e68214" : "#e2b93d";
       createIcon = () => {
         const spinner = createPixelSpinner(void 0, { variant });
         return { element: spinner.element, disposable: spinner };

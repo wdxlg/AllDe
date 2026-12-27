@@ -203,6 +203,8 @@ html body.tc-body #page-chat .tc-schip .tc-avatar-chip { width: 16px; height: 16
 html body.tc-body #page-chat .tc-schip .tc-sdot { width: 7px; height: 7px; border-width: 1px; border-color: var(--vscode-editor-background); }
 html body.tc-body #page-chat .tc-schip-name { font-weight: 400; color: var(--nc-fg); }
 html body.tc-body #page-chat .tc-schip-state { color: var(--nc-dim); max-width: 200px; }
+html body.tc-body #page-chat .tc-schip.s-ask { border-color: color-mix(in srgb, #e68214 68%, transparent); background: color-mix(in srgb, #e68214 10%, transparent); }
+html body.tc-body #page-chat .tc-schip.s-ask .tc-schip-state { color: #e68214; font-weight: 500; }
 html body.tc-body #page-chat .tc-schip.s-speaking { border-color: color-mix(in srgb, var(--vscode-textLink-foreground) 55%, transparent); }
 html body.tc-body #page-chat .tc-schip.s-speaking .tc-schip-state { color: var(--vscode-textLink-foreground); }
 html body.tc-body #page-chat .tc-schip.s-working { border-color: color-mix(in srgb, var(--vscode-charts-blue, var(--vscode-textLink-foreground)) 55%, transparent); }
@@ -756,6 +758,8 @@ html body.tc-body.oc-rd #page-chat .tc-chat-head .tc-schip .tc-avatar-chip { wid
 html body.tc-body.oc-rd #page-chat .tc-chat-head .tc-schip .tc-sdot { position: absolute; right: -2px; bottom: -2px; width: 6px; height: 6px; border: 1.5px solid var(--vscode-editor-background); }
 html body.tc-body.oc-rd #page-chat .tc-chat-head .tc-schip-name { font-weight: 600; white-space: nowrap; }
 html body.tc-body.oc-rd #page-chat .tc-chat-head .tc-schip-state { color: var(--rd-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+html body.tc-body.oc-rd #page-chat .tc-chat-head .tc-schip.s-ask { border-color: color-mix(in srgb, #e68214 70%, transparent); background: color-mix(in srgb, #e68214 12%, transparent); }
+html body.tc-body.oc-rd #page-chat .tc-chat-head .tc-schip.s-ask .tc-schip-state { color: #e68214; font-weight: 600; }
 html body.tc-body.oc-rd #page-chat .tc-chat-head .tc-schip.s-working { border-color: color-mix(in srgb, var(--vscode-charts-blue, #3794ff) 55%, transparent); }
 html body.tc-body.oc-rd #page-chat .tc-chat-head .tc-schip.s-speaking { border-color: color-mix(in srgb, var(--vscode-charts-green, #89d185) 55%, transparent); }
 html body.tc-body.oc-rd #page-chat .tc-chat-head .tc-schip.s-blocked { border-color: color-mix(in srgb, var(--vscode-errorForeground) 60%, transparent); }
@@ -1244,6 +1248,9 @@ html body.tc-body.oc-rd #page-members .tc-mrow-dot {
   border: 2px solid var(--rd-side, var(--vscode-sideBar-background, var(--vscode-editor-background)));
   background: color-mix(in srgb, var(--vscode-descriptionForeground) 55%, transparent);
 }
+html body.tc-body.oc-rd #page-members .tc-mrow-dot.s-ask {
+  background: #e68214;
+}
 html body.tc-body.oc-rd #page-members .tc-mrow-dot:is(.s-speaking, .s-working) {
   background: var(--ad-ok, var(--vscode-testing-iconPassed, #73c991));
 }
@@ -1305,6 +1312,10 @@ html body.tc-body.oc-rd #page-members .tc-pill.s-new {
 html body.tc-body.oc-rd #page-members .tc-pill.s-running {
   color: var(--ad-ok, var(--vscode-testing-iconPassed, #73c991));
   background: color-mix(in srgb, var(--ad-ok, var(--vscode-testing-iconPassed, #73c991)) 15%, transparent);
+}
+html body.tc-body.oc-rd #page-members .tc-pill.s-ask {
+  color: #e68214;
+  background: color-mix(in srgb, #e68214 16%, transparent);
 }
 html body.tc-body.oc-rd #page-members .tc-pill.s-blocked {
   color: var(--ad-danger, var(--vscode-errorForeground, #f14c4c));
@@ -2797,6 +2808,10 @@ html body.tc-body.oc-rd #page-chat .tc-conv.oc-conv-state-red { --oc-conv-color:
 html body.tc-body.oc-rd #page-chat .tc-conv.oc-conv-state-amber { --oc-conv-color: #e68214; }
 html body.tc-body.oc-rd #page-chat .tc-conv.oc-conv-state-yellow { --oc-conv-color: #e2b93d; }
 html body.tc-body.oc-rd #page-chat .tc-conv.oc-conv-state-green { --oc-conv-color: #3fb950; }
+html body.tc-body.oc-rd #page-chat .tc-conv.oc-conv-state-amber:not(.active) {
+  background: color-mix(in srgb, #e68214 12%, transparent);
+  box-shadow: inset 3px 0 0 0 #e68214;
+}
 html body.tc-body.oc-rd #page-chat .tc-conv:is(.oc-conv-state-red, .oc-conv-state-green):not(.active)::before {
   display: block; content: ""; position: absolute; left: 1px; top: 22%; bottom: 22%; width: 2px; border-radius: 999px;
   background: var(--oc-conv-color); border: 0; pointer-events: none;

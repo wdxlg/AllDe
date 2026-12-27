@@ -265,7 +265,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     if(!UC?.openNodeAskPopover){openChat(targetCh);return;}
     UC.openNodeAskPopover({anchor,...makeMemberAskOpts(m,item)});
   }
-  function canvasSig(){const list=canvasNodes(),busy=data.team?.busy;return JSON.stringify([list.map(m=>[m.id,avatarUrl(m.id).length,avatarUrl(m.id).slice(-32),m.name,m.enabled,m.kind,m.temporary,m.roleId,m.model,m.model?modelName(m.model):'',customized(m)]),members().length?1:0,team().nodes,team().copies||null,localPos,team().edges,team().settings,subs().map(s=>[s.id,s.parentId,s.name,s.status,s.task]),busy?[busy.memberId,busy.subId,busy.memberIds||null]:null,(data.team?.pendingInteractions||[]).map(p=>[p.id,p.kind,p.memberId,p.channel,p.title,p.questions?.[0]?.title||p.questions?.[0]?.question||'']),data.team?.memberFollowUps||null,(data.tasks||[]).filter(t=>t.status==='running').map(t=>[t.id,chatTaskOwner(t.id)]),(data.roles||[]).map(r=>[r.id,r.name]),linkFrom,selectedEdge,[...selection],[...pendingLinks],wire?[wire.id,wire.side,wire.lift]:null,portsSig(),cvNodeQuery,cvNodeFilter,window.__ocLiveMeta?.sig||'']);}
+  function canvasSig(){const list=canvasNodes(),busy=data.team?.busy;return JSON.stringify([list.map(m=>[m.id,avatarUrl(m.id).length,avatarUrl(m.id).slice(-32),m.name,m.enabled,m.kind,m.temporary,m.roleId,m.model,m.model?modelName(m.model):'',customized(m)]),members().length?1:0,team().nodes,team().copies||null,localPos,team().edges,team().settings,team().convStates||null,subs().map(s=>[s.id,s.parentId,s.name,s.status,s.task]),busy?[busy.memberId,busy.subId,busy.memberIds||null]:null,(data.team?.pendingInteractions||[]).map(p=>[p.id,p.kind,p.memberId,p.channel,p.title,p.questions?.[0]?.title||p.questions?.[0]?.question||'']),data.team?.memberFollowUps||null,(data.tasks||[]).filter(t=>t.status==='running').map(t=>[t.id,chatTaskOwner(t.id)]),(data.roles||[]).map(r=>[r.id,r.name]),linkFrom,selectedEdge,[...selection],[...pendingLinks],wire?[wire.id,wire.side,wire.lift]:null,portsSig(),cvNodeQuery,cvNodeFilter,window.__ocLiveMeta?.sig||'']);}
   // collab-style: 画布动效——新节点缩放淡入、删除的节点淡出（只在同一项目内），连线流动层在节点下面
   const NODE_R=4,enterNodes=makeEnter();let fxWs=null,fxEdges=null;
   function fxLayer(id){let g=$(id);if(!g){g=svg('g',{id,class:id,'aria-hidden':'true'});$('tc-world').insertBefore(g,$('tc-nodes'));}return g;}
@@ -317,12 +317,14 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
         };
       })():null;
       const convSt=(team().convStates||{})['dm:'+m.id]||(team().convStates||{})['dm:'+m.memberId]||null;
+      const activeChSt=speaking?(team().convStates?.[busy?.channel||'group']||null):null;
+      const isConvAsk=convSt?.color==='amber'||activeChSt?.color==='amber';
       const failedTask=(data.tasks||[]).some(t=>(t.status==='failed'||t.status==='error'||t.status==='blocked'||t.status==='paused')&&taskOwnedBy(t.id,m));
       const liveMeta=window.__ocLiveMeta?.get?.(m.id,m.name)||window.__ocLiveMeta?.get?.(m.memberId,m.name)||null;
       const isErr=Boolean(failedTask||liveMeta?.error||convSt?.color==='red');
-      const isDone=Boolean(!speaking&&!working&&!askBanner&&!isErr&&convSt?.color==='green');
-      const stTxt=!m.enabled?'已停用':(askBanner?(askBanner.kind==='confirm'?'待授权':'询问'):speaking?'发言中':working?'执行任务':isErr?'阻塞':isDone?'已完成':queued?'排队中':ro?'只读':'');
-      const tone=!m.enabled?'idle':askBanner?'ask':(speaking||working)?'running':isErr?'error':isDone?'done':queued?'queued':'idle';
+      const isDone=Boolean(!speaking&&!working&&!askBanner&&!isConvAsk&&!isErr&&convSt?.color==='green');
+      const stTxt=!m.enabled?'已停用':(askBanner?(askBanner.kind==='confirm'?'待授权':'询问'):isConvAsk?'待处理':speaking?'发言中':working?'执行任务':isErr?'阻塞':isDone?'已完成':queued?'排队中':ro?'只读':'');
+      const tone=!m.enabled?'idle':(askBanner||isConvAsk)?'ask':(speaking||working)?'running':isErr?'error':isDone?'done':queued?'queued':'idle';
       nodeTones.set(m.id,!m.enabled?'disabled':tone);
       const rows=portRows(m.id);
       const runTask=(data.tasks||[]).find(t=>t.status==='running'&&taskOwnedBy(t.id,m));
@@ -354,7 +356,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
         working,
         tone,
         statusText:stTxt,
-        statusTip:speaking?'正在发言':working?'正在执行任务':queued?'任务排队中':!m.enabled?'已停用':ro?'仅只读模式':'空闲',
+        statusTip:!m.enabled?'已停用':askBanner?(askBanner.kind==='confirm'?'等待授权':'等待回复'):isConvAsk?'等待授权或回复':speaking?'正在发言':working?'正在执行任务':queued?'任务排队中':ro?'仅只读模式':'空闲',
         cardTip,
         spaceDown:()=>spaceDown,
         allowSubagents:editable&&m.kind==='api'&&allow,
@@ -1986,6 +1988,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
       row.append(avWrap);
       const main=el('div',null,'tc-mrow-main'),top=el('div',null,'tc-mrow-top');top.append(el('strong',m.name,'tc-mrow-name'));
       if(!m.enabled)top.append(el('span','已停用','tc-pill s-off'));
+      else if(stInfo.k==='ask')top.append(el('span',stInfo.t,'tc-pill s-ask'));
       else if(stInfo.k==='speaking'||stInfo.k==='working')top.append(el('span',stInfo.k==='speaking'?'发言中':stInfo.t==='子代理工作中'?'子代理中':'工作中','tc-pill s-running'));
       else if(stInfo.k==='blocked'){const bp=el('button','待处理 ×','tc-pill s-blocked is-dismissible');bp.type='button';bp.title=`${stInfo.t} · 点击清除受阻状态`;bp.onclick=event=>{event.stopPropagation();dismissBlockedTasks(m.id,stInfo.task?.id);};top.append(bp);}
       if(isMemberReadOnly(m))top.append(el('span','只读','tc-pill tc-pill-off'));
@@ -2139,7 +2142,16 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
 
   // ===== 成员状态：发言中 / 执行任务 / 子代理工作中 / 空闲 / 已停用 =====
   function memberState(m){const busy=data?.team?.busy;if(!m.enabled)return{k:'off',t:'已停用'};if(m.kind!=='api'&&m.kind!=='chat')return{k:'ext',t:'外部成员'};
-    if(busy&&!busy.subId&&(Array.isArray(busy.memberIds)?busy.memberIds.includes(m.id):(busy.memberId===m.id||!busy.nodeId&&busy.templateId===m.id))){
+    const askItem=memberAskItem(m);
+    if(askItem){
+      const isConfirm=askItem.kind==='confirm'||askItem.kind==='tool'||askItem.kind==='elicitation';
+      return{k:'ask',t:isConfirm?'待授权':'询问中',ask:askItem};
+    }
+    const convStates=team().convStates||{};
+    const dmSt=convStates['dm:'+m.id]||convStates['dm:'+m.memberId];
+    const isBusyM=Boolean(busy&&!busy.subId&&(Array.isArray(busy.memberIds)?busy.memberIds.includes(m.id):(busy.memberId===m.id||!busy.nodeId&&busy.templateId===m.id)));
+    if(dmSt?.color==='amber'||(isBusyM&&convStates[busy.channel||'group']?.color==='amber'))return{k:'ask',t:'待处理'};
+    if(isBusyM){
       const rec=Array.isArray(busy.members)?busy.members.find(x=>x&&x.id===m.id):null;
       if(rec&&rec.task)return{k:'working',t:'执行：'+rec.task};
       return{k:'speaking',t:busy.channel===channel?'正在回复':'在别处回复'};
@@ -2150,7 +2162,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     {const bt=(data.tasks||[]).find(t=>t.status==='blocked'&&taskOwnedBy(t.id,m));if(bt)return{k:'blocked',t:'任务「'+String(bt.title||'任务').slice(0,16)+'」受阻',task:bt};}
     {const qt=(data.tasks||[]).find(t=>t.status==='queued'&&taskOwnedBy(t.id,m));if(qt)return{k:'queued',t:'排队：'+(qt.title||'任务')};}
     return{k:'idle',t:'空闲'};}
-  function withDot(av,ch){const w=el('span',null,'tc-av-wrap');w.append(av);if(ch.startsWith('dm:')){const m=dmMembers().find(x=>'dm:'+x.id===ch)||members().find(x=>'dm:'+x.id===ch);if(m){const st=memberState(m);const d=el('i',null,'tc-sdot s-'+st.k);d.title=st.t;w.append(d);}}else{const b=data?.team?.busy;if(b&&!b.subId&&b.channel===ch)w.append(el('i',null,'tc-sdot s-speaking'));}return w;}
+  function withDot(av,ch){const w=el('span',null,'tc-av-wrap');w.append(av);if(ch.startsWith('dm:')){const m=dmMembers().find(x=>'dm:'+x.id===ch)||members().find(x=>'dm:'+x.id===ch);if(m){const st=memberState(m);const d=el('i',null,'tc-sdot s-'+st.k);d.title=st.t;w.append(d);}}else{const stColor=team().convStates?.[ch]?.color;const b=data?.team?.busy;if(stColor==='amber'){const d=el('i',null,'tc-sdot s-ask');d.title='等待授权或回复';w.append(d);}else if(b&&!b.subId&&b.channel===ch)w.append(el('i',null,'tc-sdot s-speaking'));}return w;}
   // 群聊顶部成员头像：点击固定 @谁（支持多选，再点取消）；右键菜单可打开私聊
   const pinnedByCh=new Map();
   function getPinnedSet(ch){

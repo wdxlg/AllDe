@@ -271,8 +271,24 @@ async function ensureBlueprintNodeSession(services, spec) {
       if (subStore.isDisposed || blueprintNodeSessions.get(key) !== entry) return;
       const m = entry.ref.object;
       const inProgress = !!m.requestInProgress.get();
-      const needsInput = !!m.requestNeedsInput.get();
-      const requestCount = m.getRequests().length;
+      const reqs = m.getRequests();
+      const lastReq = reqs.length ? reqs[reqs.length - 1] : void 0;
+      const lastResp = lastReq?.response;
+      const hasLiveWait = Boolean(lastResp && !lastResp.isComplete && (
+        lastResp.isPendingConfirmation?.get?.() ||
+        (Array.isArray(lastResp.response?.value) && lastResp.response.value.some((p) => {
+          if (!p) return false;
+          if (p.kind === "questionCarousel" || p.kind === "confirmation" || p.kind === "planReview") return !p.isUsed;
+          if (p.kind === "elicitation2" || p.kind === "elicitation") return p.state?.get?.() === "pending";
+          if (p.kind === "toolInvocation") {
+            const st = p.state?.get?.()?.type;
+            return st === 1 || st === 3 || st === 6;
+          }
+          return false;
+        }))
+      ));
+      const needsInput = !!m.requestNeedsInput.get() || hasLiveWait;
+      const requestCount = reqs.length;
       const currentModel = describeBlueprintNodeModel(entry, modelsService);
       const justCompleted = entry.wasInProgress && !inProgress;
       entry.wasInProgress = inProgress;
@@ -303,6 +319,9 @@ async function ensureBlueprintNodeSession(services, spec) {
       entry.ref.object.requestInProgress.read(reader);
       entry.ref.object.requestNeedsInput.read(reader);
       entry.ref.object.inputModel.state.read(reader);
+      const reqs = entry.ref.object.getRequests();
+      const lastResp = reqs.length ? reqs[reqs.length - 1]?.response : void 0;
+      lastResp?.isPendingConfirmation?.read?.(reader);
       emitState(false);
     }));
     subStore.add(entry.ref.object.onDidChange((ev) => emitState(ev?.kind === "completedRequest" || ev?.kind === "removeRequest" || ev?.kind === "changedRequest")));

@@ -151,7 +151,7 @@ export function registerAutomationWorkbench(context,bridge,output){
       const prevSig=JSON.stringify(collabNativePendingByKey.get(mk)||[]);
       const nextSig=JSON.stringify(normalized);
       if(normalized.length)collabNativePendingByKey.set(mk,normalized);else collabNativePendingByKey.delete(mk);
-      if(prevSig!==nextSig)schedulePostAll(40);
+      if(prevSig!==nextSig){syncCollabSurfaceStatus();schedulePostAll(40);}
     }).catch(()=>{});
   }
   let lastCollabSurfaceSig='';
@@ -185,8 +185,9 @@ export function registerAutomationWorkbench(context,bridge,output){
   function effectiveCollabConvState(tid,ch){
     const mk=collabConvMapKey(tid,ch),rec=collabConvActivity.get(mk);
     const busy=teamBusy.get(tid);
-    const pend=(collabInteractions.listForTeam(tid)||[]).some(p=>String(p?.channel||'group')===String(ch||'group'));
-    const isBusyHere=Boolean(busy&&String(busy.channel||'group')===String(ch||'group'))||rec?.status===COLLAB_ST_IN_PROGRESS;
+    const nativePend=(collabNativePendingByKey.get(tid+'|'+String(ch||'group'))||[]).length>0;
+    const pend=rec?.status===COLLAB_ST_NEEDS_INPUT||nativePend||(collabInteractions.listForTeam(tid)||[]).some(p=>String(p?.channel||'group')===String(ch||'group'));
+    const isBusyHere=!pend&&(Boolean(busy&&String(busy.channel||'group')===String(ch||'group'))||rec?.status===COLLAB_ST_IN_PROGRESS);
     const status=pend?COLLAB_ST_NEEDS_INPUT:isBusyHere?COLLAB_ST_IN_PROGRESS:rec?.status;
     const startedAt=rec?.startedAt||(isBusyHere||pend?Date.now():0);
     const endedAt=rec?.endedAt||0;
@@ -241,7 +242,8 @@ export function registerAutomationWorkbench(context,bridge,output){
     const prev=teamBusy.get(tid);
     const ch=String(info?.channel||prev?.channel||'group');
     if(!prev||String(prev.channel||'group')!==ch){
-      touchCollabConvStart(tid,ch);
+      const curRec=collabConvActivity.get(collabConvMapKey(tid,ch));
+      if(curRec?.status!==COLLAB_ST_NEEDS_INPUT)touchCollabConvStart(tid,ch);
     }
     teamBusy.set(tid,{...info,channel:ch});
     syncCollabSurfaceStatus();
@@ -262,6 +264,9 @@ export function registerAutomationWorkbench(context,bridge,output){
     for(const rec of collabConvActivity.values())if(rec.teamId===tid)chSet.add(rec.channel);
     const busy=teamBusy.get(tid);if(busy?.channel)chSet.add(busy.channel);
     for(const p of collabInteractions.listForTeam(tid)||[])if(p?.channel)chSet.add(p.channel);
+    for(const [mk,list] of collabNativePendingByKey.entries()){
+      if(mk.startsWith(tid+'|')&&Array.isArray(list)&&list.length)chSet.add(mk.slice(tid.length+1));
+    }
     for(const ch of chSet){
       const st=effectiveCollabConvState(tid,ch);
       if(st.color||st.running)out[ch]={color:st.color,running:st.running,status:st.status};
@@ -275,6 +280,11 @@ export function registerAutomationWorkbench(context,bridge,output){
     for(const [tid,b] of teamBusy)keys.add(collabConvMapKey(tid,b?.channel||'group'));
     for(const t of (() => { try { return teamsList(); } catch { return []; } })()){
       for(const p of collabInteractions.listForTeam(t.id)||[])keys.add(collabConvMapKey(t.id,p.channel||'group'));
+    }
+    for(const [mk,list] of collabNativePendingByKey.entries()){
+      if(!Array.isArray(list)||!list.length)continue;
+      const sep=mk.indexOf('|');if(sep<0)continue;
+      keys.add(collabConvMapKey(mk.slice(0,sep),mk.slice(sep+1)));
     }
     for(const entry of standaloneCollabPanels.values())keys.add(collabConvMapKey(entry.teamId,entry.channel));
     const sessions=[];
@@ -619,7 +629,36 @@ export function registerAutomationWorkbench(context,bridge,output){
     for(const [mk,list] of collabNativePendingByKey.entries()){
       if(mk.startsWith(id+'|')&&Array.isArray(list))nativePend.push(...list);
     }
-    const allPend=[...brokerPend,...nativePend];
+    const coveredCh=new Set([...brokerPend,...nativePend].map(p=>String(p?.channel||'group')));
+    const fallbackPend=[];
+    for(const [mk,rec] of collabConvActivity.entries()){
+      if(rec?.status!==COLLAB_ST_NEEDS_INPUT)continue;
+      const sep=mk.indexOf('::');if(sep<0)continue;
+      const rTid=mk.slice(0,sep),rCh=mk.slice(sep+2);
+      if(rTid!==id||coveredCh.has(rCh))continue;
+      const busyMatch=Boolean(rawBusy&&String(rawBusy.channel||'group')===rCh);
+      const mId=(busyMatch&&(rawBusy.memberId||rawBusy.memberIds?.[0]||rawBusy.members?.[0]?.id))||(rCh.startsWith('dm:')?rCh.slice(3):'');
+      const mName=(busyMatch&&(rawBusy.name||rawBusy.members?.[0]?.name))||'成员';
+      fallbackPend.push({
+        id:`native-pending:${id}:${rCh}`,
+        source:'native',
+        kind:'confirm',
+        rawKind:'confirm',
+        sessionResource:resolveCollabResource(id,rCh,''),
+        teamId:id,
+        channel:rCh,
+        memberId:mId,
+        memberName:mName,
+        title:'等待你的确认或回复',
+        message:'请在对话中完成授权或回复后继续。',
+        detail:'',
+        questions:[],
+        customOptions:false,
+        options:[],
+        canAlwaysAllow:false
+      });
+    }
+    const allPend=[...brokerPend,...nativePend,...fallbackPend];
     const pendingInteractions=!chFilter?allPend:allPend.filter(p=>p.channel===chFilter||(isSubStandalone&&subTarget?.channel&&p.channel===subTarget.channel));
     const memberFollowUps={};
     {
@@ -1780,8 +1819,8 @@ export function registerAutomationWorkbench(context,bridge,output){
       const rawBusyNow=teamBusy.get(curPid)||null;
       for(const [mk,rec] of collabConvActivity.entries()){
         if(rec?.status!==COLLAB_ST_NEEDS_INPUT)continue;
-        const sep=mk.indexOf('|');if(sep<0)continue;
-        const rTid=mk.slice(0,sep),rCh=mk.slice(sep+1);
+        const sep=mk.indexOf('::');if(sep<0)continue;
+        const rTid=mk.slice(0,sep),rCh=mk.slice(sep+2);
         if(rTid!==curPid)continue;
         const nid=`native-need:${rTid}:${rCh}`;
         if(view.needs.some(n=>n.id===nid))continue;

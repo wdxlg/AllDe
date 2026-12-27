@@ -329,6 +329,25 @@ function clearSessionSeenByResource(resource) {
   PERSISTED_READ.delete(key);
 }
 
+function chatResponseHasLivePendingInput(resp) {
+  if (!resp || resp.isComplete) return false;
+  const parts = resp.response?.value;
+  if (Array.isArray(parts)) {
+    const hasLiveWait = parts.some((p) => {
+      if (!p) return false;
+      if (p.kind === "questionCarousel" || p.kind === "confirmation" || p.kind === "planReview") return !p.isUsed;
+      if (p.kind === "elicitation2" || p.kind === "elicitation") return p.state?.get?.() === "pending";
+      if (p.kind === "toolInvocation") {
+        const st = p.state?.get?.()?.type;
+        return st === 1 || st === 3 || st === 6;
+      }
+      return false;
+    });
+    if (hasLiveWait) return true;
+  }
+  return Boolean(resp.isPendingConfirmation?.get?.());
+}
+
 function resolveEffectiveSessionStatus(session, chatModel) {
   if (globalThis.__ocSourceUpdateActive) return void 0;
   const rawStatus = session?.status;
@@ -339,7 +358,7 @@ function resolveEffectiveSessionStatus(session, chatModel) {
   const resp = last?.response;
   const modelInProg = Boolean(safeCall(() => chatModel.requestInProgress?.get?.(), false)) || Boolean(last && (!resp || !resp.isComplete));
   if (modelInProg) {
-    if (rawStatus === STATUS_NEEDS_INPUT || Boolean(safeCall(() => chatModel.requestNeedsInput?.get?.(), false))) {
+    if (rawStatus === STATUS_NEEDS_INPUT || Boolean(safeCall(() => chatModel.requestNeedsInput?.get?.(), false)) || safeCall(() => chatResponseHasLivePendingInput(resp), false)) {
       return STATUS_NEEDS_INPUT;
     }
     return STATUS_IN_PROGRESS;
@@ -383,23 +402,7 @@ function sessionStateColor(session, tracker = SHARED_TRACKER) {
     safeCall(() => {
       const reqs = chatModel?.getRequests?.();
       const last = Array.isArray(reqs) && reqs.length ? reqs[reqs.length - 1] : void 0;
-      const resp = last?.response;
-      if (!resp || resp.isComplete) return false;
-      const parts = resp.response?.value;
-      if (Array.isArray(parts)) {
-        const hasLiveWait = parts.some((p) => {
-          if (!p) return false;
-          if (p.kind === "questionCarousel" || p.kind === "confirmation" || p.kind === "planReview") return !p.isUsed;
-          if (p.kind === "elicitation2" || p.kind === "elicitation") return p.state?.get?.() === "pending";
-          if (p.kind === "toolInvocation") {
-            const st = p.state?.get?.()?.type;
-            return st === 1 || st === 3 || st === 6;
-          }
-          return false;
-        });
-        return hasLiveWait;
-      }
-      return Boolean(resp.isPendingConfirmation?.get?.());
+      return chatResponseHasLivePendingInput(last?.response);
     }, false) ||
     safeCall(() => WIDGET_AWAITING_FOR_SESSION?.(key) === true, false) ||
     safeCall(() => BRIDGE_AWAITING_FOR_SESSION?.(key, chatModel) === true, false)
@@ -512,6 +515,7 @@ globalThis.__ocSessionStateColorForResource = (resource) => safeCall(() => {
 globalThis.__ocSessionIsRunningForResource = (resource) => safeCall(() => {
   const session = sessionOrLiveFallback(resource);
   if (!session || safeCall(() => session.isArchived(), false)) return false;
+  if (sessionStateColor(session) === "amber") return false;
   const chatModel = safeCall(() => RESOLVE_CHAT_MODEL?.(resource), void 0);
   return resolveEffectiveSessionStatus(session, chatModel) === STATUS_IN_PROGRESS;
 }, false);
