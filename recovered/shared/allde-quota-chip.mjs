@@ -81,6 +81,18 @@ const CHIP_CSS = `
 .allde-quota-details .aqd-chip{display:inline-flex;gap:4px;padding:0 6px;height:18px;line-height:18px;border-radius:9px;font-size:11px;background:color-mix(in srgb,var(--vscode-foreground) 8%,transparent);color:var(--vscode-descriptionForeground);font-variant-numeric:tabular-nums}
 .allde-quota-details .aqd-chip b{font-weight:600;color:var(--vscode-foreground)}
 .allde-quota-details .aqd-s{grid-column:2/-1;font-size:12px;color:var(--vscode-descriptionForeground);white-space:normal;overflow-wrap:anywhere}
+@container chat-sec-bar (max-width: 520px){
+  .allde-quota-chip .aqc-label{max-width:72px}
+}
+@container chat-sec-bar (max-width: 460px){
+  .allde-quota-chip{padding:0 4px;gap:3px}
+  .allde-quota-chip .aqc-vis{display:none}
+}
+@container chat-sec-bar (max-width: 360px){
+  .allde-quota-chip{padding:0;width:22px;justify-content:center;gap:0;flex:none}
+  .allde-quota-chip .aqc-ic{font-size:14px}
+  .allde-quota-chip .aqc-label,.allde-quota-chip .aqc-vis{display:none!important}
+}
 `;
 
 const KIND_ICON = { limit: "codicon-dashboard", accounts: "codicon-account", count: "codicon-symbol-namespace", balance: "codicon-credit-card", pool: "codicon-layers", free: "codicon-infinity", unknown: "codicon-info" };
@@ -393,7 +405,7 @@ export class AllDeQuotaChip {
     root.classList.remove("is-hidden");
     root.classList.add("kind-" + v.kind);
     if (v.tone) root.classList.add("tone-" + v.tone);
-    const icon = KIND_ICON[v.kind];
+    const icon = KIND_ICON[v.kind] || KIND_ICON.unknown;
     this._iconEl.className = "aqc-ic codicon" + (icon ? " " + icon : " is-hidden");
     if ((v.kind === "limit" || v.kind === "accounts") && v.ratio !== null && v.ratio !== void 0) {
       this._visHost.appendChild(meter(this._doc, v.ratio, v.tone || "ok", "aqc-meter", 22, 4));

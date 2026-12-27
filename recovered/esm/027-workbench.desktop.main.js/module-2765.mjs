@@ -966,8 +966,37 @@ function ocEnsureStyles(doc) {
 .oc-input-session-chips .oc-sessions-permission.oc-perm-readonly > .codicon:first-child { color: var(--vscode-textLink-foreground, #3794ff); }
 .oc-input-session-chips .oc-sessions-permission.oc-perm-fullauto > .codicon:first-child { color: var(--vscode-editorError-foreground, #f14c4c); }
 .oc-input-session-chips .oc-sessions-permission .oc-perm-sandbox-badge.codicon { font-size: 11px; color: var(--vscode-textLink-foreground, #3794ff); }
-.interactive-session .chat-secondary-toolbar:has(.oc-input-session-chips) { display: flex !important; min-height: 24px; }
-.interactive-session .chat-secondary-toolbar > .oc-input-session-chips + .chat-responsive-picker-container { flex: 1 1 0; }
+.interactive-session .chat-secondary-toolbar:has(.oc-input-session-chips) { display: flex !important; align-items: center; gap: 4px; min-height: 24px; width: 100%; box-sizing: border-box; container-type: inline-size; container-name: chat-sec-bar; }
+.interactive-session .chat-secondary-toolbar > .oc-input-session-chips + .chat-responsive-picker-container { flex: 1 1 0; min-width: 0; }
+.interactive-session .chat-secondary-toolbar > .chat-context-usage-container { display: inline-flex; align-items: center; gap: 2px; flex: 0 1 auto; min-width: 0; }
+@container chat-sec-bar (max-width: 540px) {
+  .oc-input-session-chips .oc-session-workspace-chip { max-width: 110px; }
+  .oc-input-session-chips .oc-sessions-persona .oc-persona-label { max-width: 68px; }
+}
+@container chat-sec-bar (max-width: 470px) {
+  .oc-input-session-chips { flex: none; gap: 2px; overflow: visible; }
+  .oc-input-session-chips .oc-session-workspace-chip,
+  .oc-input-session-chips .oc-sessions-permission,
+  .oc-input-session-chips .oc-sessions-persona,
+  .oc-input-session-chips .oc-sessions-collabcfg {
+    flex: none;
+    min-width: 24px;
+    width: auto;
+    max-width: none;
+    padding: 0 4px;
+    gap: 1px;
+    justify-content: center;
+  }
+  .oc-input-session-chips .oc-ws-chip-label,
+  .oc-input-session-chips .oc-perm-label,
+  .oc-input-session-chips .oc-persona-label,
+  .oc-input-session-chips .oc-collabcfg-label,
+  .oc-input-session-chips .codicon-chevron-down {
+    display: none !important;
+  }
+  .oc-input-session-chips .codicon { font-size: 14px; }
+  .oc-input-session-chips .oc-sessions-permission .oc-perm-sandbox-badge.codicon { font-size: 11px; }
+}
 /* AllDe: 不显示空对话欢迎页标题（「使用智能体构建」） */
 .chat-welcome-view-title { display: none !important; }
 /* AllDe: 左侧 CHAT / BRIDGE 标题即切换按钮，前面带图标 */
@@ -1911,7 +1940,7 @@ var ChatViewPane = class extends ViewPane {
     const meta = OC_PERMISSION_MODES.find((m) => m.id === mode) ?? OC_PERMISSION_MODES[0];
     el.replaceChildren();
     append(el, $(`span.codicon.codicon-${meta.icon}`));
-    append(el, $("span")).textContent = "\u6743\u9650";
+    append(el, $("span.oc-perm-label")).textContent = "\u6743\u9650";
     const sandboxOn = isWindows && this.ocSandboxEnabled();
     if (sandboxOn) append(el, $("span.codicon.codicon-shield.oc-perm-sandbox-badge"));
     append(el, $("span.codicon.codicon-chevron-down"));
@@ -3225,7 +3254,7 @@ function installAllDeChatSessionControls(owner, widget, container, options) {
     const paint = () => {
       cfgBtn.replaceChildren();
       append(cfgBtn, $("span.codicon.codicon-settings-gear"));
-      append(cfgBtn, $("span")).textContent = "配置";
+      append(cfgBtn, $("span.oc-collabcfg-label")).textContent = "配置";
       append(cfgBtn, $("span.codicon.codicon-chevron-down"));
       cfgBtn.title = "AI 自动改对话名：" + (cfgState.aiTitle ? "开" : "关") + "\n判断回复模型：" + judgeLabel() + (isModel(cfgState.judgeModel) && cfgState.configLabel ? " · " + cfgState.configLabel : "") + (isStarted() ? "\n（只属于这个对话：在这里改只影响本对话）" : "\n（新对话配置：只影响之后新建的对话，不影响已有对话）");
     };

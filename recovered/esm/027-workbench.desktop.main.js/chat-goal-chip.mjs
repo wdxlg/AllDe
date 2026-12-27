@@ -33,7 +33,9 @@ const GOAL_CHIP_CSS = `
 .monaco-hover.allde-goal-menu .monaco-hover-content{display:flex!important;flex-direction:column!important;overflow:hidden!important;padding-right:0!important}
 .monaco-hover.allde-goal-menu .hover-row,.monaco-hover.allde-goal-menu .hover-row .hover-contents{display:flex!important;flex-direction:column!important;flex:1 1 auto;min-height:0;max-height:100%;overflow:hidden;padding:0!important}
 .monaco-workbench .monaco-hover.allde-goal-menu:focus,.monaco-workbench .monaco-hover.allde-goal-menu:focus-within,.monaco-workbench .monaco-hover.allde-goal-menu:focus-visible{outline:none!important}
-.allde-goal-details{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;max-height:100%;overflow:hidden;box-sizing:border-box;width:min(384px,calc(100vw - 32px));max-width:100%;padding:6px;font:12.5px/1.45 var(--vscode-font-family,inherit);color:var(--vscode-menu-foreground,var(--vscode-foreground));white-space:normal}
+.allde-goal-details{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;max-height:min(72vh,560px);overflow:hidden;box-sizing:border-box;width:min(384px,calc(100vw - 32px));max-width:100%;padding:6px;font:12.5px/1.45 var(--vscode-font-family,inherit);color:var(--vscode-menu-foreground,var(--vscode-foreground));white-space:normal}
+.allde-goal-details .agd-body{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:thin}
+.allde-goal-details .agd-body:focus{outline:none}
 .allde-goal-details .agd-top{display:flex;flex:none;align-items:center;gap:6px;padding:3px 4px 6px 8px}
 .allde-goal-details .agd-top-icon{font-size:14px;flex:none;color:var(--vscode-charts-blue,#58a6ff)}
 .allde-goal-details .agd-top-icon.ok{color:var(--vscode-charts-green,#3fb950)}
@@ -51,12 +53,12 @@ const GOAL_CHIP_CSS = `
 .allde-goal-details .agd-goal{display:flex;flex:none;flex-direction:column;gap:5px;padding:2px 8px 8px}
 .allde-goal-details .agd-subhead{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px;color:var(--vscode-descriptionForeground)}
 .allde-goal-details .agd-sublabel{font-weight:600;letter-spacing:.02em;color:var(--vscode-descriptionForeground)}
-.allde-goal-details .agd-objective{max-height:112px;overflow:auto;overscroll-behavior:contain;color:var(--vscode-foreground);line-height:1.5;overflow-wrap:anywhere;white-space:pre-wrap}
+.allde-goal-details .agd-objective{color:var(--vscode-foreground);line-height:1.5;overflow-wrap:anywhere;white-space:pre-wrap}
 .allde-goal-details .agd-objective.is-muted{color:var(--vscode-descriptionForeground)}
 .allde-goal-details .agd-reason{padding:5px 8px;border-radius:var(--ad-radius-s,6px);background:color-mix(in srgb,var(--vscode-foreground) 6%,transparent);border-left:2px solid var(--vscode-descriptionForeground);font-size:11.5px;line-height:1.45;color:var(--vscode-descriptionForeground);overflow-wrap:anywhere;white-space:pre-wrap}
 .allde-goal-details .agd-reason.warn{border-left-color:var(--vscode-editorWarning-foreground,#cca700)}
 .allde-goal-details .agd-reason.ok{border-left-color:var(--vscode-charts-green,#3fb950)}
-.allde-goal-details .agd-task{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;overflow:hidden;gap:6px;border-top:1px solid var(--vscode-menu-separatorBackground,color-mix(in srgb,var(--vscode-foreground) 12%,transparent));padding:8px 4px 2px}
+.allde-goal-details .agd-task{display:flex;flex-direction:column;flex:none;gap:6px;border-top:1px solid var(--vscode-menu-separatorBackground,color-mix(in srgb,var(--vscode-foreground) 12%,transparent));padding:8px 4px 2px}
 .allde-goal-details .agd-task-head{display:flex;flex:none;align-items:center;gap:6px;padding:0 4px}
 .allde-goal-details .agd-task-icon{font-size:13px;color:var(--vscode-descriptionForeground);flex:none}
 .allde-goal-details .agd-task-title{flex:1;min-width:0;font-size:12px;font-weight:600;color:var(--vscode-foreground);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -64,7 +66,7 @@ const GOAL_CHIP_CSS = `
 .allde-goal-details .agd-task-count.ok{color:var(--vscode-charts-green,#3fb950);font-weight:600}
 .allde-goal-details .agd-meter-wrap{flex:none;padding:0 4px}
 .allde-goal-details .agd-meter{display:block;width:100%;height:4px;overflow:visible}
-.allde-goal-details .agd-steps{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;gap:1px;max-height:min(240px,38vh);overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain}
+.allde-goal-details .agd-steps{display:flex;flex-direction:column;gap:1px}
 .allde-goal-details .agd-step{display:grid;grid-template-columns:15px minmax(0,1fr);column-gap:7px;align-items:start;padding:5px 6px;border-radius:var(--ad-radius-s,6px)}
 .allde-goal-details .agd-step:hover{background:var(--vscode-list-hoverBackground,var(--vscode-toolbar-hoverBackground))}
 .allde-goal-details .agd-step.is-active{background:color-mix(in srgb,var(--vscode-charts-blue,#58a6ff) 9%,transparent)}
@@ -77,6 +79,18 @@ const GOAL_CHIP_CSS = `
 .allde-goal-details .agd-step.is-active .agd-step-text{font-weight:500}
 .allde-goal-details .agd-step.is-pending .agd-step-text{color:color-mix(in srgb,var(--vscode-foreground) 86%,transparent)}
 .allde-goal-details .agd-empty{padding:4px 6px 6px;font-size:11.5px;color:var(--vscode-descriptionForeground)}
+@container chat-sec-bar (max-width: 520px){
+  .allde-chat-goal .agc-label{max-width:84px}
+}
+@container chat-sec-bar (max-width: 460px){
+  .allde-chat-goal{padding:0 4px;gap:4px}
+  .allde-chat-goal .agc-vis{display:none}
+}
+@container chat-sec-bar (max-width: 360px){
+  .allde-chat-goal{padding:0;width:22px;justify-content:center;gap:0}
+  .allde-chat-goal .agc-icon{font-size:14px}
+  .allde-chat-goal .agc-label,.allde-chat-goal .agc-vis,.allde-chat-goal > button.codicon-close{display:none!important}
+}
 `;
 
 function ensureGoalStyle(doc) {
@@ -256,6 +270,13 @@ export function renderGoalHoverDetails(doc, box, view, actions = {}) {
   }
   box.appendChild(top);
 
+  const body = el(doc, 'div', 'agd-body');
+  body.tabIndex = 0;
+  body.addEventListener('wheel', event => {
+    if (body.scrollHeight > body.clientHeight + 1) event.stopPropagation();
+  }, { passive: true });
+  box.appendChild(body);
+
   // 2. Goal section (目标)
   const goalSec = el(doc, 'div', 'agd-goal');
   const subhead = el(doc, 'div', 'agd-subhead');
@@ -269,7 +290,7 @@ export function renderGoalHoverDetails(doc, box, view, actions = {}) {
   if (view.reason && (view.status === 'blocked' || view.status === 'paused' || view.status === 'completed')) {
     goalSec.appendChild(el(doc, 'div', `agd-reason${toneCls}`, `${view.reasonLabel}：${view.reason}`));
   }
-  box.appendChild(goalSec);
+  body.appendChild(goalSec);
 
   // 3. Overall Task section right beneath Goal (整体任务)
   const taskSec = el(doc, 'div', 'agd-task');
@@ -290,7 +311,6 @@ export function renderGoalHoverDetails(doc, box, view, actions = {}) {
       taskSec.appendChild(wrap);
     }
     const list = el(doc, 'div', 'agd-steps');
-    if (view.steps.length > 5) list.tabIndex = 0;
     view.steps.forEach((step, idx) => {
       const stateCls = step.status === 'completed' ? 'is-done' : step.status === 'in_progress' ? 'is-active' : 'is-pending';
       const iconCls = step.status === 'completed'
@@ -308,7 +328,7 @@ export function renderGoalHoverDetails(doc, box, view, actions = {}) {
   } else {
     taskSec.appendChild(el(doc, 'div', 'agd-empty', view.pending ? '正在生成整体任务步骤…' : 'AI 将在推进过程中建立并随时调整整体任务步骤'));
   }
-  box.appendChild(taskSec);
+  body.appendChild(taskSec);
 }
 
 export function createGoalChip(container, commands, registry, hoverService) {
@@ -350,8 +370,8 @@ export function createGoalChip(container, commands, registry, hoverService) {
   };
 
   function fillDetails(box, includeClosePopup = false) {
-    const prevList = box.querySelector?.('.agd-steps');
-    const prevScroll = prevList ? prevList.scrollTop : 0;
+    const prevBody = box.querySelector?.('.agd-body');
+    const prevScroll = prevBody ? prevBody.scrollTop : 0;
     renderGoalHoverDetails(doc, box, currentView, {
       resume: () => {
         if (id) void commands.executeCommand('allde.chat.enableGoal', { sessionResource: id }).catch(console.error);
@@ -362,8 +382,8 @@ export function createGoalChip(container, commands, registry, hoverService) {
       },
       ...(includeClosePopup ? { hidePopup: () => { pinnedEl = null; try { hoverService?.hideHover?.(true); } catch {} } } : {})
     });
-    const nextList = box.querySelector?.('.agd-steps');
-    if (nextList && prevScroll) nextList.scrollTop = prevScroll;
+    const nextBody = box.querySelector?.('.agd-body');
+    if (nextBody && prevScroll) nextBody.scrollTop = prevScroll;
   }
 
   function buildHoverDetails(includeClosePopup = false) {
