@@ -5227,112 +5227,6 @@
     switchTab(activeTab);
   }
 
-  let activeVisualModal = null;
-  function openVisualModal(item, host) {
-    if (!item || !item.path) return;
-    if (activeVisualModal) {
-      activeVisualModal.remove();
-      activeVisualModal = null;
-    }
-    const meta = detectVisualKind(item.path) || { kind: 'file', badge: 'FILE', label: '预览' };
-    const modal = el('div', null, 'vc-modal');
-    const box = el('div', null, 'vc-modal-box');
-    const head = el('div', null, 'vc-modal-head');
-    const badge = el('span', meta.badge, 'vc-card-badge is-' + meta.kind);
-    const title = el('span', item.title || basenameOf(item.path), 'vc-modal-title');
-    title.title = item.path;
-    const sub = el('span', item.nodeName ? `来自节点：${item.nodeName}` : item.path, 'vc-modal-sub');
-    const acts = el('div', null, 'vc-card-acts');
-    const refreshBtn = el('button', '刷新', 'vc-card-btn');
-    refreshBtn.type = 'button';
-    const editBtn = meta.editable && host?.read && host?.writeText ? el('button', '快速编辑', 'vc-card-btn') : null;
-    if (editBtn) editBtn.type = 'button';
-    const revealBtn = el('button', '定位文件', 'vc-card-btn');
-    revealBtn.type = 'button';
-    const openBtn = el('button', '编辑器打开', 'vc-card-btn');
-    openBtn.type = 'button';
-    const closeBtn = el('button', '关闭 ✕', 'vc-card-btn');
-    closeBtn.type = 'button';
-    if (editBtn) acts.append(editBtn);
-    acts.append(refreshBtn, revealBtn, openBtn, closeBtn);
-    head.append(badge, title, sub, acts);
-
-    const body = el('div', null, 'vc-modal-body');
-    box.append(head, body);
-    modal.append(box);
-
-    let editing = false;
-    const renderBody = (bust) => {
-      editing = false;
-      if (editBtn) editBtn.textContent = '快速编辑';
-      body.replaceChildren();
-      const R = window.AllDeRich;
-      if (!R || !host) {
-        body.append(el('div', '当前窗口未连接预览通道', 'vc-empty'));
-        return;
-      }
-      const ref = { path: item.path, updatedAt: bust || item.updatedAt || Date.now() };
-      const node = R.render(ref, host, { height: '100%', headless: true, fresh: Boolean(bust) });
-      body.append(node);
-    };
-    renderBody(item.updatedAt);
-
-    if (editBtn) {
-      editBtn.addEventListener('click', async () => {
-        if (editing) { renderBody(Date.now()); return; }
-        editing = true;
-        editBtn.textContent = '返回预览';
-        body.replaceChildren(el('div', '正在读取源码…', 'vc-empty'));
-        try {
-          const r = await host.read(item.path, 1024 * 1024);
-          const wrap = el('div', null, 'vc-quick-edit');
-          const bar = el('div', null, 'vc-quick-edit-bar');
-          const statusEl = el('span', r.truncated ? '文件较大，仅载入前段，建议用编辑器打开' : '直接修改后点击保存即可实时刷新预览', 'vc-quick-edit-hint');
-          const saveBtn = el('button', '保存并刷新预览', 'vc-card-btn is-primary');
-          saveBtn.type = 'button';
-          bar.append(statusEl, saveBtn);
-          const ta = document.createElement('textarea');
-          ta.className = 'vc-quick-edit-ta';
-          ta.spellcheck = false;
-          ta.value = String(r.text || '');
-          saveBtn.addEventListener('click', async () => {
-            saveBtn.disabled = true;
-            statusEl.textContent = '正在保存…';
-            try {
-              await host.writeText(item.path, ta.value);
-              await host.resolveFresh?.(item.path);
-              renderBody(Date.now());
-            } catch (err) {
-              saveBtn.disabled = false;
-              statusEl.textContent = '保存失败：' + String(err?.message || err);
-            }
-          });
-          wrap.append(bar, ta);
-          body.replaceChildren(wrap);
-        } catch (err) {
-          body.replaceChildren(el('div', '读取失败：' + String(err?.message || err), 'vc-empty'));
-        }
-      });
-    }
-
-    const close = () => {
-      document.removeEventListener('keydown', onEsc, true);
-      modal.remove();
-      if (activeVisualModal === modal) activeVisualModal = null;
-    };
-    const onEsc = ev => {
-      if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); close(); }
-    };
-    refreshBtn.addEventListener('click', () => renderBody(Date.now()));
-    revealBtn.addEventListener('click', () => host?.reveal?.(item.path));
-    openBtn.addEventListener('click', () => host?.open?.(item.path));
-    closeBtn.addEventListener('click', close);
-    modal.addEventListener('click', ev => { if (ev.target === modal) close(); });
-    document.addEventListener('keydown', onEsc, true);
-    document.body.append(modal);
-    activeVisualModal = modal;
-  }
-
   function createVisualCardsManager(layerEl, opts = {}) {
     const entries = new Map();
     const layout = new Map();
@@ -6342,7 +6236,7 @@
         if (isImg || isVid || isPdf || isHtml) {
           btnExpand = el('button', '⛶', 'vc-media-glass-btn');
           btnExpand.type = 'button';
-          btnExpand.title = isImg ? '查看大图' : (meta.editable ? '大屏预览与快速编辑' : '大屏预览');
+          btnExpand.title = '打开预览';
           actBox.append(btnExpand);
         }
         if (isHtml || isHtmlVis) {
@@ -6384,7 +6278,7 @@
           body.addEventListener('dblclick', ev => {
             if (ev.target.closest('button, .vc-port-out, .vc-card-resize')) return;
             ev.stopPropagation();
-            openVisualModal(entry.item, getHost());
+            getHost()?.preview?.(entry.item.path);
           });
         }
       }
@@ -6456,7 +6350,7 @@
       const entry = { key, item, meta, el: card, title, ownerTag, metaEl: card._metaEl || null, btnFold, body, rev: item.updatedAt || 0, aspectRatio: 0, userResized: false };
 
       if (btnRefresh) btnRefresh.addEventListener('click', ev => { ev.stopPropagation(); renderCardBody(entry, Date.now()); });
-      if (btnExpand) btnExpand.addEventListener('click', ev => { ev.stopPropagation(); openVisualModal(entry.item, getHost()); });
+      if (btnExpand) btnExpand.addEventListener('click', ev => { ev.stopPropagation(); getHost()?.preview?.(entry.item.path); });
       if (btnOpen) btnOpen.addEventListener('click', ev => { ev.stopPropagation(); getHost()?.open?.(entry.item.path); });
       if (btnReveal) btnReveal.addEventListener('click', ev => { ev.stopPropagation(); getHost()?.reveal?.(entry.item.path); });
       if (btnFold) {
@@ -7807,7 +7701,6 @@
     createCustomEditor,
     createGraphStage,
     detectVisualKind,
-    openVisualModal,
     createVisualCardsManager,
     openNodeAskPopover,
     closeNodeAskPopover,

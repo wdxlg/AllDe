@@ -208,7 +208,16 @@ function renderImage(d, host, opts) {
   const f = frame(d, host, opts);
   const img = new Image(); img.alt = d.name || ''; img.decoding = 'async'; img.loading = 'lazy'; img.referrerPolicy = 'no-referrer'; img.className = 'rx-img';
   const wrap = el('button', 'rx-imgwrap'); wrap.type = 'button'; wrap.title = '点击查看大图'; wrap.append(img);
-  wrap.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); lightbox(d, host, (opts.group || []).filter((x) => x.kind === 'image')); });
+  wrap.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (d.path && host?.preview) {
+      const list = (opts.group || []).filter((x) => x.kind === 'image' && x.path).map((x) => x.path);
+      host.preview(d.path, list.length ? list : undefined);
+      return;
+    }
+    lightbox(d, host, (opts.group || []).filter((x) => x.kind === 'image'));
+  });
   f.body.append(wrap);
   img.onload = () => { setMeta(f, d, img.naturalWidth ? img.naturalWidth + '×' + img.naturalHeight : ''); grown(opts); };
   img.onerror = () => { fail(f.body, '图片无法显示' + (d.url ? '（网站可能禁止外链）' : '')); grown(opts); };

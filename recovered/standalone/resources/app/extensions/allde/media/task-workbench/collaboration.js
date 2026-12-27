@@ -2768,7 +2768,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
         const b = byKey.get(memberId) || byKey.get('member:' + memberId) || byKey.get(norm(name));
         if (!b?.artifacts?.length) return;
         mgr?.unhideNode?.(memberId);
-        UC?.openVisualModal?.({ ...b.artifacts[0], nodeName: name || memberId }, rxvHost);
+        rxvHost?.preview?.(b.artifacts[0].path, b.artifacts.map(a => a.path).filter(Boolean));
       }
     };
     if (sig !== lastLiveMetaSig) {
