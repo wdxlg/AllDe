@@ -315,7 +315,7 @@
       customized = false,
       moreOpen = false,
       showMore = true,
-      moreTip = '成员设置（启用、模型配置、子代理、人设、提示词、只读）',
+      moreTip = '成员设置（启用、模型配置、子代理、人设、提示词、只读、长期记忆）',
       onOpenMore = null,
       liveActivity = null,
       askBanner = null,

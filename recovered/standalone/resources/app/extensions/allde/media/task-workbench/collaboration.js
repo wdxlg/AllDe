@@ -634,7 +634,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
   function isMemberReadOnly(m){return m?.readOnly===true||(m?.readOnly==null&&Array.isArray(m?.tools)&&!m.tools.includes('write')&&!m.tools.includes('command'));}
   var morePanel=null;
   function closeMorePanel(){if(!morePanel)return;const id=morePanel.id;morePanel.box.remove();morePanel=null;document.querySelector(`#tc-nodes [data-id="${CSS.escape(id)}"] .tc-wmore`)?.classList.remove('open');}
-  function placeMorePanel(){if(!morePanel)return;const box=morePanel.box,n=document.querySelector(`#tc-nodes [data-id="${CSS.escape(morePanel.id)}"]`),r=n?n.getBoundingClientRect():{left:80,right:80,top:80},w=box.offsetWidth||340,h=Math.min(560,innerHeight-16);
+  function placeMorePanel(){if(!morePanel)return;const box=morePanel.box,n=document.querySelector(`#tc-nodes [data-id="${CSS.escape(morePanel.id)}"]`),r=n?n.getBoundingClientRect():{left:80,right:80,top:80},w=box.offsetWidth||388,h=Math.min(580,innerHeight-16);
     let left=r.right+10;if(left+w>innerWidth-8)left=Math.max(8,r.left-w-10);box.style.left=Math.round(left)+'px';box.style.maxHeight=h+'px';box.style.top=Math.round(Math.max(8,Math.min(r.top,innerHeight-8-Math.min(h,box.offsetHeight||h))))+'px';}
   function openMorePanel(id){closeWidgetEdit(true);closeWidgetPop();if(morePanel&&morePanel.id===id){closeMorePanel();return;}closeMorePanel();closeMenus();const m=members().find(x=>x.id===baseOf(id));if(!m||m.temporary)return;
     const box=el('div',null,'tc-morepanel tc-wedit');box.dataset.id=id;box.setAttribute('role','dialog');box.setAttribute('aria-label','成员设置');
@@ -659,12 +659,12 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     if(m.kind==='api'){
       const mField=el('div',null,'tc-field'),bar=el('div',null,'tc-morepanel-bar');
       mField.append(el('span','模型与子代理'),bar);
-      const mBtn=el('button',null,'tc-mpick-btn');mBtn.type='button';
+      const mBtn=el('button',null,'tc-mpick-btn'),mBtnLabel=el('span','','tc-mpick-label');mBtn.type='button';mBtn.append(mBtnLabel);
       const cfgBtn=el('button',null,'tc-mpick-btn compact');cfgBtn.type='button';cfgBtn.hidden=true;
       const subBtn=el('button',null,'tc-mpick-btn compact');subBtn.type='button';
       const paintModel=()=>{
         const follow=!!curModelRef&&curModelRef.vendor===FOLLOW_CHAT.vendor,hit=curModelRef&&!follow?findModel(curModelRef):null;
-        mBtn.textContent=!curModelRef?'选一个模型':follow?FOLLOW_CHAT.name:hit?(hit.name||hit.id):(curModelRef.name||curModelRef.id);
+        mBtnLabel.textContent=!curModelRef?'选一个模型':follow?FOLLOW_CHAT.name:hit?(hit.name||hit.id):(curModelRef.name||curModelRef.id);
         mBtn.title=curModelRef?(follow?FOLLOW_CHAT.name:hit?`${hit.name||hit.id} · ${modelGroup(hit)}`:(curModelRef.name||curModelRef.id)):'选择模型';
       };
       const paintCfg=info=>{
@@ -726,11 +726,11 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     // 职责与提示词 + 人设选择器（与成员页完全一致）
     let curPersona=m.personaId==='__none__'?'__none__':(data?.personaLibrary||[]).some(p=>p.id===m.personaId)?m.personaId:'';
     const pField=el('div',null,'tc-field'),pHead=el('div',null,'tc-morepanel-rowhead');
-    const pBtn=el('button',null,'tc-mpick-btn');pBtn.type='button';
+    const pBtn=el('button',null,'tc-mpick-btn'),pBtnLabel=el('span','','tc-mpick-label');pBtn.type='button';pBtn.append(pBtnLabel);
     const paintPersona=()=>{
       const lib=data?.personaLibrary||[];
       const name=curPersona==='__none__'?'无':curPersona?(lib.find(p=>p.id===curPersona)?.name||'已指定'):'跟随默认';
-      pBtn.textContent='人设：'+name;
+      pBtnLabel.textContent='人设：'+name;
       pBtn.title=curPersona==='__none__'?'成员独立人设：无（不叠加额外人设）':curPersona?`成员独立人设：${name}`:'成员人设：跟随协作默认人设';
     };
     pBtn.onclick=e=>{
@@ -755,27 +755,65 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     // 仅只读模式（与成员页完全一致）
     const roSw=mkSwitch('仅只读模式','仅允许读取文件与查看浏览器，禁止修改代码或运行命令',isMemberReadOnly(m));
     form.append(roSw.lbl);
+    // 长期记忆（与成员页完全一致）
+    const memSw=mkSwitch('长期记忆','跨会话统一记忆并自行维护',m.longTermMemory===true);
+    const memBar=el('div',null,'tc-morepanel-memory-bar'),memStatus=el('span','','tc-morepanel-memory-status'),memView=el('button','查看','tc-morepanel-link'),memClear=el('button','清空','tc-morepanel-link danger'),memPre=el('pre','','tc-morepanel-memory-preview');
+    memBar.hidden=true;memView.type='button';memView.hidden=true;memClear.type='button';memClear.hidden=true;memPre.hidden=true;
+    memBar.append(memStatus,memView,memClear);
+    let panelMemSeq=0,panelMemClearArmed=false,panelMemContent='';
+    const refreshPanelMem=async enabled=>{
+      const seq=++panelMemSeq;panelMemClearArmed=false;panelMemContent='';
+      memPre.hidden=true;memPre.textContent='';memView.hidden=true;memView.textContent='查看';memClear.hidden=true;memClear.textContent='清空';
+      if(!enabled){memBar.hidden=true;placeMorePanel();return;}
+      memBar.hidden=false;memStatus.textContent='正在读取长期记忆…';placeMorePanel();
+      try{
+        const res=await api('teamMemberMemory',{memberId:m.id,op:'get'});
+        if(seq!==panelMemSeq||!memBar.isConnected||!memSw.inp.checked)return;
+        const txt=String(res?.content||'').trim();
+        panelMemContent=txt;
+        if(txt){memStatus.textContent=`已记录 ${txt.length} 字（跨会话自动同步）`;memView.hidden=false;memClear.hidden=false;}
+        else{memStatus.textContent='长期记忆已开启 · 暂无记录（对话或任务中会自动沉淀）';}
+      }catch{
+        if(seq!==panelMemSeq||!memBar.isConnected)return;
+        memStatus.textContent='长期记忆已开启（暂未读取到记录）';
+      }
+      placeMorePanel();
+    };
+    memSw.inp.onchange=()=>refreshPanelMem(memSw.inp.checked);
+    memView.onclick=()=>{const show=memPre.hidden;memPre.hidden=!show;memPre.textContent=show?(panelMemContent||'（暂无内容）'):'';memView.textContent=show?'收起':'查看';placeMorePanel();};
+    memClear.onclick=async()=>{
+      if(!panelMemClearArmed){panelMemClearArmed=true;memClear.textContent='再点确认';return;}
+      panelMemClearArmed=false;memClear.disabled=true;
+      try{
+        await api('teamMemberMemory',{memberId:m.id,op:'clear'});
+        notice('已清空该成员的长期记忆');
+        await refreshPanelMem(memSw.inp.checked);
+        if(editing?.id===m.id)refreshMemberMemoryBar(m.id,Boolean($('tc-long-memory')?.checked));
+      }catch(e){notice(e?.message||'清空失败',true);}
+      finally{memClear.disabled=false;memClear.textContent='清空';}
+    };
+    form.append(memSw.lbl,memBar,memPre);
     const foot=el('div',null,'tc-morepanel-foot'),err=el('span','','tc-morepanel-err'),cancel=el('button','取消','tc-ghost'),save=el('button','保存','tc-primary');cancel.type='button';save.type='button';cancel.onclick=()=>closeMorePanel();
     if(!standalone){const fullBtn=el('button','完整编辑','tc-ghost');fullBtn.type='button';fullBtn.onclick=()=>{closeMorePanel();editMember(m);};foot.append(fullBtn);}
     save.onclick=async()=>{
       err.textContent='';
       const cur=members().find(y=>y.id===baseOf(id));if(!cur){closeMorePanel();return;}
       const mc=Object.fromEntries(mCfgKeys(mcfg));
-      const patch={enabled:enSw.inp.checked,personaId:curPersona||null,goal:null,backstory:promptInp.value.trim()||null,readOnly:roSw.inp.checked};
+      const patch={enabled:enSw.inp.checked,personaId:curPersona||null,goal:null,backstory:promptInp.value.trim()||null,readOnly:roSw.inp.checked,longTermMemory:memSw.inp.checked};
       if(cur.kind==='api'){
         patch.model=curModelRef;
         patch.modelConfig=Object.keys(mc).length?mc:null;
         patch.modelConfigSummary=Object.keys(mc).length?(mcfgSummary||null):null;
         patch.reasoningEffort=null;
       }
-      const memberChanged=Object.keys(patch).some(k=>JSON.stringify(cur[k]??null)!==JSON.stringify(patch[k]??null));
+      const memberChanged=Object.keys(patch).some(k=>{const a=k==='longTermMemory'?cur.longTermMemory===true:(cur[k]??null);return JSON.stringify(a)!==JSON.stringify(patch[k]??null);});
       const subChanged=cur.kind==='api'&&JSON.stringify(subOpts)!==initSubSig;
       if(!memberChanged&&!subChanged){closeMorePanel();return;}
       save.disabled=true;
       try{
-        if(memberChanged){const before=await putMember(id,patch);record('成员设置',()=>putMember(id,before),()=>putMember(id,patch));}
+        const baseId=baseOf(id);
+        if(memberChanged){const before=await putMember(id,patch);record('成员设置',()=>putMember(id,before),()=>putMember(id,patch));if(editing?.id===baseId&&$('tc-long-memory')){$('tc-long-memory').checked=memSw.inp.checked;refreshMemberMemoryBar(baseId,memSw.inp.checked);}}
         if(subChanged){
-          const baseId=baseOf(id);
           await act('teamMemberSettings',{memberId:baseId,allowSubagents:subOpts.enabled,maxSubagents:subOpts.maxActive,subagentOptions:subOpts});
           if(data.team){const oldSt=data.team.settings?.[baseId]||{};data.team.settings={...(data.team.settings||{}),[baseId]:{...oldSt,allowSubagents:subOpts.enabled,maxSubagents:subOpts.maxActive,subagentOptions:subOpts}};}
           if(editing?.id===baseId){editorSubOpts=subOpts;paintEditorSubBtn();}
@@ -787,7 +825,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     foot.append(err,el('span',null,'tc-grow'),cancel,save);box.append(head,body,foot);
     for(const t of ['pointerdown','mousedown','click','dblclick','contextmenu','wheel'])box.addEventListener(t,ev=>ev.stopPropagation());
     box.addEventListener('keydown',ev=>{ev.stopPropagation();if(ev.isComposing)return;if(ev.key==='Escape'){ev.preventDefault();closeMorePanel();}else if(ev.key==='Enter'&&(ev.ctrlKey||ev.metaKey)){ev.preventDefault();save.click();}});box.addEventListener('keyup',ev=>ev.stopPropagation());
-    document.body.append(box);morePanel={id,box};placeMorePanel();document.querySelector(`#tc-nodes [data-id="${CSS.escape(id)}"] .tc-wmore`)?.classList.add('open');setTimeout(()=>promptInp.focus(),0);}
+    document.body.append(box);morePanel={id,box};placeMorePanel();if(memSw.inp.checked)refreshPanelMem(true);document.querySelector(`#tc-nodes [data-id="${CSS.escape(id)}"] .tc-wmore`)?.classList.add('open');setTimeout(()=>promptInp.focus(),0);}
   function closeWidgetEdit(commit){const e=wEdit;if(!e)return;wEdit=null;const v=e.input.value.trim();e.box.remove();if(commit&&v&&v!==e.old)saveMemberRec(e.id,{name:v},'改名');}
   function startRename(id){closeWidgetEdit(true);closeWidgetPop();const m=members().find(x=>x.id===baseOf(id)),p=positions(canvasNodes())[id];if(!m||!p||m.temporary)return;
     const box=el('div',null,'tc-wedit tc-wedit-name'),input=el('input');input.type='text';input.value=m.name;input.maxLength=40;input.setAttribute('aria-label','成员名字');input.spellcheck=false;box.append(input);

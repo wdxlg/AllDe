@@ -1401,7 +1401,7 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
 
 /* 节点「更多设置」共享浮动面板（.tc-morepanel） */
 .tc-morepanel {
-  width: 356px;
+  width: 388px;
   max-width: calc(100vw - 16px);
   display: flex;
   flex-direction: column;
@@ -1483,35 +1483,118 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   accent-color: var(--uc-accent);
   cursor: pointer;
 }
+.tc-morepanel .tc-mpick-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  min-height: 28px;
+  padding: 4px 8px;
+  border-radius: var(--ad-radius-s, 6px);
+  border: 1px solid var(--uc-input-border);
+  background: var(--uc-input-bg);
+  color: var(--uc-fg);
+  font: 12px var(--vscode-font-family);
+  cursor: pointer;
+  text-align: left;
+}
+.tc-morepanel .tc-mpick-btn[hidden] {
+  display: none !important;
+}
+.tc-morepanel .tc-mpick-btn:hover {
+  border-color: var(--uc-accent);
+}
 .tc-morepanel-bar {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 6px;
-}
-.tc-morepanel-bar .tc-mpick-btn {
-  width: auto;
-  flex: 1 1 130px;
   min-width: 0;
 }
-.tc-morepanel-bar .tc-mpick-btn.compact {
-  flex: 0 1 auto;
+.tc-morepanel .tc-morepanel-bar .tc-mpick-btn {
+  width: auto;
+  flex: 1 1 0;
+  min-width: 0;
+  white-space: nowrap;
+}
+.tc-morepanel .tc-morepanel-bar .tc-mpick-btn.compact {
+  width: auto;
+  flex: 0 0 auto;
+  justify-content: center;
+  white-space: nowrap;
 }
 .tc-morepanel-rowhead {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  min-width: 0;
 }
 .tc-morepanel-rowhead > span {
   color: var(--uc-muted);
   font-size: 12px;
+  white-space: nowrap;
+  flex: 0 0 auto;
 }
-.tc-morepanel-rowhead .tc-mpick-btn {
+.tc-morepanel .tc-morepanel-rowhead .tc-mpick-btn {
   width: auto;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 65%;
   min-height: 24px;
   padding: 2px 8px;
   font-size: 11.5px;
+  white-space: nowrap;
+}
+.tc-morepanel-memory-bar:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: var(--ad-radius-s, 6px);
+  background: color-mix(in srgb, var(--uc-accent) 7%, transparent);
+  border: 1px solid color-mix(in srgb, var(--uc-accent) 22%, transparent);
+  font-size: 11px;
+  color: var(--uc-muted);
+}
+.tc-morepanel-memory-status {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tc-morepanel-link {
+  flex: 0 0 auto;
+  border: 0;
+  padding: 0 2px;
+  background: transparent;
+  color: var(--uc-accent);
+  font: 11px var(--vscode-font-family);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.tc-morepanel-link:hover {
+  text-decoration: underline;
+}
+.tc-morepanel-link.danger {
+  color: var(--vscode-errorForeground, var(--uc-fail));
+}
+.tc-morepanel-memory-preview:not([hidden]) {
+  margin: 0;
+  padding: 6px 8px;
+  max-height: 140px;
+  overflow: auto;
+  border-radius: var(--ad-radius-s, 6px);
+  background: var(--uc-input-bg);
+  border: 1px solid var(--uc-input-border);
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 11px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--uc-fg);
 }
 .tc-morepanel .tc-field {
   display: flex;
@@ -1539,24 +1622,6 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   resize: vertical;
 }
 .tc-morepanel :is(input:not([type=checkbox]), textarea, allde-select):is(:focus, :focus-within) {
-  border-color: var(--uc-accent);
-}
-.tc-morepanel .tc-mpick-btn {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  min-height: 28px;
-  padding: 4px 8px;
-  border-radius: var(--ad-radius-s, 6px);
-  border: 1px solid var(--uc-input-border);
-  background: var(--uc-input-bg);
-  color: var(--uc-fg);
-  font: 12px var(--vscode-font-family);
-  cursor: pointer;
-  text-align: left;
-}
-.tc-morepanel .tc-mpick-btn:hover {
   border-color: var(--uc-accent);
 }
 .tc-morepanel-foot {
