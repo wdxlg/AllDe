@@ -4,7 +4,7 @@
 const vscode = require('vscode');
 import path from 'node:path';
 import fs from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { patchTargets } from './member-custom.mjs';
 import { createCollabAttachmentStore, ocResolveFollowChatModel } from './collab-chat-parity.mjs';
@@ -27,6 +27,36 @@ export const BLUEPRINT_STATUS_FAILED = 0;
 export const BLUEPRINT_STATUS_COMPLETED = 1;
 export const BLUEPRINT_STATUS_IN_PROGRESS = 2;
 export const BLUEPRINT_STATUS_NEEDS_INPUT = 3;
+
+const OS_TMP_PREFIX = (() => {
+  try {
+    const t = path.resolve(tmpdir()).replace(/\\/g, '/').replace(/\/+$/, '');
+    return process.platform === 'win32' ? t.toLowerCase() : t;
+  } catch {
+    return '';
+  }
+})();
+const TEMP_SCRATCH_PATH_RE = /(?:^|\/)(?:appdata\/local\/temp|\.allde\/tmp|\.blueprint|node_modules|\.git|\.cache|__pycache__|tmp|temp)(?:\/|$)/i;
+const TEST_HARNESS_DIR_RE = /(?:^|\/)(?:tools|__tests__|tests|test|spec|e2e|bench|benchmark|fixtures|test-results|playwright-report)(?:\/|$)/i;
+const TEST_HARNESS_NAME_RE = /(?:^|[-_.])(?:harness|probe|perf\d*|bench|benchmark|debug|verify|mock|fixture|test|spec|shot|screenshot)(?:[-_.\d]|$)/i;
+
+function isTempOrScratchPath(absPath, relPath = '') {
+  const normAbs = String(absPath || '').replace(/\\/g, '/');
+  const cmpAbs = process.platform === 'win32' ? normAbs.toLowerCase() : normAbs;
+  if (OS_TMP_PREFIX && (cmpAbs === OS_TMP_PREFIX || cmpAbs.startsWith(OS_TMP_PREFIX + '/'))) return true;
+  const normRel = String(relPath || '').replace(/\\/g, '/');
+  if (TEMP_SCRATCH_PATH_RE.test(normRel) || TEMP_SCRATCH_PATH_RE.test(normAbs)) return true;
+  return false;
+}
+
+function isTestHarnessVisualPath(relOrAbs = '') {
+  const norm = String(relOrAbs || '').replace(/\\/g, '/');
+  if (!norm) return false;
+  if (TEST_HARNESS_DIR_RE.test(norm)) return true;
+  const base = norm.slice(norm.lastIndexOf('/') + 1);
+  const stem = base.replace(/\.[^.]+$/, '');
+  return TEST_HARNESS_NAME_RE.test(stem);
+}
 
 export const PROPOSE_NODES_TOOL_NAME = 'propose_nodes';
 export const PASS_NOTE_TOOL_NAME = 'pass_note';
@@ -1049,9 +1079,22 @@ export function createBlueprint({
         }
       } else if (Array.isArray(n.files)) {
         const dedup = new Map();
+        const projCreated = Number(p.created) || 0;
         for (const f of n.files) {
           if (!f || typeof f.path !== 'string' || !f.path.trim()) continue;
           const normAbs = path.resolve(f.path);
+          const relStr = String(f.relPath || (p.root ? path.relative(p.root, normAbs) : '')).replace(/\\/g, '/');
+          if (isTempOrScratchPath(normAbs, relStr)) continue;
+          if (f.action === '产物' || f.action === '素材') {
+            if (isTestHarnessVisualPath(relStr)) continue;
+            try {
+              const st = fs.statSync(normAbs);
+              if (!st.isFile()) continue;
+              if (projCreated > 0 && st.mtimeMs < projCreated - 60000) continue;
+            } catch {
+              continue;
+            }
+          }
           const dk = process.platform === 'win32' ? normAbs.toLowerCase() : normAbs;
           dedup.set(dk, { ...f, path: normAbs });
         }
@@ -2278,6 +2321,7 @@ export function createBlueprint({
       const rel = path.relative(p.root, abs);
       if (!rel || rel === '..' || path.isAbsolute(rel) || rel.startsWith('..' + path.sep)) return;
       if (rel.startsWith('.blueprint' + path.sep) || rel.startsWith('.blueprint/')) return;
+      if (isTempOrScratchPath(abs, rel)) return;
       roundFiles.set(normFileKey(abs), {
         path: abs,
         relPath: rel.replace(/\\/g, '/'),
@@ -2304,11 +2348,13 @@ export function createBlueprint({
           const rel = path.relative(p.root, abs);
           if (!rel || rel === '..' || path.isAbsolute(rel) || rel.startsWith('..' + path.sep)) continue;
           if (rel.startsWith('.blueprint' + path.sep) || rel.startsWith('.blueprint/')) continue;
+          if (isTempOrScratchPath(abs, rel) || isTestHarnessVisualPath(rel)) continue;
           const fk = normFileKey(abs);
           if (roundFiles.has(fk)) continue;
           if (fs.existsSync(abs)) {
             const st = fs.statSync(abs);
-            if (st.isFile() && st.mtimeMs >= runStartedAt - 2000) {
+            const minMtime = Math.max(runStartedAt - 2000, (Number(p.created) || 0) - 60000);
+            if (st.isFile() && st.mtimeMs >= minMtime) {
               recordFile(abs, '产物');
               hits++;
             }

@@ -70,12 +70,24 @@ window.mountBlueprint = function (api) {
   const displayNameOf = n => n?.number ? `${n.number} · ${n.name}` : (n?.name || '');
 
   const VISUAL_ORDER = { html: 0, audio: 1, video: 2, image: 3, pdf: 4 };
+  const NON_PREVIEW_DIR_RE = /(?:^|\/)(?:appdata\/local\/temp|\.allde\/tmp|\.blueprint|node_modules|\.git|tmp|temp|tools|__tests__|tests|test|spec|e2e|bench|benchmark|fixtures|test-results|playwright-report)(?:\/|$)/i;
+  const NON_PREVIEW_NAME_RE = /(?:^|[-_.])(?:harness|probe|perf\d*|bench|benchmark|debug|verify|mock|fixture|test|spec|shot|screenshot)(?:[-_.\d]|$)/i;
+  function isPreviewableVisualFile(f) {
+    if (!f || !f.path || f.action === '删除') return false;
+    const normRel = String(f.relPath || f.path).replace(/\\/g, '/');
+    const normAbs = String(f.path).replace(/\\/g, '/');
+    if (NON_PREVIEW_DIR_RE.test(normRel) || NON_PREVIEW_DIR_RE.test(normAbs)) return false;
+    const base = normRel.slice(normRel.lastIndexOf('/') + 1);
+    const stem = base.replace(/\.[^.]+$/, '');
+    if (NON_PREVIEW_NAME_RE.test(stem)) return false;
+    return true;
+  }
   function visualFilesOf(n) {
     if (!n || n.readOnly || !Array.isArray(n.files) || !UC?.detectVisualKind) return [];
     const seen = new Set();
     const out = [];
     for (const f of n.files) {
-      if (!f?.path || f.action === '删除') continue;
+      if (!isPreviewableVisualFile(f)) continue;
       const normKey = String(f.path).replace(/\\/g, '/').toLowerCase();
       if (seen.has(normKey)) continue;
       const meta = UC.detectVisualKind(f.path);
@@ -1699,7 +1711,7 @@ window.mountBlueprint = function (api) {
         fileSec.append(fileHd);
         if (n.files.length) {
           for (const f of n.files) {
-            const isVisual = Boolean(f.action !== '删除' && UC?.detectVisualKind?.(f.path));
+            const isVisual = Boolean(isPreviewableVisualFile(f) && UC?.detectVisualKind?.(f.path));
             const row = isVisual ? el('div', 'bp-list-row') : button('', () => openFile(f.path), 'bp-list-row');
             row.title = f.path;
             if (isVisual) {
