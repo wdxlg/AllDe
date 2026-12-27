@@ -5109,12 +5109,29 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       ? /^(?:set_todos|update_plan|report_progress|progress_widget|list_workspace_tasks|allde_update_goal|handoff|start|edit_context|bridge_(?:memory_\w+|search_sessions|get_effective_rules|acknowledge_rules|get_tool_gates|\w*collaboration|\w*team|\w*employees?|create_task|claim_task|update_task|checkpoint_task|resume_task|review_task|integrate_task|read_task_result|get_execution|send_message|list_messages|wait_messages|ack_message|delegate_task|read_artifact)|work_\w+|(?:workflow|automation)_\w+)$/
       : null;
     const ocFbShouldStripTool = (tName) => Boolean(ocIsFloatBallTemp && (MEMORY_TOOL_NAMES.has(tName) || ocFbStripToolRe?.test(tName)));
+    const ocNativeExcludedTools = new Set([
+      "start",
+      "handoff",
+      "bridge_join_collaboration",
+      "bridge_leave_collaboration",
+      "bridge_create_task",
+      "bridge_claim_task",
+      "bridge_update_task",
+      "bridge_checkpoint_task",
+      "bridge_resume_task",
+      "bridge_send_message",
+      "bridge_list_messages",
+      "bridge_ack_message",
+      "bridge_wait_messages",
+      "bridge_get_collaboration",
+      "bridge_get_execution",
+      "bridge_get_tool_gates",
+      ...(!ocIsFloatBallTemp ? ["desktop_prompt"] : [])
+    ]);
     const bpHiddenStepTools = bpTurn ? new Set(["set_todos", "update_plan", "report_progress", "progress_widget", "allde_update_goal"]) : null;
-    if (bpHiddenStepTools || ocIsFloatBallTemp) {
-      for (let index = allowedTools.length - 1; index >= 0; index -= 1) {
-        const tName = allowedTools[index];
-        if (bpHiddenStepTools?.has(tName) || ocFbShouldStripTool(tName)) allowedTools.splice(index, 1);
-      }
+    for (let index = allowedTools.length - 1; index >= 0; index -= 1) {
+      const tName = allowedTools[index];
+      if (ocNativeExcludedTools.has(tName) || bpHiddenStepTools?.has(tName) || ocFbShouldStripTool(tName)) allowedTools.splice(index, 1);
     }
     // AllDe: 「权限」›「更多」——每个工具按 单个工具 > MCP 服务器 > 类别 > 模式 决策：禁止的不下发；
     // 需询问且在 agent-host 内执行的工具（修改/读取/搜索文件、屏幕查看）走 approveTools 确认，其余由工作台或 runtime-client 在调用时确认。
@@ -5174,7 +5191,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       const nm = String(r?.name || r?.id || "");
       return nm.startsWith("ocfb-voice-ctx-") || nm.includes("Skydive") || nm.includes("实时画面");
     });
-    const chatControlTools = codeWorktree ? [] : textMerge ? BRIDGE_TOOL_DEFINITIONS.filter((tool) => NATIVE_READ_MEMORY_TOOL_NAMES.has(tool.name)).map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema })) : BRIDGE_TOOL_DEFINITIONS.filter((tool) => !toolRoot ? MEMORY_TOOL_NAMES.has(tool.name) || tool.name === "bridge_ask_user" || tool.name === "list_skills" || tool.name === "set_todos" || tool.name === "report_progress" || tool.name === "send_notification" || tool.name === "allde_control" || tool.name === "allde_ai_chat" : CHAT_BRIDGE_CONTROL_TOOL_NAMES.has(tool.name)).filter((tool) => !backgroundRun || !PARALLEL_BACKGROUND_EXCLUDED_TOOL_NAMES.has(tool.name)).filter((tool) => (!bpHiddenStepTools || !bpHiddenStepTools.has(tool.name)) && !ocFbShouldStripTool(tool.name)).map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema, ...(tool.name === "allde_control" || tool.name === "allde_ai_chat" || (ocHasSkydiveRef && tool.name.startsWith("desktop_")) ? { alwaysLoad: true } : {}) })).filter((tool) => !allDePickerDisabled(tool.name));
+    const chatControlTools = codeWorktree ? [] : textMerge ? BRIDGE_TOOL_DEFINITIONS.filter((tool) => NATIVE_READ_MEMORY_TOOL_NAMES.has(tool.name)).map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema })) : BRIDGE_TOOL_DEFINITIONS.filter((tool) => !toolRoot ? MEMORY_TOOL_NAMES.has(tool.name) || tool.name === "bridge_ask_user" || tool.name === "list_skills" || tool.name === "set_todos" || tool.name === "report_progress" || tool.name === "send_notification" || tool.name === "allde_control" || tool.name === "allde_ai_chat" : CHAT_BRIDGE_CONTROL_TOOL_NAMES.has(tool.name)).filter((tool) => !backgroundRun || !PARALLEL_BACKGROUND_EXCLUDED_TOOL_NAMES.has(tool.name)).filter((tool) => !ocNativeExcludedTools.has(tool.name) && (!bpHiddenStepTools || !bpHiddenStepTools.has(tool.name)) && !ocFbShouldStripTool(tool.name)).map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema, ...(tool.name === "allde_control" || tool.name === "allde_ai_chat" || (ocHasSkydiveRef && tool.name.startsWith("desktop_")) ? { alwaysLoad: true } : {}) })).filter((tool) => !allDePickerDisabled(tool.name));
     // Only the agent host knows the final tool catalog, including its injected tools.
     const resumedCheckpoint = loadedCheckpoint;
     let checkpointAccepted = false;
@@ -5605,6 +5622,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           if (p.kind !== "agent" || p.toolsMode !== "custom" || !Array.isArray(p.tools)) continue;
           for (const tName of p.tools) {
             if (allowedTools.includes(tName) || ocSubagentExtraTools.includes(tName) || !ocInternalSet.has(tName)) continue;
+            if (ocNativeExcludedTools.has(tName) || bpHiddenStepTools?.has(tName) || ocFbShouldStripTool(tName)) continue;
             if (Array.isArray(ocCustomCommandInfo?.tools) && ocCustomCommandInfo.tools.length && !ocCustomCommandInfo.tools.includes(tName)) continue;
             const verdict = tName === "bridge_batch"
               ? { decision: "allow" }

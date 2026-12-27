@@ -173,12 +173,23 @@ const SAFE_READONLY_CMD_RE = /^\s*(?:git\s+(?:status|diff|log|show|branch|rev-pa
 const SHELL_CHAIN_OR_REDIRECT_RE = /[;&|`$<>]|\b(?:rm|del|erase|mv|move|cp|copy|mkdir|rmdir|rd|touch|chmod|chown|sed\s+-i|perl\s+-i|powershell|pwsh|cmd\s+\/c|bash\s+-c|sh\s+-c)\b/i;
 
 const EXCLUDED_COLLAB_CHAT_TOOLS = new Set([
+  'desktop_prompt',
+  'start',
+  'handoff',
+  'bridge_create_task',
   'bridge_claim_task',
   'bridge_update_task',
   'bridge_join_collaboration',
   'bridge_leave_collaboration',
   'bridge_checkpoint_task',
   'bridge_resume_task',
+  'bridge_send_message',
+  'bridge_list_messages',
+  'bridge_ack_message',
+  'bridge_wait_messages',
+  'bridge_get_collaboration',
+  'bridge_get_execution',
+  'bridge_get_tool_gates',
   'bridge_wait_team',
   'D',
   'duty',

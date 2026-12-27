@@ -19,7 +19,7 @@ import { WorkflowStore, runWorkflow, WORKFLOW_TOOL_NAMES, STEP_TYPES, ON_ERROR, 
 
 const TICK_MS = 30000, INSTANCE_FRESH_MS = 90000, HEADLESS_SIBLING_WINDOW_MS = 120000;
 const MAX_FAILURES_BEFORE_PAUSE = 3;
-const BLOCKED_TOOLS = new Set(['bridge_ask_user', 'configure_mcp']);
+const BLOCKED_TOOLS = new Set(['bridge_ask_user', 'desktop_prompt', 'configure_mcp']);
 const AUTOMATION_TOOLS_ALLOWED = new Set(['start', 'bridge_get_effective_rules', 'bridge_acknowledge_rules', 'bridge_get_tool_gates']);
 const nowIso = (ms = Date.now()) => new Date(ms).toISOString();
 const newId = prefix => `${prefix}_${Date.now().toString(36)}${crypto.randomBytes(4).toString('hex')}`;

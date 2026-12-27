@@ -1034,7 +1034,7 @@ export function registerAutomationWorkbench(context,bridge,output){
     const allowTool=(tName)=>{
       if(tName==='allde_ai_chat')return true;
       if(eff.longTermMemory===true&&tName===MEMBER_MEMORY_TOOL_NAME)return true;
-      if(isReadOnlyMember&&['apply_patch','write_files','run_command','send_command_input','desktop_act','desktop_uia'].includes(tName))return false;
+      if(isReadOnlyMember&&['apply_patch','write_files','run_command','send_command_input','desktop_act','desktop_uia','desktop_send_text','desktop_app'].includes(tName))return false;
       return true;
     };
     const mRef=eff.model&&eff.model.vendor&&eff.model.vendor!=='allde-follow-chat'?eff.model:null;
