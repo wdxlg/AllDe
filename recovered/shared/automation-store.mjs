@@ -1411,6 +1411,8 @@ export class AutomationService {
       const rules=this.effective(id,owner),key=this.key(owner,id);
       /* native-rules-autoack-20261214: 应用内 Chat（native-chat:，非协作执行器）没有 start/确认工具可调；路径落到其他已登记工作区时自动确认该作用域规则，不再卡死在 RULES_ACK_REQUIRED（职位/只读/受限检查照常） */
       if(String(owner||'').startsWith('native-chat:')&&!String(owner).startsWith('native-chat:automation:')&&!this.isAcknowledged(owner,id,rules.rules_hash)){try{this.issued.set(key,rules.rules_hash);await this.acknowledge(owner,id,rules.rules_hash);}catch{}}
+      /* global-mode-inherit-ack: 已确认 global 规则后，访问未绑定独立规则组（mode==='global'，规则正文与 global 完全一致）的其他已登记工作区时自动承接确认，避免无意义的 RULES_ACK_REQUIRED 报错；绑定独立规则组的工作区仍需显式 start */
+      if(id!=='global'&&rules.mode==='global'&&!String(owner||'').startsWith('native-chat:automation:')&&!this.isAcknowledged(owner,id,rules.rules_hash)){try{const gRules=this.effective('global',owner);if(this.isAcknowledged(owner,'global',gRules.rules_hash)){this.issued.set(key,rules.rules_hash);this.acknowledged.set(key,rules.rules_hash);}}catch{}}
       /* hark-persona-task-20261129: 协作执行器（原生）改人设后不必重新确认，规则本身变了才拦 */
       if(!(String(owner||'').startsWith('native-chat:automation:')?this.isTaskRulesAcknowledged(owner,id,rules):this.isAcknowledged(owner,id,rules.rules_hash))){
         const readArguments={workspace_id:id};

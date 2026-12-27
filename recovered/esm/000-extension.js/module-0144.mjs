@@ -502,9 +502,9 @@ var BridgeTaskStore = class {
   }
   /** A stateless reconnect of the same unbound external dialogue: both owners are unbound bridge sessions,
    * the card is unfinished, the previous session is idle and this owner was not retired by a handoff. */
-  isStatelessReconnect(task, owner) {
+  isStatelessReconnect(task, owner, opts = {}) {
     return !!task && typeof owner === "string" && task.owner !== owner && STATELESS_BRIDGE_OWNER.test(owner) && STATELESS_BRIDGE_OWNER.test(task.owner)
-      && !isTerminal(task.state) && !this.isOwnerBusy(task.owner) && !(Array.isArray(task.retiredOwners) && task.retiredOwners.includes(owner));
+      && !isTerminal(task.state) && (opts.explicitTaskId === true || !this.isOwnerBusy(task.owner)) && !(Array.isArray(task.retiredOwners) && task.retiredOwners.includes(owner));
   }
   /** Move the card to the reconnected session without a handoff: steps, questions, memory and identity are kept. */
   rebindStatelessOwner(task, owner) {
@@ -546,13 +546,18 @@ var BridgeTaskStore = class {
     if (id && !task) throw new Error("Unknown or expired task_id. Start a new task; do not replay an obsolete snapshot.");
     // Stateless reconnect: the unguessable task_id (or this dialogue's overview_session_id) proves continuity.
     if (!task && !id && typeof input.overview_session_id === "string") task = this.statelessCardForSession(owner, input.overview_session_id);
-    if (task && task.owner !== owner && opts.takeover !== true && this.isStatelessReconnect(task, owner)) this.rebindStatelessOwner(task, owner);
+    if (task && task.owner !== owner && opts.takeover !== true && this.isStatelessReconnect(task, owner, { explicitTaskId: Boolean(id) })) this.rebindStatelessOwner(task, owner);
     if (task && id && task.owner !== owner && Array.isArray(task.retiredOwners) && task.retiredOwners.includes(owner)) throw new Error(TASK_HANDED_OFF_MESSAGE);
     let sameSource = false;
     // Explicit handoff=true may take over any card, including a finished (completed/cancelled/cleared) one:
     // the successor continues the same card, progress and memory folder (full takeover).
     if (task && id && task.owner !== owner && opts.takeover === true) sameSource = true;
-    else if (task && id && task.owner !== owner && !isTerminal(task.state)) { try { const a = this.sourceIdentityReader?.(task.owner)?.bindingId, b = this.sourceIdentityReader?.(owner)?.bindingId; sameSource = !!a && a === b; } catch {}
+    else if (task && id && task.owner !== owner && !isTerminal(task.state)) {
+      if (typeof input.overview_session_id === "string" && input.overview_session_id) {
+        const resolvedSid = this.resolveOverviewAlias(input.overview_session_id);
+        if (task.overviewSessionId === resolvedSid || (task.overviewAliases ?? []).includes(resolvedSid)) sameSource = true;
+      }
+      if (!sameSource) { try { const a = this.sourceIdentityReader?.(task.owner)?.bindingId, b = this.sourceIdentityReader?.(owner)?.bindingId; sameSource = !!a && a === b; } catch {} }
       // Restart-restored (execution unverified) task: only the same source binding or an explicit handoff=true may write.
       if (!sameSource && task.executionUnverified === true) throw new Error(TASK_RESTORED_TAKEOVER_MESSAGE); }
     // A reconnected dialogue of the same source link may resume its own task by explicit task_id.

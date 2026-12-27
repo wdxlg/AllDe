@@ -415,14 +415,54 @@ function disambiguateCandidates(lines, candidates, hunk, lineDelta) {
   return -2;
 }
 
-function findSequence(lines, needle, requireEndOfFile, hunk = {}, lineDelta = 0) {
+function findSequenceWithMode(lines, needle, requireEndOfFile, hunk = {}, lineDelta = 0) {
   let candidates = collectSequenceCandidates(lines, needle, requireEndOfFile, (a, b) => a === b);
-  if (candidates.length === 1) return candidates[0];
-  if (candidates.length > 1) return disambiguateCandidates(lines, candidates, hunk, lineDelta);
+  if (candidates.length === 1) return { start: candidates[0], mode: "exact" };
+  if (candidates.length > 1) return { start: disambiguateCandidates(lines, candidates, hunk, lineDelta), mode: "exact" };
   candidates = collectSequenceCandidates(lines, needle, requireEndOfFile, (a, b) => a.trimEnd() === b.trimEnd());
-  if (candidates.length === 1) return candidates[0];
-  if (candidates.length > 1) return disambiguateCandidates(lines, candidates, hunk, lineDelta);
-  return -1;
+  if (candidates.length === 1) return { start: candidates[0], mode: "trimEnd" };
+  if (candidates.length > 1) return { start: disambiguateCandidates(lines, candidates, hunk, lineDelta), mode: "trimEnd" };
+  const nonEmpty = needle.filter((l) => l.trim().length > 0);
+  if (nonEmpty.length >= 2 || (nonEmpty.length === 1 && nonEmpty[0].trim().length >= 16)) {
+    candidates = collectSequenceCandidates(lines, needle, requireEndOfFile, (a, b) => a.trim() === b.trim());
+    if (candidates.length === 1) return { start: candidates[0], mode: "trim" };
+    if (candidates.length > 1) return { start: disambiguateCandidates(lines, candidates, hunk, lineDelta), mode: "trim" };
+  }
+  return { start: -1, mode: "none" };
+}
+
+function findSequence(lines, needle, requireEndOfFile, hunk = {}, lineDelta = 0) {
+  return findSequenceWithMode(lines, needle, requireEndOfFile, hunk, lineDelta).start;
+}
+
+function adjustIndentForTrimMatch(targetSlice, oldLines, newLines) {
+  let kind = null;
+  let delta = null;
+  for (let i = 0; i < oldLines.length; i += 1) {
+    if (!oldLines[i].trim() || !targetSlice[i]?.trim()) continue;
+    const fileIndent = targetSlice[i].match(/^[\t ]*/)[0];
+    const patchIndent = oldLines[i].match(/^[\t ]*/)[0];
+    if (fileIndent === patchIndent) {
+      if (kind !== null && delta !== "") return newLines;
+      kind = "same";
+      delta = "";
+    } else if (fileIndent.startsWith(patchIndent)) {
+      const add = fileIndent.slice(patchIndent.length);
+      if (kind !== null && (kind !== "add" || delta !== add)) return newLines;
+      kind = "add";
+      delta = add;
+    } else if (patchIndent.startsWith(fileIndent)) {
+      const rem = patchIndent.slice(fileIndent.length);
+      if (kind !== null && (kind !== "rem" || delta !== rem)) return newLines;
+      kind = "rem";
+      delta = rem;
+    } else {
+      return newLines;
+    }
+  }
+  if (kind === "add" && delta) return newLines.map((l) => (l.trim() ? delta + l : l));
+  if (kind === "rem" && delta) return newLines.map((l) => (l.trim() && l.startsWith(delta) ? l.slice(delta.length) : l));
+  return newLines;
 }
 
 function applyHunks(filePath, snapshot, hunks) {
@@ -444,11 +484,12 @@ function applyHunks(filePath, snapshot, hunks) {
         `Update hunk for ${filePath} has no old/context lines. Include exact surrounding context so the edit can be located safely.`
       );
     }
-    const start = findSequence(lines, hunk.oldLines, hunk.endOfFile, hunk, lineDelta);
+    const { start, mode } = findSequenceWithMode(lines, hunk.oldLines, hunk.endOfFile, hunk, lineDelta);
     if (start === -1) {
+      const sample = (hunk.oldLines.find((l) => l.trim()) || hunk.oldLines[0] || "").trim().slice(0, 100);
       throw new PatchToolError(
         "PATCH_CONTEXT_NOT_FOUND",
-        `Could not find the exact hunk context in ${filePath}. Re-read the file and regenerate the patch against the current content.`
+        `Could not find the exact hunk context in ${filePath}${sample ? ` (first context line: ${JSON.stringify(sample)})` : ""}. Re-read the file and regenerate the patch against the current content.`
       );
     }
     if (start === -2) {
@@ -457,10 +498,13 @@ function applyHunks(filePath, snapshot, hunks) {
         `Hunk context matches multiple locations in ${filePath}. Include more unchanged context around the edit.`
       );
     }
-    lines.splice(start, hunk.oldLines.length, ...hunk.newLines);
+    const replacement = mode === "trim"
+      ? adjustIndentForTrimMatch(lines.slice(start, start + hunk.oldLines.length), hunk.oldLines, hunk.newLines)
+      : hunk.newLines;
+    lines.splice(start, hunk.oldLines.length, ...replacement);
     additions += hunk.additions;
     deletions += hunk.deletions;
-    lineDelta += hunk.newLines.length - hunk.oldLines.length;
+    lineDelta += replacement.length - hunk.oldLines.length;
   }
   return { lines, additions, deletions };
 }

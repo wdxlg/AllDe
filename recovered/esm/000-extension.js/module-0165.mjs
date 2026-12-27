@@ -2635,6 +2635,13 @@ var TerminalCommandManager = class {
       state.ownerId = ownerId;
       delete state.orphanedAt;
     }
+    // bridge-cap-adopt: command_id (cmd_<40 hex>) is an unguessable 160-bit capability token returned only to its starter.
+    // Stateless MCP clients rotate bridge:<uuid> across calls and get_command_output/cancel_command omit task_id.
+    if (state && state.ownerId !== ownerId && ownerId && String(state.ownerId).startsWith("bridge:") && String(ownerId).startsWith("bridge:")) {
+      if (state.slot && state.slot.busyCommandId === state.id && state.slot.ownerId === state.ownerId) state.slot.ownerId = ownerId;
+      state.ownerId = ownerId;
+      delete state.orphanedAt;
+    }
     if (!state || state.ownerId !== ownerId) throw managedCommandNotAccessibleError();
     return state;
   }

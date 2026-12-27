@@ -1235,7 +1235,7 @@ var BridgeToolDispatcher = class {
       const current = store?.currentByOwner?.get?.(owner);
       if (current) taskIds.add(current);
       const attributed = store?.ownerAttribution?.get?.(owner);
-      if (attributed && !store?.ownerGuessed?.has?.(owner)) taskIds.add(attributed);
+      if (attributed) taskIds.add(attributed);
       for (const id of taskIds) {
         let t = store?.tasks?.get?.(id);
         if (!t && id.length >= 8 && store?.tasks) { const hits = [...store.tasks.values()].filter((c) => c.id.startsWith(id.toLowerCase())); if (hits.length === 1) t = hits[0]; }
