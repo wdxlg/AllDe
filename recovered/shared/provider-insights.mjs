@@ -5215,7 +5215,7 @@ function arenaScopedChip(q, meta) {
   const { label, items, turn, turnKey, regional, region, pool, kind, pick, confirmed, slot } = arenaScopeSnapshot(q, meta);
   const title = `${label} · ${turnKey ? "当前实例" : "号池"}`;
   const info = (text, sub) => ({ title, kind: turnKey ? "accounts" : "pool", label: text, ratio: null, rows: [{ label: "状态", value: text, sub }] });
-  if (regional && !region) return info("未指定区域", "请使用国内或国外的分类 API");
+  if (regional && !region) return null;
   if (!routedKinds.has(kind) && !items.length) {
     if (!regional && pool && !pool.members && (pool.type === "accounts" || pool.type === "count")) return { ...poolOnlyView(pool, label), title, ratio: null, kind: "pool" };
     return null;
@@ -5230,11 +5230,12 @@ function arenaScopedChip(q, meta) {
         const overview = arenaScopedChip(q, { ...meta, requestId: "" });
         return overview ? { ...overview, rows: [...info("由网关分配", "该通道未提供本机会话绑定，不用其他会话的实例代替。").rows, ...overview.rows] } : null;
       }
-      if (!items.length) return info("暂无可用实例", "当前模型未找到已启用且开放 API 的实例。");
+      if (!items.length) return null;
       const v = info("暂无可用实例", "当前模型的实例均不可用，恢复后自动重选。");
       v.rows.push(...items.map((item) => ({ label: item.name, value: item.status || "暂不可用", tone: "warn" })));
       return v;
     }
+    if (x.state !== "known" && x.state !== "empty" && x.state !== "limited") return null;
     const row = x.main;
     const rows = [{ label: slot && !confirmed ? "预选实例" : "实例", value: x.name, sub: [x.updatedAt ? `用量更新于 ${quotaFmtTime(x.updatedAt)}` : "", turn?.instances?.size > 1 ? `本轮使用 ${turn.instances.size} 个实例` : ""].filter(Boolean).join(" · ") }];
     if (x.status || x.note || !row) rows.push({ label: "状态", value: x.status || x.note || "未提供用量", tone: x.state === "empty" ? "err" : "", sub: x.status && x.note || "" });
@@ -5247,10 +5248,11 @@ function arenaScopedChip(q, meta) {
   }
   if (!items.length) {
     if (!regional && pool && !pool.members && (pool.type === "accounts" || pool.type === "count")) return { ...poolOnlyView(pool, label), title, ratio: null, kind: "pool" };
-    return info("暂无实例", "当前模型没有匹配的号池数据");
+    return null;
   }
   const counts = { known: 0, unknown: 0, limited: 0, empty: 0, failed: 0, expired: 0, absent: 0 };
   for (const x of items) counts[x.state]++;
+  if (counts.known === 0 && counts.empty === 0 && counts.limited === 0) return null;
   const summary = [[pool?.promoUnlimited ? "不限额" : "有额度", counts.known], ["用完", counts.empty], ["受限", counts.limited], ["读取失败", counts.failed], ["重置待刷新", counts.expired], ["未提供额度", counts.absent], ["未同步", counts.unknown]].filter(([, n]) => n).map(([s, n]) => `${s} ${n}`).join(" · ");
   const rows = items.map((x) => {
     const value = x.status || (x.unlimited ? "不限额" : x.main?.unit === "%" ? `剩余 ${quotaPct(x.main.ratio)}` : x.main ? `剩余 ${quotaFmtAmt(x.main.remain)} ${x.main.unit}` : "未同步");
@@ -5301,7 +5303,7 @@ function buildQuotaChipView(insight, meta = {}) {
     }
     return view ? done(view) : null;
   }
-  if (rec.isArena && !q) return done({ kind: "pool", title: base.providerName, ratio: null, label: "等待同步", rows: [] });
+  if (rec.isArena && !q) return null;
 
   // 1) Arena 模型助手：调用方预算 → 实际服务所选模型的账号 → 号池
   if (q && q.mode === "arena") {
@@ -5395,9 +5397,8 @@ function buildQuotaChipView(insight, meta = {}) {
     const sym = q.symbol || (q.currency === "USD" ? "$" : "¥");
     const title = [base.providerName, q.accountName && arenaTraceMask(q.accountName)].filter(Boolean).join(" · ") || "余额";
     const others = codexWindowRows(rl);
-    if (q.keyUnlimited) {
-      const usedNote = q.used != null && Number.isFinite(Number(q.used)) ? `已用 ${quotaFmtMoney(q.used, sym)} · ` : "";
-      others.push({ label: "密钥限额", value: "不限额", sub: q.accountBalance == null ? `${usedNote}实际余额以站点账户为准` : "" });
+    if (q.keyUnlimited && q.accountBalance != null) {
+      others.push({ label: "密钥限额", value: "不限额" });
     }
     if (q.accountBalance != null && q.keyLimitRemaining != null) {
       const keyBinds = q.keyLimitRemaining <= q.accountBalance;
@@ -5419,7 +5420,7 @@ function buildQuotaChipView(insight, meta = {}) {
       const empty = q.available === false || Number(q.remaining) <= 0;
       return done({ kind: "balance", ratio: null, tone: empty ? "err" : "", label: quotaFmtMoney(q.remaining, sym), title, rows: [{ label: "余额", value: quotaFmtMoney(q.remaining, sym), ratio: null, tone: empty ? "err" : "", sub: split }, ...others] });
     }
-    if (q.isFreeTier || q.keyUnlimited || others.length) return done({ kind: "balance", ratio: null, label: q.isFreeTier ? "免费层" : q.keyUnlimited ? "密钥不限额" : "用量", title, rows: others });
+    if (q.isFreeTier || others.length) return done({ kind: "balance", ratio: null, label: q.isFreeTier ? "免费层" : "用量", title, rows: others });
   }
 
   // 4) 通用速率限制响应头（x-ratelimit-* / anthropic-ratelimit-*）
@@ -5438,11 +5439,7 @@ function buildQuotaChipView(insight, meta = {}) {
       return done({ kind: "limit", ratio: worst.ratio, tone: worst.tone, label: `速率 ${quotaPct(worst.ratio)}`, title: `${base.providerName || "API"} · 速率剩余`, rows });
     }
   }
-  if (q?.supported && q.ok === false) return done({ kind: "unknown", ratio: null, tone: "warn", label: "读取失败", title: base.providerName, rows: [{ label: "额度", value: "未能获取", sub: "请刷新或检查提供商配置" }] });
-  if (rec.id || base.providerName) {
-    const label = ["ollama", "lmstudio"].includes(rec.id) ? "本地模型" : "用量";
-    return done({ kind: "unknown", ratio: null, label, title: base.providerName || "API", rows: [{ label: "额度", value: "未提供", sub: "按响应记录用量，未返回上限不代表不限额。" }] });
-  }
+  // 无法获取实际余额 / 额度 / 号池数据时不显示右下角指示
   return null;
 }
 
