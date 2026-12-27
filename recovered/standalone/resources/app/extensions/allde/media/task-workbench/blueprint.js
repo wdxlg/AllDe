@@ -99,8 +99,35 @@ window.mountBlueprint = function (api) {
     return out;
   }
 
+  function inheritedVisualFilesOf(n) {
+    if (!n || n.readOnly || !UC?.detectVisualKind) return [];
+    const visited = new Set([n.id]);
+    const queue = [...(n.deps || [])];
+    const seen = new Set();
+    const out = [];
+    while (queue.length) {
+      const id = queue.shift();
+      if (!id || visited.has(id)) continue;
+      visited.add(id);
+      const anc = find(id);
+      if (!anc) continue;
+      for (const f of visualFilesOf(anc)) {
+        const k = String(f.path).replace(/\\/g, '/').toLowerCase();
+        if (seen.has(k)) continue;
+        seen.add(k);
+        out.push({ ...f, ownerNodeId: anc.id, ownerNodeName: displayNameOf(anc) });
+      }
+      for (const depId of anc.deps || []) {
+        if (!visited.has(depId)) queue.push(depId);
+      }
+    }
+    out.sort((a, b) => (VISUAL_ORDER[a.meta.kind] ?? 9) - (VISUAL_ORDER[b.meta.kind] ?? 9));
+    return out;
+  }
+
   function liveActivityOf(n, s) {
-    const viz = visualFilesOf(n);
+    const ownViz = visualFilesOf(n);
+    const viz = ownViz.length ? ownViz : inheritedVisualFilesOf(n);
     const isRunning = busy(n);
     const runningTool = Array.isArray(n.tools) ? [...n.tools].reverse().find(t => t.running || t.status === 'running') : null;
     let text = '';
@@ -111,7 +138,7 @@ window.mountBlueprint = function (api) {
     else if (s === 'error') text = fmt(n.error) || '已阻塞';
     else if (s === 'ask') text = '正在询问，等待回复';
     else if (s === 'confirm' || s === 'review' || s === 'proposed') text = '等待授权确认';
-    else if (s === 'done') text = viz.length ? `已完成 · ${viz.length} 个可视化产物` : (n.files?.length ? `已完成 · 产出 ${n.files.length} 个文件` : '已完成');
+    else if (s === 'done') text = ownViz.length ? `已完成 · ${ownViz.length} 个可视化产物` : (n.files?.length ? `已完成 · 产出 ${n.files.length} 个文件` : '已完成');
     else text = status[s] || '待命中';
     return {
       text,
@@ -121,8 +148,12 @@ window.mountBlueprint = function (api) {
       tip: `${displayNameOf(n)}：${text}`,
       onOpenVisual: () => {
         const first = viz[0];
-        if (first && stage?.focusVisualArtifact) stage.focusVisualArtifact(`${n.id}::${first.path}`);
-        else inspect(n.id, 'files');
+        if (first) {
+          const focused = stage?.focusVisualArtifact?.(`${first.ownerNodeId || n.id}::${first.path}`);
+          if (!focused && richHost?.preview) richHost.preview(first.path);
+        } else {
+          inspect(n.id, 'files');
+        }
       }
     };
   }
@@ -1709,6 +1740,38 @@ window.mountBlueprint = function (api) {
         fileHd.append(el('span', '', '改动与交付'));
         if (n.files.length) fileHd.append(el('span', 'bp-group-meta', String(n.files.length)));
         fileSec.append(fileHd);
+        const ownVizNow = visualFilesOf(n);
+        const inheritedVizNow = ownVizNow.length ? [] : inheritedVisualFilesOf(n);
+        if (inheritedVizNow.length) {
+          const relSec = el('section', 'bp-group');
+          const relHd = el('div', 'bp-group-hd');
+          relHd.append(el('span', '', '关联产物预览'), el('span', 'bp-group-meta', String(inheritedVizNow.length)));
+          relSec.append(relHd);
+          for (const f of inheritedVizNow) {
+            const row = el('div', 'bp-list-row');
+            row.title = f.path;
+            row.style.cursor = 'pointer';
+            row.onclick = () => {
+              const focused = stage?.focusVisualArtifact?.(`${f.ownerNodeId || n.id}::${f.path}`);
+              if (!focused && richHost?.preview) richHost.preview(f.path);
+            };
+            const ic = el('span', 'bp-row-ic');
+            ic.append(icon(fileIconName(f.relPath || f.path)));
+            const { name, dir } = splitRelPath(f.relPath || f.path);
+            row.append(ic, el('span', 'bp-row-label', name));
+            if (dir) row.append(el('span', 'bp-row-desc', dir));
+            const prevBtn = button('', e => {
+              e.stopPropagation();
+              const focused = stage?.focusVisualArtifact?.(`${f.ownerNodeId || n.id}::${f.path}`);
+              if (!focused && richHost?.preview) richHost.preview(f.path);
+            }, 'bp-act-link');
+            prevBtn.title = '预览此产物';
+            prevBtn.append(icon('eye'), el('span', '', '预览'));
+            row.append(prevBtn);
+            relSec.append(row);
+          }
+          content.append(relSec);
+        }
         if (n.files.length) {
           for (const f of n.files) {
             const isVisual = Boolean(isPreviewableVisualFile(f) && UC?.detectVisualKind?.(f.path));

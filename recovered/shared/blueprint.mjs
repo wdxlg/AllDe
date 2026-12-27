@@ -606,6 +606,7 @@ function buildNodeInstructions(p, n, { readOnly, collabMember, role, structChang
   }
   if (readOnly) {
     lines.push('规划准则：当前为只读节点，禁止写文件或执行写命令。简单咨询/澄清直接答复；需要多步实现时调研现状后调 propose_nodes 给出清晰正交的节点方案。');
+    lines.push('产物与验收约束：若任务涉及可运行 HTML/游戏/可视化页面，规划下游实现与验收节点时须明确要求：交付节点调用 present_files 给出入口文件以展示画布预览；任何后台无头浏览器（Edge/Chrome/Chromium/Playwright/Puppeteer）自动化测试必须附带 --mute-audio 参数，禁止后台测试外放声音。');
   } else {
     lines.push('执行准则：严格聚焦本卡任务与文件范围（不越界修改其他进行中节点负责的文件），完成后按风险验证并简明汇报改动与结论。');
     lines.push('预览与静音：产出可运行的 HTML/游戏/可视化文件后，务必用 present_files 交付入口文件以便画布立即展示预览；若需在后台启动无头浏览器（Edge/Chrome/Chromium/Playwright/Puppeteer）做自动化验收，必须始终附带 --mute-audio 参数，禁止后台测试外放声音。');
@@ -2366,7 +2367,35 @@ export function createBlueprint({
     const discoverHtmlAndSiblingAssets = () => {
       if (readOnly || !roundFiles.size) return;
       const checkedDirs = new Set();
-      const htmlFiles = [...roundFiles.values()].map(e => e.path).filter(fp => /\.html?$/i.test(fp));
+      let htmlFiles = [...roundFiles.values()].map(e => e.path).filter(fp => /\.html?$/i.test(fp) && !isTestHarnessVisualPath(fp));
+      if (!htmlFiles.length) {
+        const projCreated = Number(p.created) || 0;
+        const alreadyOwned = new Set();
+        for (const node of p.nodes || []) {
+          for (const f of node.files || []) {
+            if (f?.path) alreadyOwned.add(normFileKey(f.path));
+          }
+        }
+        const candDirs = new Set();
+        for (const e of roundFiles.values()) {
+          const d = path.dirname(e.path);
+          candDirs.add(d);
+          const base = path.basename(d).toLowerCase();
+          if (/^(?:js|src|scripts|styles|css|tools|assets|lib)$/.test(base)) candDirs.add(path.dirname(d));
+        }
+        for (const d of candDirs) {
+          const idxHtml = path.join(d, 'index.html');
+          const fk = normFileKey(idxHtml);
+          if (alreadyOwned.has(fk) || roundFiles.has(fk)) continue;
+          try {
+            const st = fs.statSync(idxHtml);
+            if (st.isFile() && (projCreated <= 0 || st.mtimeMs >= projCreated - 60000)) {
+              recordFile(idxHtml, '产物');
+              htmlFiles.push(idxHtml);
+            }
+          } catch {}
+        }
+      }
       if (!htmlFiles.length) return;
       const assetRefRe = /(?:src|href)\s*=\s*["']([^"'#?]+)["']|url\(\s*["']?([^"')#?]+)["']?\s*\)|["']([^"'#?]+\.(?:svg|png|jpe?g|gif|webp|bmp|ico|avif|mp3|wav|ogg|m4a|flac|aac|opus|mp4|webm|mov))["']/gi;
       for (const hf of htmlFiles.slice(0, 6)) {
