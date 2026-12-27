@@ -3091,6 +3091,29 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       const streamDecodeMs = firstDeltaAt !== void 0 && lastDeltaAt !== void 0 ? lastDeltaAt - firstDeltaAt : 0;
       const hasStreamingTiming = !completion.nonStreaming && firstDeltaAt !== void 0;
       const hasValidGenerationMs = hasStreamingTiming && deltaCount >= 2 && streamDecodeMs >= 100;
+      const ocStepUsage = completion.usage;
+      let ocLocalStepEst;
+      if (!completion.estimatedUsage && (!ocStepUsage || ocStepUsage.costOnly || !(ocStepUsage.total > 0))) {
+        const ocEstPrompt = Math.ceil((contextMessagesTokens(promptMessages) + (ocCardStopped() ? 0 : toolDefinitionTokens)) * tokenRatio);
+        const ocMsg = completion.message;
+        const ocEstReasoning = ocMsg?.reasoning_content ? estimatedTokens(String(ocMsg.reasoning_content)) : 0;
+        const ocEstContent = ocMsg?.content ? estimatedTokens(typeof ocMsg.content === "string" ? ocMsg.content : JSON.stringify(ocMsg.content)) : 0;
+        const ocEstTools = Array.isArray(ocMsg?.tool_calls) && ocMsg.tool_calls.length ? estimatedTokens(JSON.stringify(ocMsg.tool_calls)) : 0;
+        const ocEstOutput = ocEstContent + ocEstReasoning + ocEstTools;
+        const ocEstTotal = ocEstPrompt + ocEstOutput;
+        if (ocEstTotal > 0) {
+          ocLocalStepEst = {
+            input: ocEstPrompt,
+            cacheRead: 0,
+            cacheWrite: 0,
+            output: ocEstOutput,
+            ...ocEstReasoning > 0 ? { reasoning: ocEstReasoning } : {},
+            total: ocEstTotal,
+            estimated: true
+          };
+        }
+      }
+      const ocStepEstimatedUsage = completion.estimatedUsage || ocLocalStepEst;
       emitTrace({
         type: "usage",
         step,
@@ -3098,7 +3121,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           model: input2.model,
           protocol: anthropic ? "anthropic-messages" : responses ? codex ? "codex-responses" : "openai-responses" : "chat-completions",
           ...completion.usage ? { usage: completion.usage } : {},
-          ...completion.estimatedUsage ? { estimatedUsage: completion.estimatedUsage } : {},
+          ...ocStepEstimatedUsage ? { estimatedUsage: ocStepEstimatedUsage } : {},
           // dsh-context-align item6: 工具占比只算真正发给模型的工具定义（延迟加载未发出的不算）
           contextBreakdown: contextBreakdownOf(promptMessages, ocCardStopped() ? [] : advertisedTools),
           ...tokenRatioSamples || tokenRatio !== 1 ? { tokenRatio } : {},

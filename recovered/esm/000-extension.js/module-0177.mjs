@@ -3500,19 +3500,23 @@ function ocMergeArenaSummaryIntoStats(stats, summary) {
   if (!(out.llmMs > 0) && summary.llmMs > 0) out.llmMs = summary.llmMs;
   if (!(out.ttftCount > 0) && summary.ttfbCount > 0) { out.ttftMsTotal = summary.ttfbMsTotal; out.ttftCount = summary.ttfbCount; }
   for (const m of summary.models || []) if (m && !out.models.includes(m) && out.models.length < 8) out.models.push(m);
-  if (!(out.reportedSteps > 0) || (out.estimatedTokens && summary.officialSteps > 0 && summary.total > 0)) {
-    if (summary.officialSteps > 0 && summary.total > 0) {
-      out.reportedSteps = summary.officialSteps;
-      out.input = summary.input;
-      out.cacheRead = summary.cacheRead;
-      out.cacheWrite = summary.cacheWrite;
-      out.output = summary.output;
-      out.reasoning = summary.reasoning;
-      out.total = summary.total;
-      out.estimatedTokens = false;
-      out.partial = summary.officialSteps < out.steps;
-    } else if (summary.estTotal > 0) {
-      out.reportedSteps = summary.calls;
+  const outIncomplete = !(out.reportedSteps > 0) || out.reportedSteps < out.steps;
+  const arenaOfficialComplete = summary.officialSteps > 0 && summary.total > 0 && summary.officialSteps >= Math.max(out.steps, summary.calls);
+  if (outIncomplete || (out.estimatedTokens && arenaOfficialComplete)) {
+    if (arenaOfficialComplete || (summary.officialSteps > 0 && summary.total > 0 && !(summary.estTotal > summary.total))) {
+      if (summary.officialSteps > out.reportedSteps || (out.estimatedTokens && arenaOfficialComplete)) {
+        out.reportedSteps = summary.officialSteps;
+        out.input = summary.input;
+        out.cacheRead = summary.cacheRead;
+        out.cacheWrite = summary.cacheWrite;
+        out.output = summary.output;
+        out.reasoning = summary.reasoning;
+        out.total = summary.total;
+        out.estimatedTokens = false;
+        out.partial = summary.officialSteps < out.steps;
+      }
+    } else if (summary.estTotal > 0 && (outIncomplete || summary.estTotal > out.total)) {
+      out.reportedSteps = Math.max(summary.calls, out.steps);
       out.input = summary.estInput;
       out.cacheRead = summary.estCacheRead;
       out.cacheWrite = summary.estCacheWrite;
@@ -4172,6 +4176,10 @@ function collectTurnUsageStats(trace) {
         estOutput += usageCount(usage.output);
         estReasoning += usageCount(usage.reasoning);
         estTotal += total;
+        if (!usage.outputMissing && isValidSpeedSample(usage.output, data.generationMs)) {
+          estSpeedTokens += usage.output;
+          estSpeedMs += data.generationMs;
+        }
       }
     }
     stats.input += usageCount(usage.input);
@@ -4188,7 +4196,7 @@ function collectTurnUsageStats(trace) {
       stats.speedMs += data.generationMs;
     }
   }
-  if (stats.reportedSteps === 0 && estSteps > 0 && estTotal > 0) {
+  if (estSteps > stats.reportedSteps && estTotal > stats.total) {
     stats.reportedSteps = estSteps;
     stats.input = estInput;
     stats.cacheRead = estCacheRead;
@@ -4197,7 +4205,8 @@ function collectTurnUsageStats(trace) {
     stats.reasoning = estReasoning;
     stats.total = estTotal;
     stats.estimatedTokens = true;
-    if (stats.speedMs === 0 && estSpeedMs > 0) {
+    stats.partial = false;
+    if (estSpeedMs > stats.speedMs) {
       stats.speedTokens = estSpeedTokens;
       stats.speedMs = estSpeedMs;
     }
@@ -4227,7 +4236,7 @@ function ocMergeTurnUsageStats(prior, current) {
     speedMs: usageCount(prior.speedMs) + usageCount(current.speedMs),
     models: [...new Set([...(Array.isArray(prior.models) ? prior.models : []), ...(Array.isArray(current.models) ? current.models : [])])].slice(0, 8),
     partial: Boolean(prior.partial || current.partial),
-    ...(prior.estimatedTokens && current.estimatedTokens ? { estimatedTokens: true } : {})
+    ...(prior.estimatedTokens || current.estimatedTokens ? { estimatedTokens: true } : {})
   };
   const costSteps = usageCount(prior.costSteps) + usageCount(current.costSteps);
   if (costSteps > 0) {
@@ -7016,7 +7025,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       steps: sum("steps"),
       reportedSteps: sum("reportedSteps"),
       partial: valid.some((u) => u.partial),
-      estimatedTokens: valid.every((u) => u.estimatedTokens),
+      estimatedTokens: valid.some((u) => u.estimatedTokens),
       input: sum("input"),
       cacheRead: sum("cacheRead"),
       cacheWrite: sum("cacheWrite"),

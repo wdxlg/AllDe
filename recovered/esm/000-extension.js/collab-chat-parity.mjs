@@ -1896,6 +1896,10 @@ export async function runCollabMemberTurn({
           estOutput += usageNum(u.output);
           estReasoning += usageNum(u.reasoning);
           estTotal += uTotal;
+          if (!u.outputMissing && rec.generationMs !== null && rec.generationMs >= 100 && typeof u.output === 'number' && u.output > 0 && u.output / (rec.generationMs / 1000) <= 5000) {
+            estSpeedTokens += u.output;
+            estSpeedMs += rec.generationMs;
+          }
         }
       }
       input += usageNum(u.input);
@@ -1911,7 +1915,7 @@ export async function runCollabMemberTurn({
       }
     }
     let estimatedTokens = false;
-    if (reportedSteps === 0 && estSteps > 0 && estTotal > 0) {
+    if (estSteps > reportedSteps && estTotal > total) {
       reportedSteps = estSteps;
       input = estInput;
       cacheRead = estCacheRead;
@@ -1920,7 +1924,8 @@ export async function runCollabMemberTurn({
       reasoning = estReasoning;
       total = estTotal;
       estimatedTokens = true;
-      if (speedMs === 0 && estSpeedMs > 0) { speedTokens = estSpeedTokens; speedMs = estSpeedMs; }
+      partial = reportedSteps < steps;
+      if (estSpeedMs > speedMs) { speedTokens = estSpeedTokens; speedMs = estSpeedMs; }
     }
     if (!total && !usageTracker.used && !input && !output && !steps) return null;
     return {
