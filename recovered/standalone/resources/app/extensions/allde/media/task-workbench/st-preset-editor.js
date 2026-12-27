@@ -413,6 +413,9 @@ function createEditor(container, opts = {}) {
           expandedPromptId = isExp ? null : entry.identifier;
           renderPromptList(listBox);
         });
+      } else {
+        head.append(el('span', '', 'st-row-del-spacer'));
+        head.style.cursor = 'default';
       }
 
       card.append(head);
