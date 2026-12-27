@@ -3022,6 +3022,7 @@ var ChatListItemRenderer = class extends Disposable {
       });
     };
     clock.classList.add("active");
+    ocPaintClock();
     const targetWindow = getWindow(clock);
     let handle;
     // dsh-timing-ui: 运行中计时按帧刷新（requestAnimationFrame，约 50ms 写一次、文字不变不写，秒带一位小数），不再 1 秒一跳；
@@ -3949,9 +3950,6 @@ var ChatListItemRenderer = class extends Disposable {
     return findLastMeaningfulPart(getWorkingProgressRelevantParts(partsToRender))?.kind === "markdownContent" && !this.hasBeenCaughtUpLongEnough(element);
   }
   getChatFileChangesSummaryPart(element) {
-    if (this.isBlueprintSession(element?.sessionResource)) {
-      return void 0;
-    }
     if (this.shouldShowPillsSummary(element) || !this.shouldShowFileChangesSummary(element)) {
       return void 0;
     }
@@ -3991,9 +3989,6 @@ var ChatListItemRenderer = class extends Disposable {
     return { kind: "ocArtifacts", requestId: element.requestId, sessionResource: element.sessionResource, text: "", edits, editReceipt, artifacts, webSources, relatedUris: related.uris, candidates: related.candidates, turnStartMs: related.turnStartMs };
   }
   getChatTurnPillsPart(element) {
-    if (this.isBlueprintSession(element?.sessionResource)) {
-      return void 0;
-    }
     if (!this.shouldShowPillsSummary(element)) {
       return void 0;
     }
@@ -4680,7 +4675,7 @@ var ChatListItemRenderer = class extends Disposable {
       clearNode(slot);
       if (notify && had) this.fireItemHeightChange(templateData);
     };
-    if (!isResponseVM(element) || this.isBlueprintSession(element.sessionResource) || !Array.isArray(content2) || !content2.length) { hideSlot(false); return; }
+    if (!isResponseVM(element) || !Array.isArray(content2) || !content2.length) { hideSlot(false); return; }
     const now = Date.now();
     const $h = $55;
     const cands = [];
@@ -4898,7 +4893,7 @@ var ChatListItemRenderer = class extends Disposable {
   }
   updateCompletedResponseDisclosure(element, content2, templateData, _animateCollapse) {
     this.updateAllDeLiveProgressSlot(element, content2, templateData);
-    if (this.isBlueprintSession(element?.sessionResource) || this.configService.getValue("chat.agent.collapseCompletedResponses" /* CollapseCompletedResponses */) === false) {
+    if (this.configService.getValue("chat.agent.collapseCompletedResponses" /* CollapseCompletedResponses */) === false) {
       this.removeCompletedResponseDisclosure(templateData);
       templateData.completedResponseDisclosureOpen = void 0;
       return;
@@ -5718,43 +5713,6 @@ var ChatListItemRenderer = class extends Disposable {
   }
   renderChatContentPart(content2, templateData, context2, batchedSubagentParts) {
     try {
-      if (this.isBlueprintSession(context2.element?.sessionResource)) {
-        if (
-          content2.kind === "thinking" ||
-          content2.kind === "progressMessage" ||
-          content2.kind === "progressTask" ||
-          content2.kind === "progressTaskSerialized" ||
-          content2.kind === "textEditGroup" ||
-          content2.kind === "workspaceEdit" ||
-          content2.kind === "externalEdit" ||
-          content2.kind === "references" ||
-          content2.kind === "changesSummary" ||
-          content2.kind === "turnPills" ||
-          content2.kind === "mcpServersStarting" ||
-          content2.kind === "mcpServersStartingSlow" ||
-          content2.kind === "disabledClaudeHooks" ||
-          (content2.kind === "hook" && !content2.stopReason) ||
-          content2.kind === "toolInvocationSerialized"
-        ) {
-          return this.renderNoContent((other) => other.kind === content2.kind);
-        }
-        if (content2.kind === "toolInvocation") {
-          const st = content2.state?.get?.();
-          const needsConfirm = st && (st.type === IChatToolInvocation.StateKind.WaitingForConfirmation || st.type === IChatToolInvocation.StateKind.WaitingForPostApproval);
-          if (!needsConfirm) {
-            return this.renderNoContent((other) => (other.kind === "toolInvocation" || other.kind === "toolInvocationSerialized") && other.toolCallId === content2.toolCallId);
-          }
-          const codeBlockStartIndex = context2.codeBlockStartIndex;
-          const confirmPart = this.instantiationService.createInstance(ChatToolInvocationPart3, content2, context2, this.chatContentMarkdownRenderer, this._contentReferencesListPool, this._toolEditorPool, () => this._currentLayoutWidth.get(), this._announcedToolProgressKeys, codeBlockStartIndex);
-          confirmPart.addDisposable(autorun((reader) => {
-            const curState = content2.state.read(reader);
-            const waiting = curState.type === IChatToolInvocation.StateKind.WaitingForConfirmation || curState.type === IChatToolInvocation.StateKind.WaitingForPostApproval;
-            if (waiting) show(confirmPart.domNode);
-            else hide(confirmPart.domNode);
-          }));
-          return confirmPart;
-        }
-      }
       if (content2.kind === "thinking" && (Array.isArray(content2.value) ? content2.value.length === 0 : content2.value === "")) {
         const lastThinking = this.getLastThinkingPart(templateData.renderedParts);
         lastThinking?.resetId();
