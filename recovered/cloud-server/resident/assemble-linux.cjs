@@ -51,6 +51,14 @@ function assemble(shellDir, dest) {
     fs.mkdirSync(path.dirname(file),{recursive:true});
     copy(path.join(kit,name),file);
   }
+  for (const opt of ['cloud-server/server.cjs','cloud-server/lib']) {
+    const srcOpt = path.join(kit, opt);
+    if (fs.existsSync(srcOpt)) {
+      const file = path.join(target, opt);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      copy(srcOpt, file);
+    }
+  }
   if (binary !== 'allde') {
     if (fs.existsSync(path.join(target,'allde'))) throw Error('基础目录中已存在 allde，拒绝覆盖');
     fs.renameSync(path.join(target,binary),path.join(target,'allde'));

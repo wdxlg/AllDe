@@ -269,7 +269,7 @@ function buildProvisionBaseAndProjectScript(base, project, preferCn = false) {
 		'  run_as_resident mkdir -p "$PROJ_DIR" 2>/dev/null || { $SUDO mkdir -p "$PROJ_DIR" && $SUDO chown "$R_USER:$R_GID" "$PROJ_DIR"; }',
 		'fi',
 		'HAS_REA=0; [ -s /opt/allde-cloud/extensions/allde/defaults/rea-backend/catalog.json ] && HAS_REA=1',
-		'run_as_resident /usr/bin/node -e \'const fs=require("fs"),path=require("path"),crypto=require("crypto"),zlib=require("zlib"),root=process.env.HOME+"/allde-resident"; if(!fs.existsSync(root+"/resident-kit.json"))process.exit(0); const map={}; function walk(rel){const full=path.join(root,rel); let st; try{st=fs.lstatSync(full);}catch{return;} if(st.isSymbolicLink())return; if(st.isDirectory()){for(const e of fs.readdirSync(full))walk(rel?rel+"/"+e:e);}else if(st.isFile()){map[rel]=crypto.createHash("sha256").update(fs.readFileSync(full)).digest("hex");}} for(const p of ["resident-kit.json","cloud-server/resident","web-shim","resources/app/product.json","resources/app/package.json","resources/app/resources","resources/app/out","resources/app/extensions/allde","resources/app/extensions/allde-cloud","resources/app/extensions/vscode-language-pack-zh-hans"])walk(p); console.log("OC_RES_MANIFEST_GZ="+zlib.gzipSync(Buffer.from(JSON.stringify(map))).toString("base64"));\' 2>/dev/null || true',
+		'run_as_resident /usr/bin/node -e \'const fs=require("fs"),path=require("path"),crypto=require("crypto"),zlib=require("zlib"),root=process.env.HOME+"/allde-resident"; if(!fs.existsSync(root+"/resident-kit.json"))process.exit(0); const map={}; function walk(rel){const full=path.join(root,rel); let st; try{st=fs.lstatSync(full);}catch{return;} if(st.isSymbolicLink())return; if(st.isDirectory()){for(const e of fs.readdirSync(full))walk(rel?rel+"/"+e:e);}else if(st.isFile()){map[rel]=crypto.createHash("sha256").update(fs.readFileSync(full)).digest("hex");}} for(const p of ["resident-kit.json","cloud-server/resident","cloud-server/server.cjs","cloud-server/lib","web-shim","resources/app/product.json","resources/app/package.json","resources/app/resources","resources/app/out","resources/app/extensions/allde","resources/app/extensions/allde-cloud","resources/app/extensions/vscode-language-pack-zh-hans"])walk(p); console.log("OC_RES_MANIFEST_GZ="+zlib.gzipSync(Buffer.from(JSON.stringify(map))).toString("base64"));\' 2>/dev/null || true',
 		'echo "OC_RESIDENT_PREFLIGHT_OK R_USER=$R_USER R_HOME=$R_HOME HAS_REA=$HAS_REA"'
 	].join('\n');
 }
@@ -412,6 +412,16 @@ function buildAssembleAndInstallScript({ base, project, digest, origin, publicHo
 		'    $SUDO mkdir -p "$R_HOME/.allde-resident/web-shim/server"',
 		'    $SUDO cp -R /opt/allde-cloud/data/server/. "$R_HOME/.allde-resident/web-shim/server/" 2>/dev/null || true',
 		'    $SUDO chown -R "$R_USER:$R_GID" "$R_HOME/.allde-resident/web-shim"',
+		'  fi',
+		'  if [ -d /opt/allde-cloud ] && [ -f "$R_HOME/allde-resident/cloud-server/server.cjs" ]; then',
+		'    $SUDO cp -f "$R_HOME/allde-resident/cloud-server/server.cjs" /opt/allde-cloud/server.cjs',
+		'    if [ -d "$R_HOME/allde-resident/cloud-server/lib" ]; then',
+		'      $SUDO mkdir -p /opt/allde-cloud/lib',
+		'      $SUDO cp -Rf "$R_HOME/allde-resident/cloud-server/lib/." /opt/allde-cloud/lib/',
+		'    fi',
+		'    if systemctl cat allde-cloud.service >/dev/null 2>&1; then',
+		'      $SUDO systemctl restart allde-cloud.service || true',
+		'    fi',
 		'  fi',
 		'  if [ -f "$R_HOME/allde-resident/chrome-sandbox" ]; then',
 		'    $SUDO chown root:root "$R_HOME/allde-resident/chrome-sandbox" && $SUDO chmod 4755 "$R_HOME/allde-resident/chrome-sandbox" || true',

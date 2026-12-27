@@ -44,7 +44,7 @@ function exportKit(platform, destination, opts = {}) {
     if (name.startsWith('/') || name.includes(':') || name.split('/').some(n => !n || n === '..' || n === '.')) throw Error('发布清单中含无效路径');
     if (/^(?:data|user-data|\.recovery-profile|profile|\.allde|\.git|logs|extensions)\//i.test(name)) continue;
     if (platform === 'linux') {
-      if (!/^(?:cloud-server\/resident\/|web-shim\/(?!test\/|launch\/)|resources\/app\/(?:out\/|product\.json$|package\.json$|resources\/|extensions\/(?:allde(?:-cloud)?\/|vscode-language-pack-zh-hans\/)))/.test(name)) continue;
+      if (!/^(?:cloud-server\/(?:resident\/|lib\/|server\.cjs$)|web-shim\/(?!test\/|launch\/)|resources\/app\/(?:out\/|product\.json$|package\.json$|resources\/|extensions\/(?:allde(?:-cloud)?\/|vscode-language-pack-zh-hans\/)))/.test(name)) continue;
       if (shouldSkipLinuxResidentFile(name, omitRea)) continue;
     }
     const src = path.join(root, name), dst = path.join(target, name);

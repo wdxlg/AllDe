@@ -114,7 +114,9 @@ function createCloudServer(options = {}) {
 	function writeTestStationDiscovery(port, proto) {
 		if (cfg.testStationEnabled === false || !cfg.testStationToken) return;
 		const payload = JSON.stringify({
+			schema: 1,
 			protocol: 1,
+			enabled: true,
 			pid: process.pid,
 			port,
 			proto,
