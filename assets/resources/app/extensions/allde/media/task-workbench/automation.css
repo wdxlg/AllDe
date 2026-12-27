@@ -2183,13 +2183,21 @@ body.tc-body .cv-actpage .ca-file:hover { text-decoration: underline; background
 .st-mode-seg button:hover { color: var(--vscode-foreground); background: color-mix(in srgb, var(--vscode-foreground) 6%, transparent); }
 .st-mode-seg button.active { background: var(--ad-bg-canvas, var(--vscode-editor-background)); color: var(--vscode-foreground); box-shadow: 0 1px 2px rgba(0,0,0,.18); }
 
-.rv-wrap-details { margin: 2px 12px 10px; border: 1px solid var(--oc-border); border-radius: 8px; background: var(--ad-bg-input, color-mix(in srgb, var(--vscode-foreground) 3%, transparent)); font-size: 12px; }
-.rv-wrap-details > summary { padding: 7px 10px; cursor: pointer; user-select: none; font-weight: 500; color: var(--oc-muted); }
-.rv-wrap-details > summary:hover { color: var(--vscode-foreground); }
-.rv-wrap-body { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 0 10px 10px; }
-.rv-wrap-field { display: flex; flex-direction: column; gap: 4px; margin: 0; font-weight: 500; font-size: 11.5px; color: var(--oc-muted); }
-.rv-wrap-field textarea { min-height: 54px; max-height: 160px; font-size: 12px; }
-@media (max-width: 720px) { .rv-wrap-body { grid-template-columns: 1fr; } }
+.rv-plain-stack { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 2px 12px 10px; overflow: hidden; box-sizing: border-box; }
+.rv-fold-pane { flex: 0 0 auto; min-height: 0; margin: 0; border: 1px solid var(--oc-border); border-radius: 8px; background: var(--ad-bg-input, color-mix(in srgb, var(--vscode-foreground) 3%, transparent)); font-size: 12px; display: flex; flex-direction: column; overflow: hidden; }
+.rv-fold-pane[open] { flex: 1 1 0; min-height: 0; }
+.rv-fold-pane[open]::details-content { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+.rv-fold-pane > summary { flex: 0 0 auto; padding: 7px 10px; cursor: pointer; user-select: none; font-weight: 500; color: var(--oc-muted); }
+.rv-fold-pane > summary:hover { color: var(--vscode-foreground); }
+.rv-fold-body { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; padding: 0 10px 10px; box-sizing: border-box; }
+body.rv .rv-fold-body > .rv-code { flex: 1 1 0; width: 100%; height: 100%; min-height: 0; max-height: none; margin: 0; field-sizing: normal; resize: none; box-sizing: border-box; }
+
+.rv-wrap-details { margin: 0; }
+.rv-wrap-body { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0, 1fr); gap: 10px; padding: 0 10px 10px; }
+.rv-wrap-field { display: flex; flex-direction: column; gap: 4px; margin: 0; min-height: 0; height: 100%; font-weight: 500; font-size: 11.5px; color: var(--oc-muted); }
+.rv-wrap-field > span { flex: 0 0 auto; }
+.rv-wrap-field textarea { flex: 1 1 0; width: 100%; height: 100%; min-height: 54px; max-height: none; resize: none; font-size: 12px; box-sizing: border-box; }
+@media (max-width: 720px) { .rv-wrap-body { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); } }
 
 #st-preset-panel { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; padding: 0 12px 12px; gap: 0; }
 .st-ed { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
@@ -2291,6 +2299,7 @@ body.rv button.st-row-del, .st-row-del { flex: none; width: 22px; height: 22px; 
 .st-empty-state { padding: 28px 16px; text-align: center; color: var(--oc-muted); font-size: 12.5px; border: 1px dashed var(--oc-border); border-radius: 8px; }
 
 /* Hide plain textarea when in ST Preset mode */
+.rv-editor.st-mode-active > #persona-plain-stack,
 .rv-editor.st-mode-active > #persona-text,
 .rv-editor.st-mode-active > #persona-wrap-details,
 .rv-editor.st-mode-active > .rv-plain-hint { display: none !important; }

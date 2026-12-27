@@ -34,18 +34,25 @@
         <button id="delete-persona" class="rv-icon" data-icon="trash" title="删除人设" aria-label="删除人设"></button>
       </div>
       <div id="st-preset-panel" hidden></div>
-      <textarea id="persona-text" class="rv-code" rows="26" spellcheck="false" aria-label="人设正文（系统提示词）"></textarea>
-      <details id="persona-wrap-details" class="rv-wrap-details">
-        <summary>用户消息前后缀槽位（可选，发送时紧贴用户正文）</summary>
-        <div class="rv-wrap-body">
-          <label class="rv-wrap-field"><span>用户消息前缀（紧贴每轮用户消息开头）</span>
-            <textarea id="persona-user-prefix" rows="2" spellcheck="false" placeholder="留空表示不加前缀；发送时原样前置到用户消息正文前"></textarea>
-          </label>
-          <label class="rv-wrap-field"><span>用户消息后缀（紧贴每轮用户消息末尾）</span>
-            <textarea id="persona-user-suffix" rows="2" spellcheck="false" placeholder="留空表示不加后缀；发送时原样追加到用户消息正文后"></textarea>
-          </label>
-        </div>
-      </details>
+      <div id="persona-plain-stack" class="rv-plain-stack">
+        <details id="persona-text-details" class="rv-fold-pane" open>
+          <summary>人设</summary>
+          <div class="rv-fold-body">
+            <textarea id="persona-text" class="rv-code" spellcheck="false" aria-label="人设正文（系统提示词）"></textarea>
+          </div>
+        </details>
+        <details id="persona-wrap-details" class="rv-fold-pane rv-wrap-details">
+          <summary>前后缀</summary>
+          <div class="rv-fold-body rv-wrap-body">
+            <label class="rv-wrap-field"><span>前缀</span>
+              <textarea id="persona-user-prefix" spellcheck="false" placeholder="留空表示不加前缀；发送时原样前置到用户消息正文前"></textarea>
+            </label>
+            <label class="rv-wrap-field"><span>后缀</span>
+              <textarea id="persona-user-suffix" spellcheck="false" placeholder="留空表示不加后缀；发送时原样追加到用户消息正文后"></textarea>
+            </label>
+          </div>
+        </details>
+      </div>
       <p class="hint rv-plain-hint">人设就是裸系统提示词；点击右上角「预设编排」可升级为 SillyTavern 风格的条目编排、采样滑块与正则编辑器。</p>
     </div>
   </section>

@@ -109,7 +109,7 @@ async function loadStPreset(item){
 function load(id){if(autoSaveTimer){clearTimeout(autoSaveTimer);autoSaveTimer=0;}isNew=false;hasUndo=false;stCachedPayload=null;const item=(id&&byId(id))||lib()[0]||null;current=item?item.id:'';loadedId=current;const ro=!item;$('persona-name').value=item?item.name:'';$('persona-text').value=item?item.text:'';$('persona-name').placeholder=ro?'暂无人设，点「新建」创建':'人设名称';$('persona-text').placeholder=ro?'默认不注入任何内置人设；新建自定义人设后可在各入口选用':'输入自定义人设提示词…';$('persona-name').readOnly=ro;$('persona-text').readOnly=ro;$('delete-persona').disabled=ro;if($('copy-persona'))$('copy-persona').disabled=ro;
  if($('persona-user-prefix')){$('persona-user-prefix').value=item?.userPrefix||'';$('persona-user-prefix').readOnly=ro;}
  if($('persona-user-suffix')){$('persona-user-suffix').value=item?.userSuffix||'';$('persona-user-suffix').readOnly=ro;}
- if($('persona-wrap-details'))$('persona-wrap-details').open=Boolean(item?.userPrefix||item?.userSuffix);
+ if($('persona-wrap-details'))$('persona-wrap-details').open=Boolean(item?.userPrefix||item?.userSuffix);if($('persona-text-details')&&!($('persona-wrap-details')?.open))$('persona-text-details').open=true;
  const badges=$('persona-badges');badges.replaceChildren();if(item?.format==='sillytavern_card')badges.append(element('span','ST 角色卡','rv-badge'));if(item?.userPrefix)badges.append(element('span','前缀','rv-badge'));if(item?.userSuffix)badges.append(element('span','后缀','rv-badge'));const u=usedBy(current);if(u.length)badges.append(element('span','正在用于：'+u.join('、'),'rv-badge'));
  if(item?.format==='sillytavern_preset'){loadStPreset(item);}else{stLoadSeq++;stEditor=null;$('st-preset-panel')?.replaceChildren();syncModeUI('plain',ro);checkpoint=item?captureSnapshot():null;}
  list();foot();}

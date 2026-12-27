@@ -748,7 +748,7 @@ function createEditor(container, opts = {}) {
 
     // User prefix / suffix card
     const cWrap = el('div', undefined, 'st-section-card');
-    cWrap.append(el('div', '用户消息前后缀槽位（发送时紧贴用户正文，不改聊天显示）', 'st-section-title'));
+    cWrap.append(el('div', '前后缀', 'st-section-title'));
     const gWrap = el('div', undefined, 'st-adv-grid');
     const fUp = el('label', undefined, 'st-field');
     fUp.append(el('span', '用户消息前缀'));
