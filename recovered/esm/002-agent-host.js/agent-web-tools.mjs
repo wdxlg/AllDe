@@ -24,7 +24,7 @@ function webSearchToolDefinition() {
   return {
     name: WEB_SEARCH_TOOL_NAME,
     alwaysLoad: true,
-    description: "Search the live web headlessly (no browser window) and return ranked results with titles, URLs, and snippets. Use for current information, news, documentation, or facts beyond local files. Follow up with web_fetch on promising URLs when full page content is needed.",
+    description: "Search the live web headlessly (no browser window) and return ranked results with titles, URLs, and snippets. Proactively call this whenever the user asks about current/recent events, latest versions, release notes, live prices/weather/news, official docs, or any external fact you are not completely certain about—do NOT guess from stale memory or wait for the user to ask to search. Follow up with web_fetch on promising URLs when full page content is needed.",
     inputSchema: {
       type: "object",
       properties: {
@@ -58,7 +58,10 @@ function webFetchToolDefinition() {
 function webToolsInstructions(hasSearch, hasFetch) {
   const names = [hasSearch ? WEB_SEARCH_TOOL_NAME : "", hasFetch ? WEB_FETCH_TOOL_NAME : ""].filter(Boolean).join(", ");
   if (!names) return "";
-  return `Headless web tools (${names}): for web searches, current facts, or reading web pages, call ${names} directly (fast headless HTTP, no browser popup); only use visible_browser when the user explicitly asks to open a browser, log in, or interact with a dynamic page.`;
+  if (hasSearch) {
+    return `Web research (${names}): PROACTIVELY call \`${WEB_SEARCH_TOOL_NAME}\` (without waiting to be told to search) whenever a question involves current/recent events, today/latest/year-specific facts, software/API/model versions or releases, prices/stocks/weather/news, external products/docs, or any non-local fact you are not 100% certain about—never guess from outdated memory. ${hasFetch ? `Use \`${WEB_FETCH_TOOL_NAME}\` to read full pages or user-provided URLs. ` : ""}Fast headless HTTP (no browser popup); only use \`visible_browser\` when the user explicitly asks to open a browser, log in, or interact with a dynamic page.`;
+  }
+  return `Headless page fetch (\`${WEB_FETCH_TOOL_NAME}\`): call directly to read user-provided URLs or full web pages (fast headless HTTP, no browser popup); only use \`visible_browser\` when the user explicitly asks to open a browser, log in, or interact with a dynamic page.`;
 }
 
 function isBuiltinWebTool(name) {
