@@ -557,9 +557,12 @@ export function applyStRegexScripts(text, regexScripts, opts = {}) {
           const cap = args[idx];
           return typeof cap === 'string' ? cap : '';
         });
-        // If in display mode and replacement produces a standalone HTML document/widget, fence it as st-widget
+        // If in display mode and replacement produces a standalone HTML document/widget, strip outer markdown fence and fence as st-widget
         if (mode === 'display' && opts.wrapHtmlWidgets !== false && isHtmlWidgetFragment(rep)) {
-          const safeRep = rep.trim().replace(/```/g, '\\`\\`\\`');
+          let unwrapped = rep.trim();
+          const fenceM = unwrapped.match(/^(`{3,}|~{3,})[a-z0-9_-]*\s*\r?\n([\s\S]*?)\r?\n\1\s*$/i);
+          if (fenceM) unwrapped = fenceM[2].trim();
+          const safeRep = unwrapped.replace(/```/g, '\\`\\`\\`');
           return `\n\n\`\`\`st-widget\n${safeRep}\n\`\`\`\n\n`;
         }
         return rep;

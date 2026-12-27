@@ -8155,7 +8155,7 @@ globalThis.__ocWithLocalImages = (h) => async (request, chatContext, stream, tok
 // image-md-20261213: 把模型回复里的远程图片 markdown 换成本地文件（聊天渲染器禁止远程图片，file: 的 png/jpg 可以显示）
 function ocLocalizeRemoteImages(base) {
   const IMG = /!\[([^\]\n]*)\]\((https?:\/\/[^\s)]+|data:[^\s)]+)\)|<(?:img|video|audio|source)\b[^>]*?\bsrc\s*=\s*["']?((?:https?:\/\/|data:)[^"'\s>]+)["']?[^>]*>/gi; // media-out-20261213: HTML 的 <img>/<video>/<audio> 标签聊天里会被直接丢掉，也转成本地文件显示 // media-out-20261213: 也接 data: 内嵌图片（存成文件，历史里不留几 MB 的 base64）
-  let pending = "", queue = Promise.resolve(), busy = 0;
+  let pending = "", queue = Promise.resolve(), busy = 0, fenceState = null, lineStart = true;
   const run = (fn) => { if (!busy) { try { fn(); } catch {} return; } queue = queue.then(() => { try { fn(); } catch {} }); };
   const emit = (text) => { if (text) run(() => base.markdown(text)); };
   const save = async (url) => {
@@ -8194,16 +8194,44 @@ function ocLocalizeRemoteImages(base) {
       catch (e) { try { base.markdown(raw); } catch {} }
     }).finally(() => { busy--; });
   };
-  const push = (text) => {
-    let s = pending + text; pending = ""; let last = 0, m; IMG.lastIndex = 0;
+  const processProse = (chunk) => {
+    let s = chunk, last = 0, m; IMG.lastIndex = 0;
     while ((m = IMG.exec(s))) { emit(s.slice(last, m.index)); image(m[2] ? m[1] : (/\balt\s*=\s*["']([^"']*)/i.exec(m[0])?.[1] ?? ""), m[2] || m[3], m[2] ? m[0] : "[" + (m[3].startsWith("data:") ? "\u5A92\u4F53" : m[3]) + "](" + (m[3].startsWith("data:") ? "" : m[3]) + ")"); last = IMG.lastIndex; }
-    s = s.slice(last);
-    const i = s.lastIndexOf("!");
-    const j = s.lastIndexOf("<"); const tail = j >= 0 ? s.slice(j) : "";
-    const htmlHold = j >= 0 && s.length - j < 4000 && !tail.includes(">") && (/^<(img|video|audio|source)\s/i.test(tail) || /^<[a-z]{0,6}$/i.test(tail) && ["img", "video", "audio", "source"].some((n) => n.startsWith(tail.slice(1).toLowerCase())));
-    if (htmlHold && (i < 0 || j < i || !/^!(\[[^\]\n]*(\](\([^\s)]*)?)?)?$/.test(s.slice(i)))) { emit(s.slice(0, j)); pending = tail; }
-    else if (i >= 0 && s.length - i < 4000 && /^!(\[[^\]\n]*(\](\([^\s)]*)?)?)?$/.test(s.slice(i))) { emit(s.slice(0, i)); pending = s.slice(i); }
-    else emit(s);
+    return s.slice(last);
+  };
+  const push = (text) => {
+    let s = pending + text; pending = "";
+    let pos = 0;
+    while (pos < s.length) {
+      const nl = s.indexOf("\n", pos);
+      if (nl < 0) break;
+      const line = s.slice(pos, nl + 1);
+      pos = nl + 1;
+      const fm = lineStart ? line.match(/^[ \t]{0,3}(`{3,}|~{3,})(.*)$/) : null;
+      lineStart = true;
+      if (fm) {
+        const ch = fm[1][0], len = fm[1].length, rest = fm[2].trim();
+        if (!fenceState) { fenceState = { ch, len }; emit(line); continue; }
+        if (ch === fenceState.ch && len >= fenceState.len && !rest) { fenceState = null; emit(line); continue; }
+      }
+      if (fenceState) { emit(line); continue; }
+      const rem = processProse(line);
+      if (rem) emit(rem);
+    }
+    const tailStr = s.slice(pos);
+    if (!tailStr) return;
+    if (fenceState) {
+      if (lineStart && /^[ \t]{0,3}(`{1,}|~{1,})[ \t]*\r?$/.test(tailStr)) { pending = tailStr; return; }
+      lineStart = false; emit(tailStr); return;
+    }
+    if (lineStart && /^[ \t]{0,3}(`{1,}|~{1,})/.test(tailStr)) { pending = tailStr; return; }
+    const rem = processProse(tailStr);
+    const i = rem.lastIndexOf("!");
+    const j = rem.lastIndexOf("<"); const tail = j >= 0 ? rem.slice(j) : "";
+    const htmlHold = j >= 0 && rem.length - j < 4000 && !tail.includes(">") && (/^<(img|video|audio|source)\s/i.test(tail) || /^<[a-z]{0,6}$/i.test(tail) && ["img", "video", "audio", "source"].some((n) => n.startsWith(tail.slice(1).toLowerCase())));
+    if (htmlHold && (i < 0 || j < i || !/^!(\[[^\]\n]*(\](\([^\s)]*)?)?)?$/.test(rem.slice(i)))) { emit(rem.slice(0, j)); pending = tail; lineStart = false; }
+    else if (i >= 0 && rem.length - i < 4000 && /^!(\[[^\]\n]*(\](\([^\s)]*)?)?)?$/.test(rem.slice(i))) { emit(rem.slice(0, i)); pending = rem.slice(i); lineStart = false; }
+    else { emit(rem); lineStart = false; }
   };
   const flush = () => { const p = pending; pending = ""; emit(p); };
   // 使用非冻结空对象作为 Proxy 目标，避免 VS Code 冻结 ChatResponseStream 的只读不可配置方法（如 externalEdit）触发 Proxy get 不变量报错

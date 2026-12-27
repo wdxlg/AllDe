@@ -277,7 +277,8 @@ export function ocIsWidgetLanguage(languageId, raw) {
 
 export function ocParseWidgetMeta(languageId, raw, code) {
   let title = "";
-  let initialHeight = 260;
+  const langLower = String(languageId ?? "").trim().toLowerCase();
+  let initialHeight = (langLower === "st-widget" || langLower === "sillytavern-widget") ? 76 : 260;
   let maxHeight = 1200;
 
   const parseAttrs = (str) => {
@@ -327,8 +328,8 @@ export function ocBuildWidgetDocumentHtml(rawCode, mode = "webview", widgetId = 
   const baseCss = `<style data-oc-widget-base>
 :root{color-scheme:dark light;}
 *,*::before,*::after{box-sizing:border-box;}
-html{margin:0;padding:0;height:auto;background:transparent;overflow-x:auto;overflow-y:hidden;}
-body{margin:0;padding:12px 14px;min-height:0;background:transparent;color:var(--vscode-foreground,#e5e7eb);font-family:var(--vscode-font-family,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif);font-size:var(--vscode-font-size,13px);line-height:1.5;overflow-x:auto;overflow-y:hidden;}
+html{margin:0;padding:0;height:auto !important;min-height:0 !important;background:var(--vscode-sideBar-background,var(--vscode-editor-background,transparent));overflow-x:auto;overflow-y:hidden;}
+body{margin:0;padding:8px 10px;height:auto !important;min-height:0 !important;background:var(--vscode-sideBar-background,var(--vscode-editor-background,transparent));color:var(--vscode-foreground,#e5e7eb);font-family:var(--vscode-font-family,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif);font-size:var(--vscode-font-size,13px);line-height:1.5;overflow-x:auto;overflow-y:hidden;}
 button,input,select,textarea{font:inherit;color:inherit;}
 /* AllDe scrollbar-round-20261217：与 module-0471 OC_SCROLLBAR_CSS 同参数的副本（本文档独立，主界面的统一样式进不来） */
 ::-webkit-scrollbar{width:10px;height:10px;background:transparent}
@@ -356,7 +357,17 @@ button,input,select,textarea{font:inherit;color:inherit;}
     try {
       var b = document.body;
       if (!b) return;
-      var h = Math.ceil(Math.max(b.scrollHeight, b.offsetHeight));
+      var cs = getComputedStyle(b);
+      var padB = parseFloat(cs.paddingBottom) || 0;
+      var maxBottom = 0;
+      for (var ci = 0; ci < b.children.length; ci++) {
+        var ch = b.children[ci];
+        if (!ch || ch.tagName === "SCRIPT" || ch.tagName === "STYLE") continue;
+        var rect = ch.getBoundingClientRect();
+        if (rect.height > 0 && rect.bottom > maxBottom) maxBottom = rect.bottom;
+      }
+      var contentH = maxBottom > 0 ? Math.ceil(maxBottom + padB) : Math.ceil(b.offsetHeight);
+      var h = Math.max(44, Math.min(Math.ceil(b.scrollHeight), Math.max(contentH, Math.ceil(b.offsetHeight))));
       if (h > 0 && Math.abs(h - lastH) >= 2) {
         lastH = h;
         post({ type: "oc-widget-resize", height: h });
