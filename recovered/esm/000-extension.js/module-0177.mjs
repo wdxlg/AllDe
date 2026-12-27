@@ -8207,7 +8207,7 @@ function ocLocalizeRemoteImages(base) {
       if (nl < 0) break;
       const line = s.slice(pos, nl + 1);
       pos = nl + 1;
-      const fm = lineStart ? line.match(/^[ \t]{0,3}(`{3,}|~{3,})(.*)$/) : null;
+      const fm = lineStart ? line.replace(/\r?\n$/, "").match(/^[ \t]{0,3}(`{3,}|~{3,})(.*)$/) : null;
       lineStart = true;
       if (fm) {
         const ch = fm[1][0], len = fm[1].length, rest = fm[2].trim();

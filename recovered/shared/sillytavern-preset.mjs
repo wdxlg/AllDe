@@ -494,9 +494,7 @@ export function expandStMacros(text, ctx = {}) {
 
 function stripUnconsumedPresetDirectives(text) {
   return String(text ?? '')
-    .replace(/<<<\|catgodml\|(?:menu|radio|registerThinkingStep|enableMenu|disableMenu)[^>]*>>>\s*/g, '')
-    .replace(/<<<\|catgodml\|(?:historyStart|historyEnd|wiStart[^>]*)>>>\s*/g, '')
-    .replace(/<<<\|catgodml\|(?:wiEnd[^>]*|setLastMessage[^>]*)>>>\s*/g, '');
+    .replace(/<<<\|catgodml\|[\s\S]*?>>>\s*/g, '');
 }
 
 // ============================================================================
@@ -562,18 +560,27 @@ export function applyStRegexScripts(text, regexScripts, opts = {}) {
     try {
       out = out.replace(re, (...args) => {
         const fullMatch = args[0];
+        const lastArg = args[args.length - 1];
+        const namedGroups = lastArg && typeof lastArg === 'object' ? lastArg : null;
         let matched = fullMatch;
         for (const t of trimStrings) {
           matched = matched.split(t).join('');
         }
-        // Replace {{match}} with trimmed match, and $1..$9 with capture groups
+        // Replace {{match}} with trimmed match, $<name> named groups, $& and $0..$N capture groups
         let rep = replaceTemplate.replace(/\{\{match\}\}/gi, matched);
+        if (namedGroups) {
+          rep = rep.replace(/\$<([^>]+)>/g, (_, name) => {
+            const val = namedGroups[name];
+            return typeof val === 'string' ? val : '';
+          });
+        }
         rep = rep.replace(/\$(\d+)/g, (m, idxStr) => {
           const idx = Number(idxStr);
           if (idx === 0) return matched;
           const cap = args[idx];
           return typeof cap === 'string' ? cap : '';
         });
+        rep = rep.replace(/\$&/g, matched);
         // If in display mode and replacement produces a standalone HTML document/widget, strip outer markdown fence and fence as st-widget
         if (mode === 'display' && opts.wrapHtmlWidgets !== false && isHtmlWidgetFragment(rep)) {
           let unwrapped = rep.trim();
@@ -587,6 +594,16 @@ export function applyStRegexScripts(text, regexScripts, opts = {}) {
     } catch {
       // Ignore individual broken regex rule
     }
+  }
+  // In display mode, unwrap custom SillyTavern container tags (e.g. <game>...</game>) outside code fences so Markdown renders prose cleanly
+  if (mode === 'display' && /<\/?game\b[^>]*>/i.test(out)) {
+    const parts = out.split(/(```[\s\S]*?```)/g);
+    out = parts.map((seg, i) => {
+      if (i % 2 === 1) return seg;
+      return seg
+        .replace(/<game\b[^>]*>\s*/gi, '')
+        .replace(/\s*<\/game>/gi, '');
+    }).join('');
   }
   return out;
 }
@@ -708,17 +725,25 @@ export function compileSillyTavernMessages(preset, stConfig = {}, ctx = {}) {
   const totalHist = rawHistory.length;
   const processedHistory = rawHistory.map((m, idx) => {
     const depth = totalHist - 1 - idx;
-    if (typeof m?.content !== 'string' || !regexScripts.length) return { ...m };
+    if (typeof m?.content !== 'string') return m;
+    let content = m.content;
+    // Defensively strip any legacy rendered st-widget HTML blocks if an older turn fell back to display text
+    if (m.role === 'assistant' && content.includes('```st-widget')) {
+      content = content.replace(/```st-widget\r?\n[\s\S]*?\r?\n```/g, '').trim();
+    }
     const placement = m.role === 'user' ? 1 : m.role === 'assistant' ? 2 : 0;
-    if (!placement) return { ...m };
-    const nextContent = applyStRegexScripts(m.content, regexScripts, {
-      mode: 'prompt',
-      placement,
-      depth,
-      macroCtx,
-      wrapHtmlWidgets: false
-    });
-    return { ...m, content: nextContent };
+    if (placement && regexScripts.length) {
+      content = applyStRegexScripts(content, regexScripts, {
+        mode: 'prompt',
+        placement,
+        depth,
+        macroCtx,
+        wrapHtmlWidgets: false
+      });
+    }
+    // Preserve object identity when content is unchanged (keeps cs.turnUserMessage reference intact for replay)
+    if (content === m.content) return m;
+    return { ...m, content };
   });
 
   // Separate relative-ordered prompts vs depth-injected prompts (injection_position === 1)
@@ -965,6 +990,10 @@ function createStSandboxContext(sessionState = {}) {
     saveMetadata: async () => {},
     saveMetadataDebounced: () => {},
     extensionSettings: sessionState.extensionSettings || {},
+    extensionPrompts: sessionState.extensionPrompts || {},
+    eventTypes: {},
+    event_types: {},
+    substituteParams: (s) => expandStMacros(s, { userName: String(sessionState.userName || 'User'), charName: String(sessionState.charName || 'Assistant') }),
     eventSource: { on() {}, off() {}, emit() {} }
   };
   const localStorageShim = {

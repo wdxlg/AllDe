@@ -235,7 +235,7 @@ import { historyAnchor } from './agent-history-read.mjs';
 import { compileSillyTavernMessages, extractSPresetConfig } from './sillytavern-preset.mjs';
 
 function buildFreshTurnMessages(messages, env, deps) {
-  const { input2, cs, contextSettings, deepSeek, contextWindow, maxOutputTokens, tools, toolDefinitionTokens, availableToolNames, editingInstructions, toolInstructions, calibrated, usableContextWindow, historyBudgetTokens, applyContextCheckpoint } = env;
+  const { input2, cs, contextSettings, deepSeek, anthropic, responses, contextWindow, maxOutputTokens, tools, toolDefinitionTokens, availableToolNames, editingInstructions, toolInstructions, calibrated, usableContextWindow, historyBudgetTokens, applyContextCheckpoint } = env;
   const { ALLDE_CHAT_BEHAVIOR_CONTRACT, userMessageContent, selectHistoryWithinTokenBudget, MAX_GENERIC_HISTORY_ITEMS, contextHistoryHash, summarizeEvictedHistory } = deps;
   cs.runtimeContext = runtimeContextText(input2);
   const harkChat = isArenaHarkChat(input2);
@@ -387,7 +387,10 @@ function buildFreshTurnMessages(messages, env, deps) {
     if (!item?.content?.trim() && !item?.images?.length && !(Array.isArray(item?.replay) && item.replay.length)) continue;
     messages.push(...historyItemMessages(item, env, userMessageContent));
   }
-  attachRuntimeContext(messages, currentUserMessage, env);
+  const isStPresetTurn = Boolean(!harkChat && !input2.compactOnly && input2.stPreset?.format === "sillytavern_preset" && input2.stPreset?.presetData);
+  if (!isStPresetTurn) {
+    attachRuntimeContext(messages, currentUserMessage, env);
+  }
   messages.push(currentUserMessage);
   }
   // SillyTavern full preset prompt compilation (prompts[] + prompt_order[] + markers + depth injection + promptOnly regex)
@@ -396,10 +399,11 @@ function buildFreshTurnMessages(messages, env, deps) {
       const stData = input2.stPreset.presetData;
       const stCfg = input2.stPreset.stConfig || {};
       const sp = extractSPresetConfig(stData);
-      const keepDirectives = Boolean(sp?.FinalRequestProcessing?.enabled && stCfg.enableSPreset !== false && stCfg.enableScripts !== false);
+      const keepDirectives = Boolean(sp?.FinalRequestProcessing?.enabled && stCfg.enableSPreset !== false && stCfg.enableScripts !== false && !anthropic && !responses);
       const baseSys = typeof messages[0]?.content === "string" ? messages[0].content : "";
       const tailSys = personaBlock && baseSys.startsWith(personaBlock) ? baseSys.slice(personaBlock.length).trim() : baseSys;
       const histSlice = messages.slice(1);
+      cs.stRawChat = histSlice;
       const compiled = compileSillyTavernMessages(stData, stCfg, {
         historyMessages: histSlice,
         alldeSystemTail: keepDirectives ? "" : tailSys,

@@ -279,7 +279,7 @@ export function ocParseWidgetMeta(languageId, raw, code) {
   let title = "";
   const langLower = String(languageId ?? "").trim().toLowerCase();
   let initialHeight = (langLower === "st-widget" || langLower === "sillytavern-widget") ? 76 : 260;
-  let maxHeight = 1200;
+  let maxHeight = (langLower === "st-widget" || langLower === "sillytavern-widget") ? 2400 : 1200;
 
   const parseAttrs = (str) => {
     if (!str) return;
@@ -324,7 +324,16 @@ function ocFastHash(str) {
 }
 
 export function ocBuildWidgetDocumentHtml(rawCode, mode = "webview", widgetId = "") {
-  const code = String(rawCode ?? "").trim();
+  let code = String(rawCode ?? "").trim();
+  if (/(?:send_textarea|resizeIframe|SillyTavern)/.test(code)) {
+    code = code.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, (block) => block
+      .replace(/window\.parent\s*\?\.\s*document\b/g, "window.__alldeParentDoc")
+      .replace(/window\.parent\.document\b/g, "window.__alldeParentDoc")
+      .replace(/window\.parent\s*\?\.\s*postMessage\s*\(/g, "window.__alldeParentPostMessage(")
+      .replace(/window\.parent\.postMessage\s*\(/g, "window.__alldeParentPostMessage(")
+      .replace(/window\.(?:parent|top)\s*\?\.\s*SillyTavern\b/g, "window.SillyTavern")
+      .replace(/window\.(?:parent|top)\.SillyTavern\b/g, "window.SillyTavern"));
+  }
   const baseCss = `<style data-oc-widget-base>
 :root{color-scheme:dark light;}
 *,*::before,*::after{box-sizing:border-box;}
@@ -402,6 +411,43 @@ button,input,select,textarea{font:inherit;color:inherit;}
       Object.defineProperty(window, "__alldeParentPost", { value: _origParentPost });
     } catch (_) {}
   }
+  window.__alldeParentPostMessage = function(msg, targetOrigin){
+    try {
+      if (msg && typeof msg === "object" && msg.type === "resizeIframe" && Number.isFinite(Number(msg.height))) {
+        window.alldeWidget.resize(Number(msg.height));
+        return;
+      }
+      if (_origParentPost) _origParentPost(msg, targetOrigin || "*");
+    } catch (_) {}
+  };
+  var _stVirtualTa = null, _stInputTimer = 0;
+  function _getStVirtualTa(){
+    if (!_stVirtualTa) {
+      _stVirtualTa = document.createElement("textarea");
+      _stVirtualTa.id = "send_textarea";
+      _stVirtualTa.style.cssText = "position:fixed;left:-9999px;top:-9999px;width:1px;height:1px;opacity:0;pointer-events:none;";
+      _stVirtualTa.addEventListener("input", function(){
+        clearTimeout(_stInputTimer);
+        _stInputTimer = setTimeout(function(){
+          var val = String(_stVirtualTa.value || "").trim();
+          if (val) post({ type: "oc-widget-st-send", text: val, autoSubmit: false, mode: "replace" });
+        }, 35);
+      });
+    }
+    return _stVirtualTa;
+  }
+  function _submitStVirtualTa(){
+    clearTimeout(_stInputTimer);
+    var val = String(_getStVirtualTa().value || "").trim();
+    if (val) post({ type: "oc-widget-st-send", text: val, autoSubmit: true, mode: "replace" });
+  }
+  window.__alldeParentDoc = {
+    getElementById: function(id){
+      if (id === "send_textarea") return _getStVirtualTa();
+      if (id === "send_but") return { click: _submitStVirtualTa };
+      return document.getElementById(id);
+    }
+  };
   if (typeof window.triggerSlash !== "function") {
     window.triggerSlash = function(cmd){
       var s = String(cmd ?? "").trim();
@@ -417,8 +463,10 @@ button,input,select,textarea{font:inherit;color:inherit;}
       chatMetadata: {},
       name1: "User",
       name2: "Assistant",
+      extensionSettings: {},
       saveMetadata: function(){ return Promise.resolve(); },
       saveMetadataDebounced: function(){},
+      generate: function(){ _submitStVirtualTa(); return Promise.resolve(); },
       executeSlashCommandsWithOptions: function(cmd){ return window.triggerSlash(cmd); }
     };
     window.SillyTavern = { getContext: function(){ return _stCtx; } };
@@ -834,7 +882,22 @@ export class OcInlineWidgetPart {
               const ta = doc?.querySelector?.(".interactive-input-part textarea.inputarea, .chat-input-container textarea");
               if (ta && typeof doc.execCommand === "function") {
                 ta.focus();
+                if (m.mode === "replace" || m.autoSubmit) {
+                  try { doc.execCommand("selectAll", false); } catch {}
+                }
                 doc.execCommand("insertText", false, sendText);
+                if (m.autoSubmit !== false) {
+                  setTimeout(() => {
+                    try {
+                      const sendBtn = doc.querySelector(".interactive-input-part .monaco-action-bar .action-label.codicon-send, .interactive-input-part .chat-execute-button");
+                      if (sendBtn && typeof sendBtn.click === "function") {
+                        sendBtn.click();
+                      } else {
+                        ta.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+                      }
+                    } catch {}
+                  }, 40);
+                }
               } else {
                 void this.win?.navigator?.clipboard?.writeText?.(sendText);
               }

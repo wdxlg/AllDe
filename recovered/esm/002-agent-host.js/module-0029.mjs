@@ -1989,7 +1989,10 @@ function ocSubdirInstructionMessages(input2, completedCalls, loaded) {
 function ocTurnReplayResult(input2, messages, cs, finalMessage) {
   try {
     if (input2.compactOnly || !cs.turnUserMessage) return {};
-    const start = messages.indexOf(cs.turnUserMessage);
+    let start = messages.indexOf(cs.turnUserMessage);
+    if (start < 0 && input2.stPreset?.format === "sillytavern_preset") {
+      start = messages.findLastIndex((m) => m?.role === "user");
+    }
     if (start < 0) return {};
     const flatten = (content) => typeof content === "string" ? content : Array.isArray(content) ? content.map((part) => isContextImagePart(part) ? "[Image omitted from stored history]" : typeof part?.text === "string" ? part.text : "").filter(Boolean).join("\n") : content == null ? "" : String(content);
     // 本轮注入的图片（工具截图等）保留原样，下一轮继续可见（dsh 会话里图片同样保留）。
@@ -2287,11 +2290,11 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       emitTrace({ type: "checkpoint_loaded", step: firstStep, data: { messages: messages.length } });
     } else {
       messages = [];
-      buildFreshTurnMessages(messages, { input2, cs, contextSettings, deepSeek, deepSeekThinking, anthropic, contextWindow, maxOutputTokens, tools, toolDefinitionTokens, availableToolNames, editingInstructions, toolInstructions, calibrated, usableContextWindow, historyBudgetTokens, applyContextCheckpoint }, { ALLDE_CHAT_BEHAVIOR_CONTRACT, userMessageContent, selectHistoryWithinTokenBudget, MAX_GENERIC_HISTORY_ITEMS, contextHistoryHash, summarizeEvictedHistory });
+      buildFreshTurnMessages(messages, { input2, cs, contextSettings, deepSeek, deepSeekThinking, anthropic, responses, contextWindow, maxOutputTokens, tools, toolDefinitionTokens, availableToolNames, editingInstructions, toolInstructions, calibrated, usableContextWindow, historyBudgetTokens, applyContextCheckpoint }, { ALLDE_CHAT_BEHAVIOR_CONTRACT, userMessageContent, selectHistoryWithinTokenBudget, MAX_GENERIC_HISTORY_ITEMS, contextHistoryHash, summarizeEvictedHistory });
       firstStep = 1;
       // claude-code-reminder + cache-all: Always run KV-cache-safe per-turn <system-reminder> matching for installed Skills,
       // MCP/custom plugins, built-in capability groups, and specialist subagents. Only mutate `tools` (preload schemas) when `intentPreloadTools === true`.
-      if (!input2.compactOnly && !isDutyModel && typeof applyToolIntent === "function") {
+      if (!input2.compactOnly && !isDutyModel && !stActive && typeof applyToolIntent === "function") {
         try {
           const ocIntentHits = applyToolIntent(cs.turnUserMessage, input2.prompt, { preload: input2.intentPreloadTools === true });
           if (ocIntentHits.length) console.error(`[tool-awareness] intent hints (preload=${input2.intentPreloadTools === true}): ${ocIntentHits.join(",")}`);
@@ -2713,11 +2716,14 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         }
         if (proto === "chat-completions" && stSPreset) {
           if (Array.isArray(out.messages)) out.messages = applySPresetChatSquash(out.messages, stSPreset, { userName: stSessionState.userName, charName: stSessionState.charName });
-          if (stVirtualTools.tools.length) {
-            const existing = Array.isArray(out.tools) ? out.tools : [];
-            const names = new Set(existing.map((t) => t?.function?.name).filter(Boolean));
-            const added = stVirtualTools.tools.filter((t) => !names.has(t?.function?.name));
-            if (added.length) out.tools = [...existing, ...added];
+          if (stSPreset.FinalRequestProcessing?.enabled || stVirtualTools.tools.length) {
+            // Isolate SillyTavern RP turns from AllDe IDE coding tools so FRP and the model only see preset virtual tools
+            if (stVirtualTools.tools.length) {
+              out.tools = [...stVirtualTools.tools];
+            } else {
+              delete out.tools;
+              delete out.tool_choice;
+            }
           }
         }
         return out;
@@ -2728,7 +2734,20 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       if (stActive && stSPreset && stConfig.enableScripts !== false && !anthropic && !responses) {
         try {
           const preToolNames = new Set((Array.isArray(requestBody.tools) ? requestBody.tools : []).map((t) => t?.function?.name).filter(Boolean));
-          stSessionState.chat = Array.isArray(requestBody.messages) ? requestBody.messages : [];
+          const rawTurns = Array.isArray(cs.stRawChat) && cs.stRawChat.length
+            ? cs.stRawChat
+            : (Array.isArray(requestBody.messages) ? requestBody.messages.filter((m) => m?.role === "user" || m?.role === "assistant") : []);
+          stSessionState.chat = rawTurns
+            .filter((m) => m && (m.role === "user" || m.role === "assistant"))
+            .map((m) => ({
+              name: m.role === "user" ? stSessionState.userName : stSessionState.charName,
+              is_user: m.role === "user",
+              is_system: false,
+              mes: typeof m.content === "string"
+                ? m.content
+                : Array.isArray(m.content) ? m.content.map((p) => (typeof p?.text === "string" ? p.text : "")).filter(Boolean).join("\n") : String(m.content ?? ""),
+              extra: {}
+            }));
           const frpRes = await runSPresetFinalRequest(requestBody, stSPreset, stSessionState);
           if (frpRes?.request) {
             requestBody = frpRes.request;
