@@ -960,3 +960,9 @@ test("zero native SVG <title> tooltips, Shadow DOM title leaks, or browser alert
   assert.match(dcJs, /function dcConfirm\(/, "desktop-controls.js must provide themed dcConfirm dialog");
   assert.doesNotMatch(dcJs, /window\.(?:confirm|prompt)\s*\(/, "desktop-controls.js must not call native window.confirm()/window.prompt()");
 });
+
+test("all AllDe UI surfaces enforce single canonical pill scrollbar with zero scrollbar-width:thin or rogue overrides", () => {
+  const { runUiUnifyCheck } = require("./check-ui-unify.cjs");
+  const errors = runUiUnifyCheck();
+  assert.deepEqual(errors, [], `UI scrollbar unification violations:\n${errors.join("\n")}`);
+});

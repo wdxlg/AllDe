@@ -183,6 +183,7 @@ var OC_SCROLLBAR_CSS = `
    同参数副本（独立文档，主界面的样式进不去）：webview 默认样式 contrib/webview/browser/pre/index.html、
    远程网页 web-remote-ui/app.css 与 web-remote.mjs 的 webview 样式、悬浮球窗口 allde-floatball.mjs、小组件文档 allde-reply-enhance.mjs。 */
 @layer allde-scrollbar {
+* { scrollbar-color: auto !important; }
 ::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
 ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
 ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; border: 0; }

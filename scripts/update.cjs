@@ -86,6 +86,7 @@ function main() {
       'brand-icons.cjs',
       'embed-legacy-migration.cjs',
       'sync-shared.cjs',
+      'check-ui-unify.cjs',
       'prepare-rea.cjs',
       'build-recovered.cjs',
       'copy-static-assets.cjs',
