@@ -1065,7 +1065,7 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
   let shellMutationRan = false;
   let mayHaveMutated = false;
   let lastLiveSig = "";
-  const normKey = (fsP) => String(fsP || "").replace(/\\/g, "/").toLowerCase();
+  const normKey = (fsP) => String(fsP || "").replace(/\\/g, "/").replace(/^\/([a-z]:\/)/i, "$1").toLowerCase();
   const stripQuotes = (s) => {
     const str = String(s ?? "");
     let out = "", q = "";
@@ -1168,8 +1168,15 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
         }
       }
     }
+    const byPathRelSuffixes = [];
+    for (const [k, v] of byPath.entries()) {
+      if (!v.absolutePath && k && !/^(?:[a-z]:\/|\/)/.test(k)) byPathRelSuffixes.push("/" + k.replace(/^\.\//, ""));
+    }
     for (const [pKey, st] of extraChanges.entries()) {
       if (byPath.has(pKey)) continue;
+      if (byPathRelSuffixes.length && byPathRelSuffixes.some((suf) => pKey.endsWith(suf))) continue;
+      const relKey = st.path ? normKey(st.path) : "";
+      if (relKey && byPath.has(relKey)) continue;
       byPath.set(pKey, { path: st.path || pKey, absolutePath: st.absolutePath || "", added: st.added, removed: st.removed });
       added += st.added;
       removed += st.removed;
@@ -1276,10 +1283,8 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
           const lines = ocCountTextFileLines(abs, size);
           if (lines > 0) st = { added: lines, removed: 0 };
         }
-        const addDelta = prev ? Math.max(0, (st?.added ?? 0) - prev.added) : (st?.added ?? 0);
-        const remDelta = prev ? Math.max(0, (st?.removed ?? 0) - prev.removed) : (st?.removed ?? 0);
-        const effAdd = addDelta > 0 ? addDelta : (st?.added ?? 0);
-        const effRem = remDelta > 0 ? remDelta : (st?.removed ?? 0);
+        const effAdd = prev ? Math.max(0, (st?.added ?? 0) - (prev.added ?? 0)) : (st?.added ?? 0);
+        const effRem = prev ? Math.max(0, (st?.removed ?? 0) - (prev.removed ?? 0)) : (st?.removed ?? 0);
         if (effAdd + effRem <= 0) continue;
         const existing = extraChanges.get(k);
         if (!existing || existing.added !== effAdd || existing.removed !== effRem) {
@@ -1347,6 +1352,10 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
     }
     if (rows.length) {
       receipts.set(id, rows);
+      for (const row of rows) {
+        if (row.absolutePath) reportedFsPaths.add(normKey(row.absolutePath));
+        else if (row.pathKey) reportedFsPaths.add(row.pathKey);
+      }
       return true;
     }
     return false;
@@ -1450,6 +1459,7 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
         if (!statusRes.ok) return "";
         const head = headRes.ok ? headRes.out.trim() : "";
         const statusMap = ocParseGitStatusPaths(statusRes.out);
+        const wtNum = ocParseGitNumstat(ocGitExecLines(repoRoot, ["diff", "--numstat", "HEAD"], 2500));
         const prePaths = new Set(statusMap.keys());
         const preMeta = /* @__PURE__ */ new Map();
         let count = 0;
@@ -1462,7 +1472,8 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
             mtimeMs = Math.round(st.mtimeMs);
             size = st.size;
           } catch {}
-          preMeta.set(rel, { xy, mtimeMs, size });
+          const n = wtNum.get(rel);
+          preMeta.set(rel, { xy, mtimeMs, size, added: n?.added ?? 0, removed: n?.removed ?? 0 });
         }
         baselines.set(key, { repoRoot, head, preMeta, prePaths });
       } catch (e) {
@@ -1561,6 +1572,7 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
           if (!postStatusRes.ok) continue;
           const postStatus = ocParseGitStatusPaths(postStatusRes.out);
           const wtNum = ocParseGitNumstat(ocGitExecLines(repoRoot, ["diff", "--numstat", "HEAD"], 3500));
+          let untrackedAddedCount = 0;
           for (const [rel, xy] of postStatus.entries()) {
             if (!rel || OC_NOISY_CHANGE_PATH_RE.test(rel)) continue;
             const abs = import_node_path_mm.default.join(repoRoot, rel);
@@ -1580,12 +1592,16 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
             const isAdded = xy === "??" || xy.includes("A");
             let st = wtNum.get(rel);
             if (!st && isAdded && !isDeleted) {
+              if (++untrackedAddedCount > 80) continue;
               const lines = ocCountTextFileLines(abs, size);
               if (lines > 0) st = { added: lines, removed: 0 };
             }
+            const effAdd = prev ? Math.max(0, (st?.added ?? 0) - (prev.added ?? 0)) : (st?.added ?? 0);
+            const effRem = prev ? Math.max(0, (st?.removed ?? 0) - (prev.removed ?? 0)) : (st?.removed ?? 0);
+            if (effAdd + effRem <= 0 && !found.has(k)) continue;
             const prevEntry = found.get(k);
-            const addVal = (prevEntry?.added ?? 0) + (st?.added ?? 0);
-            const remVal = (prevEntry?.removed ?? 0) + (st?.removed ?? 0);
+            const addVal = (prevEntry?.added ?? 0) + effAdd;
+            const remVal = (prevEntry?.removed ?? 0) + effRem;
             const action = isDeleted ? "deleted" : (isAdded || prevEntry?.action === "added") ? "added" : "updated";
             found.set(k, { path: rel, absolutePath: abs, action, added: addVal, removed: remVal });
           }

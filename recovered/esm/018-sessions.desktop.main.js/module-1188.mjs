@@ -38,10 +38,15 @@ export function recordedTurnStats(response) {
   if (stats && [stats.added, stats.removed, stats.fileCount].every(n => Number.isSafeInteger(n) && n >= 0) && stats.added + stats.removed > 0) return stats;
 }
 
+function normStatPath(p) {
+  return String(p || "").replace(/\\/g, "/").replace(/^\/([a-z]:\/)/i, "$1").toLowerCase();
+}
+
 function recordedSessionStats(model) {
-  let added = 0, removed = 0, fileCount = 0;
-  const seenPaths = new Set();
+  let added = 0, removed = 0;
+  const byPath = new Map();
   let anonFiles = 0;
+  let truncatedExtra = 0;
   for (const request of model.getRequests()) {
     const live = !request.response?.isComplete ? globalThis.__ocLiveEditStatsMap?.get?.(request.id) : void 0;
     const stats = live || recordedTurnStats(request.response) || globalThis.__ocLiveEditStatsMap?.get?.(request.id);
@@ -50,15 +55,23 @@ function recordedSessionStats(model) {
     removed += stats.removed;
     if (Array.isArray(stats.files) && stats.files.length) {
       for (const f of stats.files) {
-        const k = String(f?.absolutePath || f?.path || "").replace(/\\/g, "/").toLowerCase();
-        if (k) seenPaths.add(k);
+        const k = normStatPath(f?.absolutePath || f?.path);
+        if (!k) continue;
+        const prev = byPath.get(k);
+        const fa = Number.isSafeInteger(f?.added) && f.added > 0 ? f.added : 0;
+        const fr = Number.isSafeInteger(f?.removed) && f.removed > 0 ? f.removed : 0;
+        if (prev) { prev.added += fa; prev.removed += fr; }
+        else byPath.set(k, { added: fa, removed: fr });
+      }
+      if (stats.fileCount > stats.files.length) {
+        truncatedExtra = Math.max(truncatedExtra, stats.fileCount - stats.files.length);
       }
     } else {
       anonFiles += stats.fileCount;
     }
   }
-  fileCount = seenPaths.size + anonFiles;
-  return added || removed ? { added, removed, fileCount } : void 0;
+  const fileCount = byPath.size + truncatedExtra + anonFiles;
+  return added || removed ? { added, removed, fileCount, byPath } : void 0;
 }
 
 async function awaitStatsForSession(model) {
@@ -73,24 +86,35 @@ export function currentSessionStats(model, reader) {
   const read = observable => reader ? observable?.read(reader) : observable?.get();
   const diffs = read(model.editingSession?.entries);
   const rec = recordedSessionStats(model);
-  if (!diffs?.length) return rec;
+  if (!diffs?.length) return rec ? { added: rec.added, removed: rec.removed, fileCount: rec.fileCount } : void 0;
   const reduceResult = diffs.reduce((acc, diff4) => {
     acc.fileUris.add(diff4.originalURI);
+    acc.normPaths.add(normStatPath(diff4.originalURI?.fsPath || diff4.originalURI?.path));
     acc.added += read(diff4.linesAdded) ?? 0;
     acc.removed += read(diff4.linesRemoved) ?? 0;
     return acc;
-  }, { fileUris: new ResourceSet(), added: 0, removed: 0 });
+  }, { fileUris: new ResourceSet(), normPaths: new Set(), added: 0, removed: 0 });
   if (reduceResult.fileUris.size > 0 && (reduceResult.added > 0 || reduceResult.removed > 0)) {
-    const nativeStat = {
-      fileCount: reduceResult.fileUris.size,
-      added: reduceResult.added,
-      removed: reduceResult.removed
-    };
-    if (rec && (rec.fileCount > nativeStat.fileCount || (rec.added + rec.removed) > (nativeStat.added + nativeStat.removed))) {
-      return rec;
+    let totalAdded = reduceResult.added;
+    let totalRemoved = reduceResult.removed;
+    let totalFiles = reduceResult.fileUris.size;
+    if (rec?.byPath?.size) {
+      for (const [pKey, st] of rec.byPath.entries()) {
+        if (reduceResult.normPaths.has(pKey)) continue;
+        if (!/^(?:[a-z]:\/|\/)/.test(pKey)) {
+          const suf = "/" + pKey.replace(/^\.\//, "");
+          let matched = false;
+          for (const np of reduceResult.normPaths) { if (np.endsWith(suf)) { matched = true; break; } }
+          if (matched) continue;
+        }
+        if (st.added + st.removed <= 0) continue;
+        totalAdded += st.added;
+        totalRemoved += st.removed;
+        totalFiles += 1;
+      }
     }
-    return nativeStat;
+    return { fileCount: totalFiles, added: totalAdded, removed: totalRemoved };
   }
-  return rec;
+  return rec ? { added: rec.added, removed: rec.removed, fileCount: rec.fileCount } : void 0;
 }
 export { checkModeOption, migrateLegacyTerminalToolSpecificData, awaitStatsForSession };

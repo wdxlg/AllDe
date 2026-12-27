@@ -839,7 +839,15 @@ var PromptTimelineModel = class extends Disposable {
     let pending = false, missing = false, identical = false;
     let hasLiveOrExtraFiles = false;
     const files = new Set(), normPaths = new Set(), keys = [];
-    const normFs = (p) => String(p || "").replace(/\\/g, "/").toLowerCase();
+    const normFs = (p) => String(p || "").replace(/\\/g, "/").replace(/^\/([a-z]:\/)/i, "$1").toLowerCase();
+    const hasNormPath = (pKey) => {
+      if (normPaths.has(pKey)) return true;
+      if (!/^(?:[a-z]:\/|\/)/.test(pKey)) {
+        const suf = "/" + pKey.replace(/^\.\//, "");
+        for (const np of normPaths) { if (np.endsWith(suf)) return true; }
+      }
+      return false;
+    };
     for (const id of tick.allRequestIds) {
       const turn = this._turnResults?.get(id);
       const changes = this._diffsForRequest(id, reader);
@@ -847,7 +855,8 @@ var PromptTimelineModel = class extends Disposable {
       let nativeAdded = 0, nativeRemoved = 0, nativeCount = 0;
       for (const diff of changes) {
         if (diff.isBusy) { pending = true; continue; }
-        if (diff.identical) { identical = measured = true; continue; }
+        const diffNorm = normFs(diff.modifiedURI?.fsPath || diff.modifiedURI?.path);
+        if (diff.identical) { identical = measured = true; if (diffNorm) normPaths.add(diffNorm); continue; }
         if (diff.quitEarly || !(diff.added || diff.removed)) { missing = true; continue; }
         measured = true;
         nativeAdded += diff.added;
@@ -857,7 +866,7 @@ var PromptTimelineModel = class extends Disposable {
         removed += diff.removed;
         const key = diff.modifiedURI.toString();
         files.add(key);
-        normPaths.add(normFs(diff.modifiedURI.fsPath || diff.modifiedURI.path));
+        if (diffNorm) normPaths.add(diffNorm);
         keys.push([key, diff.added, diff.removed]);
       }
       const liveRec = globalThis.__ocLiveEditStatsMap?.get?.(id);
@@ -866,7 +875,7 @@ var PromptTimelineModel = class extends Disposable {
         if (Array.isArray(rec.files) && rec.files.length > 0) {
           for (const f of rec.files) {
             const pKey = normFs(f.absolutePath || f.path);
-            if (!pKey || normPaths.has(pKey) || !(f.added + f.removed > 0)) continue;
+            if (!pKey || hasNormPath(pKey) || !(f.added + f.removed > 0)) continue;
             normPaths.add(pKey);
             files.add(`live:${pKey}`);
             added += f.added;
