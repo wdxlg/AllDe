@@ -953,7 +953,26 @@ function collectWorkspacePaths(item) {
   return [...paths];
 }
 
-var OC_NOISY_CHANGE_PATH_RE = /(?:^|\/|\\)(?:node_modules|\.git|\.opencode-project|\.allde|allde|allde\.next|generated|dist|out|\.build-lock|\.update-stage|\.update-backup|Unselected files|reports[\\/]build)(?:\/|\\|$)|(?:^|\/|\\)(?:\.pending-update\.json|reports[\\/](?:source-build|standalone-build|build-verification|runtime-update)\.json)$|\.(?:bak|tmp|lock)(?:-[A-Za-z0-9_-]+)?$/i;
+var OC_NOISY_CHANGE_PATH_RE = /(?:^|\/|\\)(?:node_modules|\.git|\.opencode-project|\.allde|allde|allde\.next|generated|dist|out|bin|obj|target|__pycache__|\.venv|\.hark-tmp|\.edit-locks|\.build-lock|\.update-stage|\.update-backup|Unselected files|reports[\\/]build)(?:\/|\\|$)|(?:^|\/|\\)(?:\.pending-update\.json|reports[\\/](?:source-build|standalone-build|build-verification|runtime-update)\.json)$|\.(?:bak|tmp|lock)(?:-[A-Za-z0-9_-]+)?$/i;
+var OC_BINARY_EXT_RE = /\.(?:png|jpe?g|gif|webp|ico|bmp|svgz|exe|dll|pdb|so|dylib|a|lib|o|obj|class|jar|zip|7z|rar|tar|gz|bz2|xz|woff2?|ttf|otf|eot|pdf|mp4|mkv|avi|mov|mp3|wav|ogg|flac|sqlite|sqlite3|db|vscdb|wasm|nupkg|msi|dmg|apk|ipa)$/i;
+
+function ocCountTextFileLines(absPath, size) {
+  if (typeof absPath !== "string" || !absPath) return 0;
+  if (OC_BINARY_EXT_RE.test(absPath)) return 0;
+  if (size < 0 || size > 524288) return 0;
+  try {
+    const buf = import_node_fs_mm.default.readFileSync(absPath);
+    if (!buf.length) return 0;
+    const probeLen = Math.min(buf.length, 4096);
+    for (let i = 0; i < probeLen; i++) {
+      if (buf[i] === 0) return 0;
+    }
+    const txt = buf.toString("utf8");
+    return txt.length ? txt.split(/\r?\n/).length : 0;
+  } catch {
+    return 0;
+  }
+}
 
 function ocFindEnclosingGitRoot(candidatePath) {
   try {
@@ -982,6 +1001,7 @@ function ocGitExecChecked(repoRoot, gitArgs, timeoutMs = 3000) {
     const out = (0, import_node_child_process_mm.execFileSync)("git", gitArgs, {
       cwd: repoRoot,
       encoding: "utf8",
+      maxBuffer: 16 * 1024 * 1024,
       timeout: timeoutMs,
       windowsHide: true,
       stdio: ["ignore", "pipe", "ignore"]
@@ -1176,8 +1196,12 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
   const captureStepCursor = (repoRoot) => {
     if (!repoRoot) return void 0;
     try {
-      const head = ocGitExecLines(repoRoot, ["rev-parse", "--verify", "HEAD"], 1500).trim();
-      const statusMap = ocParseGitStatusPaths(ocGitExecLines(repoRoot, ["status", "--porcelain=v1", "-uall"], 2000));
+      const headRes = ocGitExecChecked(repoRoot, ["rev-parse", "--verify", "HEAD"], 2000);
+      const statusRes = ocGitExecChecked(repoRoot, ["status", "--porcelain=v1", "-uall"], 3000);
+      if (!statusRes.ok) return void 0;
+      const head = headRes.ok ? headRes.out.trim() : "";
+      const statusMap = ocParseGitStatusPaths(statusRes.out);
+      const beforePaths = new Set(statusMap.keys());
       const wtNum = ocParseGitNumstat(ocGitExecLines(repoRoot, ["diff", "--numstat", "HEAD"], 2500));
       const meta = /* @__PURE__ */ new Map();
       let count = 0;
@@ -1192,14 +1216,15 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
         const n = wtNum.get(rel);
         meta.set(rel, { xy, mtimeMs, size, added: n?.added ?? 0, removed: n?.removed ?? 0 });
       }
-      return { repoRoot, head, meta };
+      return { repoRoot, head, meta, beforePaths };
     } catch {
       return void 0;
     }
   };
   const scanLiveStepDelta = (cursor) => {
     if (!trackEdits || !cursor?.repoRoot) return false;
-    const { repoRoot, head: beforeHead, meta: beforeMeta } = cursor;
+    const { repoRoot, head: beforeHead, meta: beforeMeta, beforePaths } = cursor;
+    const basePaths = baselines.get(normKey(repoRoot))?.prePaths;
     let changed = false;
     try {
       const afterHead = ocGitExecLines(repoRoot, ["rev-parse", "--verify", "HEAD"], 1500).trim();
@@ -1223,8 +1248,11 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
           }
         }
       }
-      const postStatus = ocParseGitStatusPaths(ocGitExecLines(repoRoot, ["status", "--porcelain=v1", "-uall"], 2000));
+      const postStatusRes = ocGitExecChecked(repoRoot, ["status", "--porcelain=v1", "-uall"], 3000);
+      if (!postStatusRes.ok) return changed;
+      const postStatus = ocParseGitStatusPaths(postStatusRes.out);
       const wtNum = ocParseGitNumstat(ocGitExecLines(repoRoot, ["diff", "--numstat", "HEAD"], 2500));
+      let untrackedAddedCount = 0;
       for (const [rel, xy] of postStatus.entries()) {
         if (!rel || OC_NOISY_CHANGE_PATH_RE.test(rel)) continue;
         const abs = import_node_path_mm.default.join(repoRoot, rel);
@@ -1238,15 +1266,15 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
           size = st.size;
         } catch {}
         const prev = beforeMeta.get(rel);
+        if (!prev && (beforePaths?.has(rel) || basePaths?.has(rel))) continue;
         if (prev && prev.xy === xy && prev.mtimeMs === mtimeMs && prev.size === size) continue;
         const isDeleted = xy.includes("D") || mtimeMs < 0;
         const isAdded = xy === "??" || xy.includes("A");
         let st = wtNum.get(rel);
-        if (!st && isAdded && !isDeleted && size >= 0 && size <= 524288) {
-          try {
-            const txt = import_node_fs_mm.default.readFileSync(abs, "utf8");
-            st = { added: txt.length ? txt.split(/\r?\n/).length : 0, removed: 0 };
-          } catch {}
+        if (!st && isAdded && !isDeleted) {
+          if (++untrackedAddedCount > 80) continue;
+          const lines = ocCountTextFileLines(abs, size);
+          if (lines > 0) st = { added: lines, removed: 0 };
         }
         const addDelta = prev ? Math.max(0, (st?.added ?? 0) - prev.added) : (st?.added ?? 0);
         const remDelta = prev ? Math.max(0, (st?.removed ?? 0) - prev.removed) : (st?.removed ?? 0);
@@ -1331,7 +1359,7 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
           repoRoot: v.repoRoot,
           head: v.head,
           preMeta: [...v.preMeta.entries()].slice(0, 250),
-          prePaths: v.prePaths ? [...v.prePaths].slice(0, 2000) : []
+          prePaths: v.prePaths ? [...v.prePaths].slice(0, 20000) : []
         }]);
       }
       return {
@@ -1551,11 +1579,9 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
             const isDeleted = xy.includes("D") || mtimeMs < 0;
             const isAdded = xy === "??" || xy.includes("A");
             let st = wtNum.get(rel);
-            if (!st && isAdded && !isDeleted && size >= 0 && size <= 524288) {
-              try {
-                const txt = import_node_fs_mm.default.readFileSync(abs, "utf8");
-                st = { added: txt.length ? txt.split(/\r?\n/).length : 0, removed: 0 };
-              } catch {}
+            if (!st && isAdded && !isDeleted) {
+              const lines = ocCountTextFileLines(abs, size);
+              if (lines > 0) st = { added: lines, removed: 0 };
             }
             const prevEntry = found.get(k);
             const addVal = (prevEntry?.added ?? 0) + (st?.added ?? 0);
