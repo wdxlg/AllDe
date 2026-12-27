@@ -1274,6 +1274,32 @@ export function writeStPresetAsset(baseDir, id, rawJson) {
   fs.mkdirSync(dir, { recursive: true });
   const safeId = String(id).replace(/[^a-zA-Z0-9._-]/g, '_');
   const filePath = path.join(dir, `${safeId}.json`);
+  try {
+    if (fs.existsSync(filePath)) {
+      const prevRaw = fs.readFileSync(filePath, 'utf8');
+      const prevObj = safeJsonParse(prevRaw);
+      const prevRich = Boolean(
+        prevObj && (
+          prevObj.extensions?.SPreset
+          || (Array.isArray(prevObj.extensions?.regex_scripts) && prevObj.extensions.regex_scripts.length > 0)
+          || (Array.isArray(prevObj.prompts) && prevObj.prompts.some((p) => p && p.identifier === 'SPresetSettings'))
+          || (Array.isArray(prevObj.prompts) && prevObj.prompts.length > 10)
+        )
+      );
+      const nextRich = Boolean(
+        rawJson && (
+          rawJson.extensions?.SPreset
+          || (Array.isArray(rawJson.extensions?.regex_scripts) && rawJson.extensions.regex_scripts.length > 0)
+          || (Array.isArray(rawJson.prompts) && rawJson.prompts.some((p) => p && p.identifier === 'SPresetSettings'))
+          || (Array.isArray(rawJson.prompts) && rawJson.prompts.length > 10)
+        )
+      );
+      if (prevRich && !nextRich) {
+        const bakPath = path.join(dir, `${safeId}.bak.json`);
+        fs.writeFileSync(bakPath, prevRaw, 'utf8');
+      }
+    }
+  } catch {}
   const tmp = `${filePath}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(rawJson, null, 2), 'utf8');
   fs.renameSync(tmp, filePath);

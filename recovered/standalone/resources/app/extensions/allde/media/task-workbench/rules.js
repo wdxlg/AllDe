@@ -2,7 +2,7 @@
 'use strict';
 // rules-ws-v2: 人设区——修改即自动保存，保存按钮锁定检查点（保存后无法撤销），撤销恢复到上次保存点
 const vscode=window.__ocVs||(window.__ocVs=acquireVsCodeApi()),$=id=>document.getElementById(id),pending=new Map();
-let sequence=0,data,current='__default',hasUndo=false,isNew=false,editorMode='plain',stEditor=null,stLoadSeq=0,checkpoint=null,autoSaveTimer=0,savingPromise=null,pendingSave=false,loadedId='';
+let sequence=0,data,current='__default',hasUndo=false,isNew=false,editorMode='plain',stEditor=null,stLoadSeq=0,checkpoint=null,autoSaveTimer=0,savingPromise=null,pendingSave=false,loadedId='',stCachedPayload=null;
 const DEFAULT='__default';
 function __ocArenaToast(el,msg,forceErr){
   const text=String(msg??"").trim();
@@ -43,7 +43,8 @@ async function flushAutoSave(opts={}){
   const item=isNew?null:byId(current);
   if(!item&&lib().some(x=>x.name===name)){if(opts.explicit)notice('已有同名人设。',true);return false;}
   const run=async()=>{
-    if(editorMode==='st'&&stEditor){
+    if(editorMode==='st'){
+      if(!stEditor)return false;
       const pl=stEditor.getPayload();
       const saved=await api('savePersonaStPreset',{id:item?.id,name,rawJson:pl.rawJson,stConfig:pl.stConfig,userPrefix:pl.userPrefix,userSuffix:pl.userSuffix,expected_version:item?.version,autoSave:true});
       if(saved?.id){current=saved.id;loadedId=saved.id;isNew=false;upsertLocal(saved);syncModeUI('st',false);list();}
@@ -105,34 +106,49 @@ async function loadStPreset(item){
     box.replaceChildren(element('div','加载预设失败：'+(err?.message||err),'st-empty-state'));
   }
 }
-function load(id){if(autoSaveTimer){clearTimeout(autoSaveTimer);autoSaveTimer=0;}isNew=false;hasUndo=false;const item=(id&&byId(id))||lib()[0]||null;current=item?item.id:'';loadedId=current;const ro=!item;$('persona-name').value=item?item.name:'';$('persona-text').value=item?item.text:'';$('persona-name').placeholder=ro?'暂无人设，点「新建」创建':'人设名称';$('persona-text').placeholder=ro?'默认不注入任何内置人设；新建自定义人设后可在各入口选用':'输入自定义人设提示词…';$('persona-name').readOnly=ro;$('persona-text').readOnly=ro;$('delete-persona').disabled=ro;if($('copy-persona'))$('copy-persona').disabled=ro;
+function load(id){if(autoSaveTimer){clearTimeout(autoSaveTimer);autoSaveTimer=0;}isNew=false;hasUndo=false;stCachedPayload=null;const item=(id&&byId(id))||lib()[0]||null;current=item?item.id:'';loadedId=current;const ro=!item;$('persona-name').value=item?item.name:'';$('persona-text').value=item?item.text:'';$('persona-name').placeholder=ro?'暂无人设，点「新建」创建':'人设名称';$('persona-text').placeholder=ro?'默认不注入任何内置人设；新建自定义人设后可在各入口选用':'输入自定义人设提示词…';$('persona-name').readOnly=ro;$('persona-text').readOnly=ro;$('delete-persona').disabled=ro;if($('copy-persona'))$('copy-persona').disabled=ro;
  if($('persona-user-prefix')){$('persona-user-prefix').value=item?.userPrefix||'';$('persona-user-prefix').readOnly=ro;}
  if($('persona-user-suffix')){$('persona-user-suffix').value=item?.userSuffix||'';$('persona-user-suffix').readOnly=ro;}
  if($('persona-wrap-details'))$('persona-wrap-details').open=Boolean(item?.userPrefix||item?.userSuffix);
  const badges=$('persona-badges');badges.replaceChildren();if(item?.format==='sillytavern_card')badges.append(element('span','ST 角色卡','rv-badge'));if(item?.userPrefix)badges.append(element('span','前缀','rv-badge'));if(item?.userSuffix)badges.append(element('span','后缀','rv-badge'));const u=usedBy(current);if(u.length)badges.append(element('span','正在用于：'+u.join('、'),'rv-badge'));
  if(item?.format==='sillytavern_preset'){loadStPreset(item);}else{stLoadSeq++;stEditor=null;$('st-preset-panel')?.replaceChildren();syncModeUI('plain',ro);checkpoint=item?captureSnapshot():null;}
  list();foot();}
-function startNew(name,text,opts={}){if(autoSaveTimer){clearTimeout(autoSaveTimer);autoSaveTimer=0;}isNew=true;current='';loadedId='';hasUndo=false;stLoadSeq++;$('persona-name').readOnly=false;$('persona-text').readOnly=false;$('persona-name').value=name;$('persona-text').value=text;if($('persona-user-prefix')){$('persona-user-prefix').value=opts.userPrefix||'';$('persona-user-prefix').readOnly=false;}if($('persona-user-suffix')){$('persona-user-suffix').value=opts.userSuffix||'';$('persona-user-suffix').readOnly=false;}if($('persona-wrap-details'))$('persona-wrap-details').open=Boolean(opts.userPrefix||opts.userSuffix);$('delete-persona').disabled=true;$('persona-badges').replaceChildren();
+function startNew(name,text,opts={}){if(autoSaveTimer){clearTimeout(autoSaveTimer);autoSaveTimer=0;}isNew=true;current='';loadedId='';hasUndo=false;stLoadSeq++;stCachedPayload=null;$('persona-name').readOnly=false;$('persona-text').readOnly=false;$('persona-name').value=name;$('persona-text').value=text;if($('persona-user-prefix')){$('persona-user-prefix').value=opts.userPrefix||'';$('persona-user-prefix').readOnly=false;}if($('persona-user-suffix')){$('persona-user-suffix').value=opts.userSuffix||'';$('persona-user-suffix').readOnly=false;}if($('persona-wrap-details'))$('persona-wrap-details').open=Boolean(opts.userPrefix||opts.userSuffix);$('delete-persona').disabled=true;$('persona-badges').replaceChildren();
  if(opts.stPayload){syncModeUI('st',false);mountStEditor(opts.stPayload.rawJson,opts.stPayload.stConfig,opts.stPayload.userPrefix,opts.stPayload.userSuffix,name);checkpoint=captureSnapshot();scheduleAutoSave(true);}
  else{stEditor=null;$('st-preset-panel')?.replaceChildren();syncModeUI('plain',false);checkpoint=captureSnapshot();if(text.trim())scheduleAutoSave(true);}
  list();foot();$('persona-name').focus();}
 function foot(){const on=window.__ocMode?.()==='persona';$('save').hidden=$('discard').hidden=!(on&&hasUndo);if(on)document.body.classList.toggle('rv-dirty',hasUndo);}
 window.__ocPersonaDirty=()=>false;window.__ocFlushPersona=()=>flushAutoSave();window.__ocPersonaFoot=()=>{foot();list();};
 function uniqueName(base){let name=base,n=2;while(lib().some(x=>x.name===name))name=base+' '+(n++);return name;}
-$('persona-mode-seg')?.addEventListener('click',(ev)=>{
+$('persona-mode-seg')?.addEventListener('click',async(ev)=>{
   const btn=ev.target.closest('button[data-mode]');if(!btn)return;
   const target=btn.dataset.mode;if(target===editorMode)return;
   if(!checkpoint)checkpoint=captureSnapshot();
   if(target==='st'){
-    const raw=window.AllDeStPresetEditor.createDefaultPreset($('persona-text').value,$('persona-name').value.trim()||'自定义预设');
+    const item=isNew?null:byId(current);
+    let raw=null,cfg=null;
+    if(stCachedPayload&&stCachedPayload.id===(item?.id||'')){
+      raw=structuredClone(stCachedPayload.rawJson);
+      cfg=stCachedPayload.stConfig?structuredClone(stCachedPayload.stConfig):null;
+    }else if(item?.id){
+      try{
+        const res=await api('getPersonaStPreset',{id:item.id});
+        if(res?.rawJson){raw=res.rawJson;cfg=res.stConfig||item.stConfig||null;}
+      }catch{}
+    }
+    if(!raw)raw=window.AllDeStPresetEditor.createDefaultPreset($('persona-text').value,$('persona-name').value.trim()||'自定义预设');
     syncModeUI('st',false);
-    mountStEditor(raw,null,$('persona-user-prefix')?.value||'',$('persona-user-suffix')?.value||'',$('persona-name').value.trim());
+    mountStEditor(raw,cfg,$('persona-user-prefix')?.value||'',$('persona-user-suffix')?.value||'',$('persona-name').value.trim());
     scheduleAutoSave(true);
   }else{
-    if(stEditor){const flat=stEditor.flattenToPlainText();if(flat)$('persona-text').value=flat;}
+    if(stEditor){
+      stCachedPayload={id:isNew?'':current,...structuredClone(stEditor.getPayload())};
+      const flat=stEditor.flattenToPlainText();if(flat)$('persona-text').value=flat;
+    }
     stEditor=null;$('st-preset-panel')?.replaceChildren();
     syncModeUI('plain',false);
     scheduleAutoSave(true);
+    if(stCachedPayload)notice('已切到普通人设（原 ST 预设数据已保留，切回「SillyTavern 预设」可恢复）');
   }
 });
 $('new-persona').addEventListener('click',async()=>{if(window.__ocMode?.()!=='persona'){await window.__ocFlushRules?.();window.__ocSetMode('persona');}else if(hasUndo||autoSaveTimer){await flushAutoSave();}startNew(uniqueName('新人设'),'');});

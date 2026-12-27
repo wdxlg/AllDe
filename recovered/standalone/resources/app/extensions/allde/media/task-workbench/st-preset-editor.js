@@ -157,7 +157,7 @@ function createEditor(container, opts = {}) {
   const stConfig = Object.assign({
     useSampling: true,
     enableRegex: true,
-    enableSPreset: Boolean(baseRaw.extensions?.SPreset),
+    enableSPreset: Boolean(baseRaw.extensions?.SPreset || (Array.isArray(baseRaw.prompts) && baseRaw.prompts.some(p => p && p.identifier === 'SPresetSettings'))),
     enableScripts: false,
     enableFrontendWidgets: true,
     userName: '',
