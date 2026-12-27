@@ -1555,7 +1555,7 @@
 													if (elNode && elNode.nodeType === 1 && elNode.hasAttribute?.('title')) {
 														const nx = strip(elNode);
 														if (elNode === activeEl) {
-															if (nx && tipEl?.classList.contains('is-visible')) tipEl.textContent = nx;
+															if (nx && tipEl?.classList.contains('is-visible')) placeTip(elNode, nx);
 															else if (!nx) hide();
 														}
 													}
@@ -1587,100 +1587,113 @@
 									} catch {}
 								};
 								observeRoot(contentDocument.documentElement);
+								let lastAnchorLeft = 0, lastAnchorTop = 0;
+								const placeTip = (hit, s) => {
+									if (!contentDocument.body || !hit.isConnected || !s || contentDocument.visibilityState === 'hidden' || isOccludedByPopup(hit)) { hide(); return; }
+									const r = hit.getBoundingClientRect();
+									if (r.width <= 0 && r.height <= 0) { hide(); return; }
+									lastAnchorLeft = r.left;
+									lastAnchorTop = r.top;
+									const host = (typeof hit.closest === 'function' && hit.closest('dialog[open]')) || contentDocument.body;
+									if (!tipEl) {
+										tipEl = contentDocument.createElement('div');
+										tipEl.className = 'ad-wv-tip';
+										tipEl.setAttribute('role', 'tooltip');
+										try { tipEl.setAttribute('popover', 'manual'); } catch {}
+									}
+									if (tipEl.parentNode !== host) host.appendChild(tipEl);
+									try {
+										if (typeof tipEl.hidePopover === 'function' && tipEl.matches(':popover-open')) tipEl.hidePopover();
+										if (typeof tipEl.showPopover === 'function') tipEl.showPopover();
+									} catch {}
+									tipEl.textContent = s;
+									tipEl.style.left = '0px'; tipEl.style.top = '0px';
+									const tw = tipEl.offsetWidth || 150, th = tipEl.offsetHeight || 26;
+									const cw = contentDocument.documentElement?.clientWidth || 0;
+									const ch = contentDocument.documentElement?.clientHeight || 0;
+									const vw = cw > 0 ? Math.min(contentWindow.innerWidth || cw, cw) : (contentWindow.innerWidth || 800);
+									const vh = ch > 0 ? Math.min(contentWindow.innerHeight || ch, ch) : (contentWindow.innerHeight || 600);
+									const ax = r.width > 240 && lx >= r.left && lx <= r.right ? lx : r.left + r.width / 2;
+									let left = Math.max(8, Math.min(Math.round(ax - tw / 2), vw - tw - 8));
+									const tallAnchor = r.height > 120 && ly >= r.top && ly <= r.bottom;
+									const belowTop = tallAnchor ? Math.round(ly + 14) : Math.round(r.bottom + 6);
+									const aboveTop = tallAnchor ? Math.round(ly - th - 10) : Math.round(r.top - th - 6);
+									let top = belowTop;
+									if (top + th + 8 > vh) {
+										top = aboveTop >= 6 ? aboveTop : Math.max(8, Math.min(top, vh - th - 8));
+									} else {
+										top = Math.max(8, Math.min(top, vh - th - 8));
+									}
+									// Avoid overlapping native workbench ChatWidget overlay slots (#bp-goal-slot / #bp-chat-slot / #tc-chat-slot)
+									// ONLY when an alternative position stays directly attached to the hovered anchor (never teleport far away).
+									const nativeSlots = [];
+									for (const sl of contentDocument.querySelectorAll('#bp-goal-slot, #bp-chat-slot, #tc-chat-slot, [data-ad-native-slot]')) {
+										const sr = sl.getBoundingClientRect?.();
+										if (!sr || sr.width <= 10 || sr.height <= 10) continue;
+										const scs = contentWindow.getComputedStyle?.(sl);
+										if (scs && (scs.display === 'none' || scs.visibility === 'hidden')) continue;
+										nativeSlots.push(sr);
+									}
+									if (nativeSlots.length) {
+										const slotOverlap = (x, y) => {
+											let area = 0;
+											for (const sr of nativeSlots) {
+												const ox = Math.min(x + tw, sr.right + 2) - Math.max(x, sr.left - 2);
+												const oy = Math.min(y + th, sr.bottom + 2) - Math.max(y, sr.top - 2);
+												if (ox > 0 && oy > 0) area += ox * oy;
+											}
+											return area;
+										};
+										let curOv = slotOverlap(left, top);
+										if (curOv > 0) {
+											const altTop = top === aboveTop ? belowTop : aboveTop;
+											if (altTop >= 6 && altTop + th + 8 <= vh) {
+												const altOv = slotOverlap(left, altTop);
+												if (altOv < curOv) {
+													top = altTop;
+													curOv = altOv;
+												}
+											}
+										}
+										if (curOv > 0) {
+											const sideTop = Math.max(8, Math.min(Math.round(r.top + r.height / 2 - th / 2), vh - th - 8));
+											const sideCands = [];
+											if (r.left - tw - 8 >= 8) sideCands.push(Math.round(r.left - tw - 8));
+											if (r.right + 8 + tw <= vw - 8) sideCands.push(Math.round(r.right + 8));
+											for (const cx of sideCands) {
+												const ov = slotOverlap(cx, sideTop);
+												if (ov < curOv) {
+													left = cx;
+													top = sideTop;
+													curOv = ov;
+												}
+											}
+										}
+									}
+									tipEl.style.left = left + 'px'; tipEl.style.top = top + 'px';
+									tipEl.classList.add('is-visible');
+									if (!watchTimer) {
+										watchTimer = contentWindow.setInterval(() => {
+											if (!activeEl || !activeEl.isConnected || contentDocument.visibilityState === 'hidden' || isOccludedByPopup(activeEl)) { hide(); return; }
+											const cr = activeEl.getBoundingClientRect();
+											if (cr.width <= 0 && cr.height <= 0) { hide(); return; }
+											if (Math.abs(cr.left - lastAnchorLeft) > 4 || Math.abs(cr.top - lastAnchorTop) > 4) {
+												const curText = String(activeEl.getAttribute('data-ad-tip') || '').trim();
+												if (curText) placeTip(activeEl, curText);
+												else hide();
+											}
+										}, 220);
+									}
+								};
 								const arm = (hit) => {
 									const txt = strip(hit);
 									if (!txt) return;
 									activeEl = hit;
 									showTimer = contentWindow.setTimeout(() => {
 										showTimer = 0;
-										if (activeEl !== hit || !contentDocument.body || !hit.isConnected || contentDocument.visibilityState === 'hidden' || isOccludedByPopup(hit)) return;
+										if (activeEl !== hit) return;
 										const s = String(hit.getAttribute('data-ad-tip') || txt).trim();
-										if (!s) return;
-										const r = hit.getBoundingClientRect();
-										if (r.width <= 0 && r.height <= 0) return;
-										const host = (typeof hit.closest === 'function' && hit.closest('dialog[open]')) || contentDocument.body;
-										if (!tipEl) {
-											tipEl = contentDocument.createElement('div');
-											tipEl.className = 'ad-wv-tip';
-											tipEl.setAttribute('role', 'tooltip');
-											try { tipEl.setAttribute('popover', 'manual'); } catch {}
-										}
-										if (tipEl.parentNode !== host) host.appendChild(tipEl);
-										try {
-											if (typeof tipEl.hidePopover === 'function' && tipEl.matches(':popover-open')) tipEl.hidePopover();
-											if (typeof tipEl.showPopover === 'function') tipEl.showPopover();
-										} catch {}
-										tipEl.textContent = s;
-										tipEl.style.left = '0px'; tipEl.style.top = '0px';
-										const tw = tipEl.offsetWidth || 150, th = tipEl.offsetHeight || 26;
-										const vw = contentWindow.innerWidth || 800, vh = contentWindow.innerHeight || 600;
-										const ax = r.width > 240 && lx >= r.left && lx <= r.right ? lx : r.left + r.width / 2;
-										let left = Math.max(8, Math.min(Math.round(ax - tw / 2), vw - tw - 8));
-										const tallAnchor = r.height > 120 && ly >= r.top && ly <= r.bottom;
-										const belowTop = tallAnchor ? Math.round(ly + 14) : Math.round(r.bottom + 6);
-										const aboveTop = tallAnchor ? Math.round(ly - th - 10) : Math.round(r.top - th - 6);
-										let top = belowTop;
-										if (top + th + 8 > vh) {
-											top = aboveTop >= 6 ? aboveTop : Math.max(8, Math.min(top, vh - th - 8));
-										} else {
-											top = Math.max(8, Math.min(top, vh - th - 8));
-										}
-										// Avoid overlapping native workbench ChatWidget overlay slots (#bp-goal-slot / #bp-chat-slot / #tc-chat-slot)
-										// so hover tooltips never punch cutout holes through the native input/chat surface when space exists outside.
-										const nativeSlots = [];
-										for (const sl of contentDocument.querySelectorAll('#bp-goal-slot, #bp-chat-slot, #tc-chat-slot, [data-ad-native-slot]')) {
-											const sr = sl.getBoundingClientRect?.();
-											if (!sr || sr.width <= 10 || sr.height <= 10) continue;
-											const scs = contentWindow.getComputedStyle?.(sl);
-											if (scs && (scs.display === 'none' || scs.visibility === 'hidden')) continue;
-											nativeSlots.push(sr);
-										}
-										if (nativeSlots.length) {
-											const slotOverlap = (x, y) => {
-												let area = 0;
-												for (const sr of nativeSlots) {
-													const ox = Math.min(x + tw, sr.right + 2) - Math.max(x, sr.left - 2);
-													const oy = Math.min(y + th, sr.bottom + 2) - Math.max(y, sr.top - 2);
-													if (ox > 0 && oy > 0) area += ox * oy;
-												}
-												return area;
-											};
-											let curOv = slotOverlap(left, top);
-											if (curOv > 0) {
-												const altTop = top === aboveTop ? belowTop : aboveTop;
-												if (altTop >= 6 && altTop + th + 8 <= vh) {
-													const altOv = slotOverlap(left, altTop);
-													if (altOv < curOv) {
-														top = altTop;
-														curOv = altOv;
-													}
-												}
-											}
-											if (curOv > 0) {
-												for (const sr of nativeSlots) {
-													const cands = [
-														Math.max(8, Math.min(Math.floor(sr.left - tw - 6), vw - tw - 8)),
-														Math.max(8, Math.min(Math.ceil(sr.right + 6), vw - tw - 8))
-													];
-													for (const cx of cands) {
-														const ov = slotOverlap(cx, top);
-														if (ov < curOv) {
-															left = cx;
-															curOv = ov;
-														}
-													}
-												}
-											}
-										}
-										tipEl.style.left = left + 'px'; tipEl.style.top = top + 'px';
-										tipEl.classList.add('is-visible');
-										if (!watchTimer) {
-											watchTimer = contentWindow.setInterval(() => {
-												if (!activeEl || !activeEl.isConnected || contentDocument.visibilityState === 'hidden' || isOccludedByPopup(activeEl)) { hide(); return; }
-												const cr = activeEl.getBoundingClientRect();
-												if (cr.width <= 0 && cr.height <= 0) hide();
-											}, 220);
-										}
+										if (s) placeTip(hit, s);
 									}, 260);
 								};
 								contentDocument.addEventListener('pointermove', (ev) => {

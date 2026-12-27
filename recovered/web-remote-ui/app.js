@@ -6909,7 +6909,7 @@ window.OC_MP_EXTERNAL_CSS = true;
             if (m.type === "attributes" && m.target && m.target.nodeType === 1 && m.target.hasAttribute?.("title")) {
               const nx = strip(m.target);
               if (m.target === activeEl) {
-                if (nx && tipEl?.classList.contains("is-visible")) tipEl.textContent = nx;
+                if (nx && tipEl?.classList.contains("is-visible")) placeTip(m.target, nx);
                 else if (!nx) hide();
               }
             } else if (m.type === "childList") {
@@ -6940,51 +6940,65 @@ window.OC_MP_EXTERNAL_CSS = true;
       } catch {}
     };
     observeRoot(document.documentElement);
+    let lastAnchorLeft = 0, lastAnchorTop = 0;
+    const placeTip = (hit, s) => {
+      if (!document.body || !hit.isConnected || !s || document.visibilityState === "hidden" || isOccluded(hit)) { hide(); return; }
+      const r = hit.getBoundingClientRect();
+      if (r.width <= 0 && r.height <= 0) { hide(); return; }
+      lastAnchorLeft = r.left;
+      lastAnchorTop = r.top;
+      if (!tipEl) {
+        tipEl = document.createElement("div");
+        tipEl.className = "ad-wr-tip";
+        tipEl.setAttribute("role", "tooltip");
+        try { tipEl.setAttribute("popover", "manual"); } catch {}
+        document.body.appendChild(tipEl);
+      }
+      try {
+        if (typeof tipEl.hidePopover === "function" && tipEl.matches(":popover-open")) tipEl.hidePopover();
+        if (typeof tipEl.showPopover === "function") tipEl.showPopover();
+      } catch {}
+      tipEl.textContent = s;
+      tipEl.style.left = "0px"; tipEl.style.top = "0px";
+      const tw = tipEl.offsetWidth || 150, th = tipEl.offsetHeight || 26;
+      const cw = document.documentElement?.clientWidth || 0;
+      const ch = document.documentElement?.clientHeight || 0;
+      const vw = cw > 0 ? Math.min(window.innerWidth || cw, cw) : (window.innerWidth || 800);
+      const vh = ch > 0 ? Math.min(window.innerHeight || ch, ch) : (window.innerHeight || 600);
+      const ax = r.width > 240 && lx >= r.left && lx <= r.right ? lx : r.left + r.width / 2;
+      const left = Math.max(8, Math.min(Math.round(ax - tw / 2), vw - tw - 8));
+      const tall = r.height > 120 && ly >= r.top && ly <= r.bottom;
+      let top = tall ? Math.round(ly + 14) : Math.round(r.bottom + 6);
+      if (top + th + 8 > vh) {
+        const alt = tall ? Math.round(ly - th - 10) : Math.round(r.top - th - 6);
+        top = alt >= 6 ? alt : Math.max(8, Math.min(top, vh - th - 8));
+      } else {
+        top = Math.max(8, Math.min(top, vh - th - 8));
+      }
+      tipEl.style.left = left + "px"; tipEl.style.top = top + "px";
+      tipEl.classList.add("is-visible");
+      if (!watchTimer) {
+        watchTimer = setInterval(() => {
+          if (!activeEl || !activeEl.isConnected || document.visibilityState === "hidden" || isOccluded(activeEl)) { hide(); return; }
+          const cr = activeEl.getBoundingClientRect();
+          if (cr.width <= 0 && cr.height <= 0) { hide(); return; }
+          if (Math.abs(cr.left - lastAnchorLeft) > 4 || Math.abs(cr.top - lastAnchorTop) > 4) {
+            const curText = String(activeEl.getAttribute("data-ad-tip") || "").trim();
+            if (curText) placeTip(activeEl, curText);
+            else hide();
+          }
+        }, 220);
+      }
+    };
     const arm = (hit) => {
       const txt = strip(hit);
       if (!txt) return;
       activeEl = hit;
       showTimer = setTimeout(() => {
         showTimer = 0;
-        if (activeEl !== hit || !document.body || !hit.isConnected || document.visibilityState === "hidden" || isOccluded(hit)) return;
+        if (activeEl !== hit) return;
         const s = String(hit.getAttribute("data-ad-tip") || txt).trim();
-        if (!s) return;
-        const r = hit.getBoundingClientRect();
-        if (r.width <= 0 && r.height <= 0) return;
-        if (!tipEl) {
-          tipEl = document.createElement("div");
-          tipEl.className = "ad-wr-tip";
-          tipEl.setAttribute("role", "tooltip");
-          try { tipEl.setAttribute("popover", "manual"); } catch {}
-          document.body.appendChild(tipEl);
-        }
-        try {
-          if (typeof tipEl.hidePopover === "function" && tipEl.matches(":popover-open")) tipEl.hidePopover();
-          if (typeof tipEl.showPopover === "function") tipEl.showPopover();
-        } catch {}
-        tipEl.textContent = s;
-        tipEl.style.left = "0px"; tipEl.style.top = "0px";
-        const tw = tipEl.offsetWidth || 150, th = tipEl.offsetHeight || 26;
-        const vw = window.innerWidth || 800, vh = window.innerHeight || 600;
-        const ax = r.width > 240 && lx >= r.left && lx <= r.right ? lx : r.left + r.width / 2;
-        const left = Math.max(8, Math.min(Math.round(ax - tw / 2), vw - tw - 8));
-        const tall = r.height > 120 && ly >= r.top && ly <= r.bottom;
-        let top = tall ? Math.round(ly + 14) : Math.round(r.bottom + 6);
-        if (top + th + 8 > vh) {
-          const alt = tall ? Math.round(ly - th - 10) : Math.round(r.top - th - 6);
-          top = alt >= 6 ? alt : Math.max(8, Math.min(top, vh - th - 8));
-        } else {
-          top = Math.max(8, Math.min(top, vh - th - 8));
-        }
-        tipEl.style.left = left + "px"; tipEl.style.top = top + "px";
-        tipEl.classList.add("is-visible");
-        if (!watchTimer) {
-          watchTimer = setInterval(() => {
-            if (!activeEl || !activeEl.isConnected || document.visibilityState === "hidden" || isOccluded(activeEl)) { hide(); return; }
-            const cr = activeEl.getBoundingClientRect();
-            if (cr.width <= 0 && cr.height <= 0) hide();
-          }, 220);
-        }
+        if (s) placeTip(hit, s);
       }, 260);
     };
     document.addEventListener("pointermove", (ev) => {

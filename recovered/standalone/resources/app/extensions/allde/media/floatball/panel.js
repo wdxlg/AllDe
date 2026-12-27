@@ -3730,7 +3730,7 @@
     viewer.mount(window.__ocfbPanel, { toast, cancelVoice, syncMic, closeModelPicker, closeCx, closeCtxm, autosize, syncDockBtn, titleEl: $("title") });
   }
   (function installFbTooltips() {
-    let tipEl = null, curTarget = null, pendingTarget = null, showTimer = 0, watchTimer = 0, lastMoveAt = 0;
+    let tipEl = null, curTarget = null, pendingTarget = null, showTimer = 0, watchTimer = 0, lastMoveAt = 0, lx = 0, ly = 0, lastAnchorLeft = 0, lastAnchorTop = 0;
     const observedRoots = new WeakSet();
     const hideTip = () => {
       clearTimeout(showTimer);
@@ -3826,7 +3826,7 @@
             if (m.type === "attributes" && m.target && m.target.nodeType === 1 && m.target.hasAttribute("title")) {
               const nx = stripTitle(m.target);
               if (m.target === curTarget && tipEl && tipEl.classList.contains("is-open")) {
-                if (nx) tipEl.textContent = nx;
+                if (nx) showFor(m.target);
                 else hideTip();
               }
             } else if (m.type === "childList") {
@@ -3862,6 +3862,8 @@
       if (!txt || document.visibilityState === "hidden" || isFbOccluded(node)) { hideTip(); return; }
       const r = node.getBoundingClientRect();
       if (r.width <= 0 && r.height <= 0) { hideTip(); return; }
+      lastAnchorLeft = r.left;
+      lastAnchorTop = r.top;
       if (!tipEl) {
         tipEl = el("div", "fb-tip");
         tipEl.setAttribute("role", "tooltip");
@@ -3873,22 +3875,34 @@
         if (typeof tipEl.showPopover === "function") tipEl.showPopover();
       } catch {}
       tipEl.textContent = txt;
+      tipEl.style.left = "0px";
+      tipEl.style.top = "0px";
       tipEl.classList.add("is-open");
       const tw = tipEl.offsetWidth || 120;
       const th = tipEl.offsetHeight || 26;
-      const vw = document.documentElement.clientWidth || window.innerWidth;
-      const vh = document.documentElement.clientHeight || window.innerHeight;
-      let left = Math.round(r.left + r.width / 2 - tw / 2);
+      const cw = document.documentElement.clientWidth || 0;
+      const ch = document.documentElement.clientHeight || 0;
+      const vw = cw > 0 ? Math.min(window.innerWidth || cw, cw) : (window.innerWidth || 400);
+      const vh = ch > 0 ? Math.min(window.innerHeight || ch, ch) : (window.innerHeight || 600);
+      const ax = r.width > 240 && lx >= r.left && lx <= r.right ? lx : r.left + r.width / 2;
+      let left = Math.round(ax - tw / 2);
       left = Math.max(8, Math.min(vw - tw - 8, left));
-      let top = Math.round(r.bottom + 6);
-      if (top + th + 8 > vh && r.top - th - 6 >= 6) top = Math.round(r.top - th - 6);
+      const tall = r.height > 120 && ly >= r.top && ly <= r.bottom;
+      let top = tall ? Math.round(ly + 14) : Math.round(r.bottom + 6);
+      if (top + th + 8 > vh) {
+        const alt = tall ? Math.round(ly - th - 10) : Math.round(r.top - th - 6);
+        top = alt >= 6 ? alt : Math.max(8, Math.min(top, vh - th - 8));
+      } else {
+        top = Math.max(8, Math.min(top, vh - th - 8));
+      }
       tipEl.style.left = left + "px";
       tipEl.style.top = top + "px";
       if (!watchTimer) {
         watchTimer = setInterval(() => {
           if (!curTarget || !curTarget.isConnected || document.visibilityState === "hidden" || isFbOccluded(curTarget)) { hideTip(); return; }
           const cr = curTarget.getBoundingClientRect();
-          if (cr.width <= 0 && cr.height <= 0) hideTip();
+          if (cr.width <= 0 && cr.height <= 0) { hideTip(); return; }
+          if (Math.abs(cr.left - lastAnchorLeft) > 4 || Math.abs(cr.top - lastAnchorTop) > 4) showFor(curTarget);
         }, 220);
       }
     };
@@ -3897,6 +3911,8 @@
       showTimer = setTimeout(() => { if (curTarget === t && t.isConnected) showFor(t); }, 280);
     };
     document.addEventListener("pointermove", (ev) => {
+      lx = ev.clientX;
+      ly = ev.clientY;
       lastMoveAt = Date.now();
       if (pendingTarget && ev.buttons === 0) {
         const t = pendingTarget;
@@ -3925,6 +3941,8 @@
       if (!txt) { if (curTarget) hideTip(); return; }
       if (t === curTarget) return;
       hideTip();
+      lx = ev.clientX;
+      ly = ev.clientY;
       if (!lastMoveAt || Date.now() - lastMoveAt > 800) { pendingTarget = t; return; }
       armFor(t);
     }, true);

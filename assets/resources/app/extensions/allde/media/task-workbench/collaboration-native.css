@@ -209,6 +209,12 @@ html body.tc-body #page-chat .tc-schip.s-working { border-color: color-mix(in sr
 html body.tc-body #page-chat .tc-schip.s-working .tc-schip-state { color: var(--vscode-charts-blue, var(--vscode-textLink-foreground)); }
 html body.tc-body #page-chat .tc-schip.s-blocked { border-color: color-mix(in srgb, var(--vscode-errorForeground) 55%, transparent); }
 html body.tc-body #page-chat .tc-schip.s-blocked .tc-schip-state { color: var(--vscode-errorForeground); }
+html body.tc-body #page-chat .tc-schip-clear {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 15px; height: 15px; margin-left: 1px; margin-right: -3px; border-radius: 50%;
+  font-size: 12px; line-height: 1; color: var(--vscode-errorForeground); opacity: .8; cursor: pointer;
+}
+html body.tc-body #page-chat .tc-schip-clear:hover { opacity: 1; background: color-mix(in srgb, var(--vscode-errorForeground) 22%, transparent); }
 html body.tc-body #page-chat .tc-schip.s-off { opacity: .6; }
 
 /* =====================================================================
@@ -754,6 +760,12 @@ html body.tc-body.oc-rd #page-chat .tc-chat-head .tc-schip.s-working { border-co
 html body.tc-body.oc-rd #page-chat .tc-chat-head .tc-schip.s-speaking { border-color: color-mix(in srgb, var(--vscode-charts-green, #89d185) 55%, transparent); }
 html body.tc-body.oc-rd #page-chat .tc-chat-head .tc-schip.s-blocked { border-color: color-mix(in srgb, var(--vscode-errorForeground) 60%, transparent); }
 html body.tc-body.oc-rd #page-chat .tc-chat-head .tc-schip.s-blocked .tc-schip-state { color: var(--vscode-errorForeground); }
+html body.tc-body.oc-rd #page-chat .tc-chat-head .tc-schip-clear {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 14px; height: 14px; margin-left: 1px; margin-right: -3px; border-radius: 50%;
+  font-size: 12px; line-height: 1; color: var(--vscode-errorForeground); opacity: .82; cursor: pointer;
+}
+html body.tc-body.oc-rd #page-chat .tc-chat-head .tc-schip-clear:hover { opacity: 1; background: color-mix(in srgb, var(--vscode-errorForeground) 22%, transparent); }
 html body.tc-body.oc-rd #page-chat .tc-chat-head .tc-typing { font-size: var(--rd-meta); color: var(--rd-dim); white-space: nowrap; }
 /* 标题栏右侧：规则 / 清空 = 图标按钮 */
 html body.tc-body.oc-rd #page-chat .tc-chat-head .tc-ghost {
@@ -1297,6 +1309,13 @@ html body.tc-body.oc-rd #page-members .tc-pill.s-running {
 html body.tc-body.oc-rd #page-members .tc-pill.s-blocked {
   color: var(--ad-danger, var(--vscode-errorForeground, #f14c4c));
   background: color-mix(in srgb, var(--ad-danger, var(--vscode-errorForeground, #f14c4c)) 15%, transparent);
+}
+html body.tc-body.oc-rd #page-members .tc-pill.s-blocked.is-dismissible {
+  border: 1px solid color-mix(in srgb, var(--ad-danger, var(--vscode-errorForeground, #f14c4c)) 35%, transparent);
+  cursor: pointer; font-family: inherit;
+}
+html body.tc-body.oc-rd #page-members .tc-pill.s-blocked.is-dismissible:hover {
+  background: color-mix(in srgb, var(--ad-danger, var(--vscode-errorForeground, #f14c4c)) 26%, transparent);
 }
 html body.tc-body.oc-rd #page-members .tc-pill:is(.tc-pill-off, .s-off) {
   background: transparent;

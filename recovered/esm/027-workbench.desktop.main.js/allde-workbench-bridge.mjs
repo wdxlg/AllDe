@@ -443,7 +443,7 @@ export function installAllDeFluentTooltips(doc = globalThis.document) {
             if (el && el.nodeType === 1 && el.hasAttribute?.("title")) {
               const next = stripNativeTitle(el);
               if (el === activeEl) {
-                if (next && tipNode?.classList.contains("is-visible")) tipNode.textContent = next;
+                if (next && tipNode?.classList.contains("is-visible")) placeTip(el, next);
                 else if (!next) hideTip();
               }
             }
@@ -478,12 +478,16 @@ export function installAllDeFluentTooltips(doc = globalThis.document) {
 
   observeRoot(doc.documentElement);
 
+  let lastAnchorLeft = 0;
+  let lastAnchorTop = 0;
   const placeTip = (targetEl, text) => {
     if (!doc.body || !targetEl?.isConnected || !text || doc.visibilityState === "hidden") return;
     if (hasCustomHoverVisible(targetEl)) return;
     ensureAllDeBridgeStyles(doc);
     const rect = targetEl.getBoundingClientRect();
     if (rect.width <= 0 && rect.height <= 0) return;
+    lastAnchorLeft = rect.left;
+    lastAnchorTop = rect.top;
     const host = (typeof targetEl.closest === "function" && targetEl.closest("dialog[open]")) || doc.querySelector(".monaco-workbench") || doc.body;
     if (!tipNode) {
       tipNode = doc.createElement("div");
@@ -503,8 +507,10 @@ export function installAllDeFluentTooltips(doc = globalThis.document) {
     tipNode.style.top = "0px";
     const tw = tipNode.offsetWidth || 160;
     const th = tipNode.offsetHeight || 28;
-    const vw = win.innerWidth || 1280;
-    const vh = win.innerHeight || 800;
+    const cw = doc.documentElement?.clientWidth || 0;
+    const ch = doc.documentElement?.clientHeight || 0;
+    const vw = cw > 0 ? Math.min(win.innerWidth || cw, cw) : (win.innerWidth || 1280);
+    const vh = ch > 0 ? Math.min(win.innerHeight || ch, ch) : (win.innerHeight || 800);
     const anchorX = rect.width > 260 && lastX >= rect.left && lastX <= rect.right ? lastX : rect.left + rect.width / 2;
     let left = Math.round(anchorX - tw / 2);
     left = Math.max(8, Math.min(left, vw - tw - 8));
@@ -526,7 +532,12 @@ export function installAllDeFluentTooltips(doc = globalThis.document) {
           return;
         }
         const r = activeEl.getBoundingClientRect();
-        if (r.width <= 0 && r.height <= 0) hideTip();
+        if (r.width <= 0 && r.height <= 0) { hideTip(); return; }
+        if (Math.abs(r.left - lastAnchorLeft) > 4 || Math.abs(r.top - lastAnchorTop) > 4) {
+          const curText = String(activeEl.getAttribute("data-ad-tip") || "").trim();
+          if (curText) placeTip(activeEl, curText);
+          else hideTip();
+        }
       }, 220);
     }
   };

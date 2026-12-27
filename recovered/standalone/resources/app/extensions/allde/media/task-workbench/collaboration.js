@@ -1872,7 +1872,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
       const main=el('div',null,'tc-mrow-main'),top=el('div',null,'tc-mrow-top');top.append(el('strong',m.name,'tc-mrow-name'));
       if(!m.enabled)top.append(el('span','已停用','tc-pill s-off'));
       else if(stInfo.k==='speaking'||stInfo.k==='working')top.append(el('span',stInfo.k==='speaking'?'发言中':stInfo.t==='子代理工作中'?'子代理中':'工作中','tc-pill s-running'));
-      else if(stInfo.k==='blocked')top.append(el('span','待处理','tc-pill s-blocked'));
+      else if(stInfo.k==='blocked'){const bp=el('button','待处理 ×','tc-pill s-blocked is-dismissible');bp.type='button';bp.title=`${stInfo.t} · 点击清除受阻状态`;bp.onclick=event=>{event.stopPropagation();dismissBlockedTasks(m.id,stInfo.task?.id);};top.append(bp);}
       if(isMemberReadOnly(m))top.append(el('span','只读','tc-pill tc-pill-off'));
       if(m.longTermMemory===true)top.append(el('span','长期记忆','tc-pill s-mem'));
       if(!onCanvas(m.id)){const p=el('span','未上画布','tc-pill tc-pill-off');p.title='尚未放入当前团队画布';top.append(p);}
@@ -2032,7 +2032,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     if(busy&&busy.memberId===m.id&&busy.subId)return{k:'working',t:'子代理工作中'};
     const task=(data.tasks||[]).find(t=>t.status==='running'&&taskOwnedBy(t.id,m));if(task)return{k:'working',t:'执行：'+(task.title||'任务')};
     if(subsOf(m.id).some(x=>x.status==='running'||x.status==='queued'))return{k:'working',t:'子代理工作中'};
-    {const bt=(data.tasks||[]).find(t=>t.status==='blocked'&&taskOwnedBy(t.id,m));if(bt)return{k:'blocked',t:'任务「'+String(bt.title||'任务').slice(0,16)+'」受阻'};}
+    {const bt=(data.tasks||[]).find(t=>t.status==='blocked'&&taskOwnedBy(t.id,m));if(bt)return{k:'blocked',t:'任务「'+String(bt.title||'任务').slice(0,16)+'」受阻',task:bt};}
     {const qt=(data.tasks||[]).find(t=>t.status==='queued'&&taskOwnedBy(t.id,m));if(qt)return{k:'queued',t:'排队：'+(qt.title||'任务')};}
     return{k:'idle',t:'空闲'};}
   function withDot(av,ch){const w=el('span',null,'tc-av-wrap');w.append(av);if(ch.startsWith('dm:')){const m=dmMembers().find(x=>'dm:'+x.id===ch)||members().find(x=>'dm:'+x.id===ch);if(m){const st=memberState(m);const d=el('i',null,'tc-sdot s-'+st.k);d.title=st.t;w.append(d);}}else{const b=data?.team?.busy;if(b&&!b.subId&&b.channel===ch)w.append(el('i',null,'tc-sdot s-speaking'));}return w;}
@@ -2068,6 +2068,10 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
       syncChatSlot(true);
     }).catch(()=>{});
   }
+  function dismissBlockedTasks(memberId,taskId){
+    if(!data?.workspaceId)return;
+    act('teamDismissBlockedTasks',{memberId,taskId}).catch(()=>{});
+  }
   let lastStatusKey='';
   function drawStatus(){let bar=$('tc-status');if(!bar){bar=el('div',null,'tc-status');bar.id='tc-status';const head=document.querySelector('#page-chat .tc-chat-head');if(head)head.insertBefore(bar,$('tc-rules')||$('tc-clear')||null);}
     // 顶部成员状态条仅用于群聊多选固定 @ 成员；私聊和子代理对话头部本身已展示头像与状态，不再重复堆叠胶囊
@@ -2088,19 +2092,33 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
       const chip=el('button',null,'tc-schip s-'+st.k+(pinned?' is-pinned':''));
       chip.type='button';
       chip.setAttribute('aria-pressed',String(pinned));
-      chip.title=(pinned?`已固定 @${m.name} 回复（再点取消）`:`点击固定 @${m.name} 回复（可多选；全员可见）`)+`\n状态：${st.t} · 右键可打开私聊`;
+      chip.title=(pinned?`已固定 @${m.name} 回复（再点取消）`:`点击固定 @${m.name} 回复（可多选；全员可见）`)+`\n状态：${st.t}`+(st.k==='blocked'?' · 点击 × 或右键可清除受阻状态':' · 右键可打开私聊');
       const w=el('span',null,'tc-av-wrap');w.append(avatar(m.id));w.append(el('i',null,'tc-sdot s-'+st.k));
       chip.append(w);
       if(pinned)chip.append(el('span','@','tc-schip-at'));
       chip.append(el('span',m.name,'tc-schip-name'),el('span',st.t,'tc-schip-state'));
+      if(st.k==='blocked'){
+        const clr=el('span','×','tc-schip-clear');
+        clr.setAttribute('role','button');
+        clr.tabIndex=0;
+        clr.title='清除受阻状态（取消该受阻任务）';
+        clr.setAttribute('aria-label',`清除 ${m.name} 的受阻状态`);
+        const doClear=ev=>{ev.preventDefault();ev.stopPropagation();dismissBlockedTasks(m.id,st.task?.id);};
+        clr.onmousedown=ev=>ev.stopPropagation();
+        clr.onclick=doClear;
+        clr.onkeydown=ev=>{if(ev.key==='Enter'||ev.key===' ')doClear(ev);};
+        chip.append(clr);
+      }
       chip.onclick=e=>{e.stopPropagation();togglePinTarget(m.id);};
       chip.oncontextmenu=e=>{
         e.preventDefault();e.stopPropagation();
-        tcMenu(chip,[
+        const items=[
           {label:pinned?`取消固定 @${m.name}`:`固定 @${m.name} 回复`,run:()=>togglePinTarget(m.id)},
           '-',
           {label:`打开与 ${m.name} 的私聊`,disabled:m.kind!=='api',run:()=>openChat('dm:'+m.id)}
-        ],{above:false,x:e.clientX,y:e.clientY});
+        ];
+        if(st.k==='blocked')items.push('-',{label:'清除受阻状态（取消该任务）',run:()=>dismissBlockedTasks(m.id,st.task?.id)});
+        tcMenu(chip,items,{above:false,x:e.clientX,y:e.clientY});
       };
       bar.append(chip);
     }
