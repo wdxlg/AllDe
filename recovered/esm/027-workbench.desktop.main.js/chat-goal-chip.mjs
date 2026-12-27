@@ -34,7 +34,7 @@ const GOAL_CHIP_CSS = `
 .monaco-hover.allde-goal-menu .hover-row,.monaco-hover.allde-goal-menu .hover-row .hover-contents{display:flex!important;flex-direction:column!important;flex:1 1 auto;min-height:0;max-height:100%;overflow:hidden;padding:0!important}
 .monaco-workbench .monaco-hover.allde-goal-menu:focus,.monaco-workbench .monaco-hover.allde-goal-menu:focus-within,.monaco-workbench .monaco-hover.allde-goal-menu:focus-visible{outline:none!important}
 .allde-goal-details{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;max-height:min(72vh,560px);overflow:hidden;box-sizing:border-box;width:min(384px,calc(100vw - 32px));max-width:100%;padding:6px;font:12.5px/1.45 var(--vscode-font-family,inherit);color:var(--vscode-menu-foreground,var(--vscode-foreground));white-space:normal}
-.allde-goal-details .agd-body{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:thin}
+.allde-goal-details .agd-body{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain}
 .allde-goal-details .agd-body:focus{outline:none}
 .allde-goal-details .agd-top{display:flex;flex:none;align-items:center;gap:6px;padding:3px 4px 6px 8px}
 .allde-goal-details .agd-top-icon{font-size:14px;flex:none;color:var(--vscode-charts-blue,#58a6ff)}

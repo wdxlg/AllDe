@@ -100,7 +100,7 @@ export function createStage(body) {
       if (dead) return;
       if (item.kind === 'text') {
         const pre = doc.createElement('pre');
-        pre.style.cssText = 'width:100%;height:100%;box-sizing:border-box;padding:12px;margin:0;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:var(--vscode-editor-font-size) var(--vscode-editor-font-family);scrollbar-width:thin;';
+        pre.style.cssText = 'width:100%;height:100%;box-sizing:border-box;padding:12px;margin:0;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:var(--vscode-editor-font-size) var(--vscode-editor-font-family);';
         pre.textContent = new TextDecoder().decode(new Uint8Array(data).subarray(0,512*1024));
         node.append(pre); ready(); return;
       }

@@ -350,6 +350,11 @@ var OC_ARTIFACT_IMAGE_EXT = /* @__PURE__ */ new Set(["png", "jpg", "jpeg", "gif"
 var OC_ARTIFACT_TEXT_EXT = /* @__PURE__ */ new Set(["txt", "md", "markdown", "json", "jsonc", "yaml", "yml", "toml", "ini", "cfg", "conf", "log", "csv", "tsv", "xml", "html", "htm", "css", "scss", "less", "js", "mjs", "cjs", "ts", "tsx", "jsx", "py", "cs", "java", "go", "rs", "c", "h", "cpp", "hpp", "sh", "ps1", "bat", "cmd", "sql", "vue", "svelte", "lua", "rb", "php", "kt", "swift", "dart", "gradle", "env", "gitignore"]);
 var OC_ARTIFACT_ARCHIVE_EXT = /* @__PURE__ */ new Set(["zip", "7z", "rar", "tar", "gz", "tgz", "xz", "vsix", "crx"]);
 var OC_DELIVERABLE_EXT_RE = /\.(?:html?|xhtml|pdf|docx?|xlsx?|pptx?|csv|tsv|png|jpe?g|gif|webp|svg|avif|mp4|webm|mov|mp3|wav|ogg|flac|m4a|aac|opus|zip|7z|tar|gz|vsix|exe|apk)$/i;
+var OC_NOISY_DISPLAY_PATH_RE = /(?:^|[\\/])(?:node_modules|\.git|\.opencode-project|\.allde|allde\.next|\.next|generated|dist|out|bin|obj|target|__pycache__|\.venv|\.hark-tmp|\.edit-locks|\.build-lock|\.update-stage|\.update-backup|Unselected files|reports[\\/]build|collab-team[\\/]avatars-md|\.pack-[^\\/]+)(?:[\\/]|$)|(?:^|[\\/])(?:\.pending-update\.json|reports[\\/](?:source-build|standalone-build|build-verification|runtime-update)\.json)$|\.(?:bak|tmp|lock)(?:-[A-Za-z0-9_-]+)?$/i;
+function ocIsNoisyDisplayPath(input) {
+  const p = typeof input === "string" ? input : String(input?.fsPath || input?.path || "");
+  return !!p && OC_NOISY_DISPLAY_PATH_RE.test(p);
+}
 var OC_ARTIFACT_TRAILING = /[.,;:!?)\]}>'"`，。；：！？、）】》」』…]+$/u;
 var OC_ARTIFACT_TIME_SLACK = 2e3;
 
@@ -575,6 +580,7 @@ function ocCollectTurnEdits(element) {
       if (!sf || typeof sf !== "object") continue;
       const rawP = String(sf.absolutePath || sf.path || "").trim();
       if (!rawP || !(/^[a-z]:[\\/]/i.test(rawP) || rawP.startsWith("\\\\") || rawP.startsWith("/"))) continue;
+      if (ocIsNoisyDisplayPath(rawP)) continue;
       const u = URI.file(rawP);
       const k = ocUriKey(u);
       const addNum = typeof sf.added === "number" && Number.isFinite(sf.added) ? sf.added : 0;
@@ -644,7 +650,7 @@ function ocCollectTurnArtifacts(element) {
   for (const e of ocCollectTurnEdits(element)) {
     if (e.deleted || e.snapshotOnly) continue;
     const p = String(e.uri?.path ?? "");
-    if (/(?:^|\/)(?:tasks|node_modules|\.git|allde\.next|\.next|collab-team\/avatars-md)\//i.test(p)) continue;
+    if (/(?:^|\/)tasks\//i.test(p) || ocIsNoisyDisplayPath(e.uri)) continue;
     if (!OC_DELIVERABLE_EXT_RE.test(p)) continue;
     const key3 = ocUriKey(e.uri);
     if (seen.has(key3)) continue;
@@ -666,7 +672,7 @@ function ocCollectTurnRelatedFiles(element) {
   const pushUri = (u) => {
     if (!u || u.scheme !== "file") return;
     const p = String(u.fsPath || u.path || "");
-    if (!p || /(?:^|[\\/])(?:\.git|node_modules|allde\.next|\.build-lock)(?:[\\/]|$)/i.test(p)) return;
+    if (!p || ocIsNoisyDisplayPath(p)) return;
     const k = ocUriKey(u);
     if (seen.has(k)) return;
     seen.add(k);
@@ -1288,6 +1294,7 @@ var ChatOcArtifactsContentPart = class extends Disposable {
       if (this._store.isDisposed) return null;
       for (const uris of cands) {
         for (const u of uris) {
+          if (ocIsNoisyDisplayPath(u) || /(?:^|\/)tasks\//i.test(String(u?.path ?? ""))) continue;
           if (seenArt.has(ocUriKey(u))) break;
           const st = await stat(u);
           if (!st) continue;
@@ -1302,7 +1309,7 @@ var ChatOcArtifactsContentPart = class extends Disposable {
     }
     // collab-avatar-20261224: 协作成员发言头部的小头像（collab-team/avatars-md/*.svg）不是产物，不出大图卡
     const ocIsAvatarMd = (u) => /[\\/]collab-team[\\/]avatars-md[\\/]/i.test(String(u?.fsPath || u?.path || ""));
-    const artifacts = (found.length ? found : this._ocBaseArtifacts).filter((a) => !ocIsAvatarMd(a.uri));
+    const artifacts = (found.length ? found : this._ocBaseArtifacts).filter((a) => !ocIsAvatarMd(a.uri) && (a.presented === true || !ocIsNoisyDisplayPath(a.uri)));
     const excluded = /* @__PURE__ */ new Set([
       ...this._edits.map((e) => ocUriKey(e.uri)),
       ...artifacts.map((a) => ocUriKey(a.uri))
@@ -1310,7 +1317,7 @@ var ChatOcArtifactsContentPart = class extends Disposable {
     const relatedLists = [
       ...this._relatedUris.map((u) => [u]),
       ...this._candidates.map((c) => this._candidateToUris(c))
-    ].map((uris) => uris.filter((u) => u && u.scheme === "file" && !ocIsAvatarMd(u)));
+    ].map((uris) => uris.filter((u) => u && u.scheme === "file" && !ocIsNoisyDisplayPath(u)));
     const relatedCount = this._relatedUris.length;
     await Promise.all(relatedLists.flat().filter((u) => !excluded.has(ocUriKey(u))).map((u) => stat(u)));
     if (this._store.isDisposed) return null;

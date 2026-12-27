@@ -953,7 +953,7 @@ function collectWorkspacePaths(item) {
   return [...paths];
 }
 
-var OC_NOISY_CHANGE_PATH_RE = /(?:^|\/|\\)(?:node_modules|\.git|\.opencode-project|\.allde|allde|allde\.next|generated|dist|out|bin|obj|target|__pycache__|\.venv|\.hark-tmp|\.edit-locks|\.build-lock|\.update-stage|\.update-backup|Unselected files|reports[\\/]build)(?:\/|\\|$)|(?:^|\/|\\)(?:\.pending-update\.json|reports[\\/](?:source-build|standalone-build|build-verification|runtime-update)\.json)$|\.(?:bak|tmp|lock)(?:-[A-Za-z0-9_-]+)?$/i;
+var OC_NOISY_CHANGE_PATH_RE = /(?:^|\/|\\)(?:node_modules|\.git|\.opencode-project|\.allde|allde|allde\.next|\.next|generated|dist|out|bin|obj|target|__pycache__|\.venv|\.hark-tmp|\.edit-locks|\.build-lock|\.update-stage|\.update-backup|Unselected files|reports[\\/]build|collab-team[\\/]avatars-md|\.pack-[^\/\\]+)(?:\/|\\|$)|(?:^|\/|\\)(?:\.pending-update\.json|reports[\\/](?:source-build|standalone-build|build-verification|runtime-update)\.json)$|\.(?:bak|tmp|lock)(?:-[A-Za-z0-9_-]+)?$/i;
 var OC_BINARY_EXT_RE = /\.(?:png|jpe?g|gif|webp|ico|bmp|svgz|exe|dll|pdb|so|dylib|a|lib|o|obj|class|jar|zip|7z|rar|tar|gz|bz2|xz|woff2?|ttf|otf|eot|pdf|mp4|mkv|avi|mov|mp3|wav|ogg|flac|sqlite|sqlite3|db|vscdb|wasm|nupkg|msi|dmg|apk|ipa)$/i;
 
 function ocCountTextFileLines(absPath, size) {

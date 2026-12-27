@@ -238,11 +238,15 @@ export function markCompanionOutput(node, entries, files, webviews) {
   inlineOutputs.set(node, content => publishCompanionFiles(content, items,
     item => files.readFile(item.uri,{limits:{size:30*1024*1024}}),webviews));
 }
+const noisyCompanionPath = /(?:^|[\\/])(?:node_modules|\.git|\.opencode-project|\.allde|allde\.next|\.next|generated|dist|out|bin|obj|target|__pycache__|\.venv|\.hark-tmp|\.edit-locks|\.build-lock|\.update-stage|\.update-backup|Unselected files|reports[\\/]build|collab-team[\\/]avatars-md|\.pack-[^\\/]+)(?:[\\/]|$)|\.(?:bak|tmp|lock)(?:-[A-Za-z0-9_-]+)?$/i;
 export function publishCompanionFiles(content, artifacts, read, webviews) {
   const key = String(content?.sessionResource ?? '');
   if (!key || !content.requestId) return;
   for (const file of artifacts ?? []) {
     if (!file?.uri || file.unavailable) continue;
+    const rawPath = String(file.uri.fsPath || file.uri.path || '');
+    if (/[\\/]collab-team[\\/]avatars-md[\\/]/i.test(rawPath)) continue;
+    if (file.presented !== true && noisyCompanionPath.test(rawPath)) continue;
     const title = String(file.name || file.uri.path?.split('/').pop() || '');
     const ext = String(file.uri.path ?? title).split('.').pop().toLowerCase();
     const kind = /^(html|htm|xhtml)$/.test(ext) ? 'html' : Object.hasOwn(imageTypes,ext) ? 'image' :

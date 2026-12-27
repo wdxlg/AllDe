@@ -802,7 +802,7 @@ function ocFpEnsureStyle(doc) {
 .oc-fp-annotate{gap:5px;width:auto;padding:0 7px;font:inherit;margin-inline:4px}.oc-fp-annotate .codicon{font-size:15px}
 .oc-fp-backdrop .oc-fp-panel.oc-inking{position:relative;box-sizing:border-box;width:min(1420px,94vw)!important;height:min(960px,92dvh)!important;min-width:0;min-height:0;max-width:96vw;max-height:96dvh;overflow:hidden}
 .oc-fp-panel.oc-inking>:not([data-allde-ink]){visibility:hidden;pointer-events:none}
-.oc-fp-panel .oc-fp-body,.oc-fp-body :is(pre,code){scrollbar-width:thin;scrollbar-color:var(--vscode-scrollbarSlider-background,#8887) transparent;overscroll-behavior:contain}
+.oc-fp-panel .oc-fp-body,.oc-fp-body :is(pre,code){overscroll-behavior:contain}
 .oc-fp-backdrop:has(.oc-inking) .oc-fp-side-nav{display:none}
 @media(max-width:780px){.oc-fp-head .oc-fp-meta,.oc-fp-head .oc-fp-nav-group,.oc-fp-head .oc-fp-ext-pill{display:none}.oc-fp-backdrop .oc-fp-panel{min-width:0;max-width:96vw;width:96vw}.oc-fp-side-nav{width:28px;height:28px}.oc-fp-side-nav.prev{left:1px}.oc-fp-side-nav.next{right:1px}}
 .oc-fp-body{position:relative;flex:1 1 auto;min-height:0;overflow:auto}
