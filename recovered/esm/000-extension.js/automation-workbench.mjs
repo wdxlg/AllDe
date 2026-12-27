@@ -114,7 +114,7 @@ export function registerAutomationWorkbench(context,bridge,output){
     }
     return '';
   }
-  function refreshCollabNativePending(tid,ch,hintRes){
+  function refreshCollabNativePending(tid,ch,hintRes,attempt=0){
     const mk=tid+'|'+ch;
     const resStr=resolveCollabResource(tid,ch,hintRes);
     void Promise.resolve(vscode.commands.executeCommand('allde.chat.pendingConfirmations')).then(resp=>{
@@ -122,9 +122,14 @@ export function registerAutomationWorkbench(context,bridge,output){
       if(rec?.status!==COLLAB_ST_NEEDS_INPUT){collabNativePendingByKey.delete(mk);return;}
       const items=Array.isArray(resp?.items)?resp.items:[];
       const matched=resStr?items.filter(it=>String(it?.sessionResource||'')===resStr):[];
+      if(!matched.length&&attempt<5){
+        setTimeout(()=>refreshCollabNativePending(tid,ch,hintRes||resStr,attempt+1),220);
+        return;
+      }
       const busyHere=teamBusy.get(tid);
-      const memberId=(busyHere&&String(busyHere.channel||'group')===String(ch||'group')&&busyHere.memberId)?busyHere.memberId:(String(ch).startsWith('dm:')?String(ch).slice(3):'');
-      const memberName=(busyHere&&String(busyHere.channel||'group')===String(ch||'group')&&busyHere.name)?busyHere.name:'';
+      const busyMatch=Boolean(busyHere&&String(busyHere.channel||'group')===String(ch||'group'));
+      const memberId=(busyMatch&&(busyHere.memberId||busyHere.memberIds?.[0]||busyHere.members?.[0]?.id))||(String(ch).startsWith('dm:')?String(ch).slice(3):'');
+      const memberName=(busyMatch&&(busyHere.name||busyHere.members?.[0]?.name))||'';
       const normalized=matched.map(it=>({
         id:String(it.id||''),
         source:'native',
@@ -1453,11 +1458,11 @@ export function registerAutomationWorkbench(context,bridge,output){
       const rec=ensureCollabConvAct(tid,ch);
       const mk=tid+'|'+ch;
       if(typeof info.resource==='string'&&info.resource)collabResourceByKey.set(mk,info.resource);
-      if(info.inProgress){
-        if(info.needsInput){
-          rec.status=COLLAB_ST_NEEDS_INPUT;rec.seenReqId='';
-          refreshCollabNativePending(tid,ch,info.resource);
-        }else if(rec.status!==COLLAB_ST_IN_PROGRESS){
+      if(info.needsInput){
+        rec.status=COLLAB_ST_NEEDS_INPUT;rec.seenReqId='';
+        refreshCollabNativePending(tid,ch,info.resource,0);
+      }else if(info.inProgress){
+        if(rec.status!==COLLAB_ST_IN_PROGRESS){
           collabNativePendingByKey.delete(mk);
           touchCollabConvStart(tid,ch);
         }else{

@@ -291,7 +291,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
         if(activeIds.has(edge.from)||activeIds.has(edge.to))flows.append(svg('path',{d,class:'tc-flow tc-flow-'+edge.type,'data-from':edge.from,'data-to':edge.to,'data-type':edge.type}));}}
     fxEdges=fxNext;
     const busy=data.team?.busy,UC=window.AllDeUnifiedCanvas;
-    if(!collabAskDockMgr&&wLayer&&UC?.createNodeAskDockManager)collabAskDockMgr=UC.createNodeAskDockManager(wLayer);
+    if(!collabAskDockMgr&&UC?.createNodeAskDockManager)collabAskDockMgr=UC.createNodeAskDockManager(ensureWLayer());
     nodeTones.clear();
     const askDockItems=[];
     for(const m of list){const p=pos[m.id],speaking=busyIs(busy,m),working=(data.tasks||[]).some(t=>t.status==='running'&&taskOwnedBy(t.id,m)),queued=!working&&(data.tasks||[]).some(t=>t.status==='queued'&&taskOwnedBy(t.id,m)),color=colorOf(m.id),allow=team().settings?.[m.memberId]?.allowSubagents===true,av=avatarUrl(m.memberId);
@@ -316,7 +316,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
           dockOpts
         };
       })():null;
-      const convSt=(team().convStates||{})['dm:'+m.memberId]||null;
+      const convSt=(team().convStates||{})['dm:'+m.id]||(team().convStates||{})['dm:'+m.memberId]||null;
       const failedTask=(data.tasks||[]).some(t=>(t.status==='failed'||t.status==='error'||t.status==='blocked'||t.status==='paused')&&taskOwnedBy(t.id,m));
       const liveMeta=window.__ocLiveMeta?.get?.(m.id,m.name)||window.__ocLiveMeta?.get?.(m.memberId,m.name)||null;
       const isErr=Boolean(failedTask||liveMeta?.error||convSt?.color==='red');
@@ -415,7 +415,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
         }))
       });
       g.addEventListener('pointerdown',event=>{if(event.button!==0||spaceDown)return;event.stopPropagation();const cur={...providerPos(),...positions(canvasNodes())},group=(selection.has(m.id)&&selection.size>1&&!linkMode?[...selection]:[m.id]).filter(id=>cur[id]);drag={id:m.id,onTitle:!!(event.target.closest&&event.target.closest('.tc-node-titlehit,.tc-node-name')),sx:event.clientX,sy:event.clientY,orig:Object.fromEntries(group.map(id=>[id,{x:cur[id].x,y:cur[id].y}])),movedSet:new Set(group),els:null,raf:0,pendingEv:null,moved:false};g.setPointerCapture(event.pointerId);});
-      const applyMemberDrag=event=>{if(!drag||drag.id!==m.id)return;const dx=(event.clientX-drag.sx)/view.k,dy=(event.clientY-drag.sy)/view.k;if(Math.abs(event.clientX-drag.sx)+Math.abs(event.clientY-drag.sy)>3)drag.moved=true;if(!drag.moved)return;stageEl.classList.add('tc-node-dragging');if(!drag.els)drag.els=Object.keys(drag.orig).map(id=>[id,id===m.id?g:anyNodeEl(id)]);const snap=event.shiftKey?(v=>Math.round(v/GRID)*GRID):Math.round;for(const [id,elNode] of drag.els){const o=drag.orig[id];localPos[id]={x:snap(o.x+dx),y:snap(o.y+dy)};elNode?.setAttribute('transform',`translate(${localPos[id].x},${localPos[id].y})`);}redrawEdgesOnly(drag.movedSet);collabAskDockMgr?.updatePositions(positions(canvasNodes()));scheduleMini();};
+      const applyMemberDrag=event=>{if(!drag||drag.id!==m.id)return;const dx=(event.clientX-drag.sx)/view.k,dy=(event.clientY-drag.sy)/view.k;if(Math.abs(event.clientX-drag.sx)+Math.abs(event.clientY-drag.sy)>3)drag.moved=true;if(!drag.moved)return;stageEl.classList.add('tc-node-dragging');if(!drag.els)drag.els=Object.keys(drag.orig).map(id=>[id,id===m.id?g:anyNodeEl(id)]);const snap=event.shiftKey?(v=>Math.round(v/GRID)*GRID):Math.round;for(const [id,elNode] of drag.els){const o=drag.orig[id];localPos[id]={x:snap(o.x+dx),y:snap(o.y+dy)};elNode?.setAttribute('transform',`translate(${localPos[id].x},${localPos[id].y})`);}redrawEdgesOnly(drag.movedSet);const curPos=positions(canvasNodes());collabAskDockMgr?.updatePositions(curPos);placeMorePanel(curPos);scheduleMini();};
       g.addEventListener('pointermove',event=>{if(!drag||drag.id!==m.id)return;drag.pendingEv={clientX:event.clientX,clientY:event.clientY,shiftKey:event.shiftKey};if(!drag.raf)drag.raf=requestAnimationFrame(()=>{if(!drag)return;drag.raf=0;const pev=drag.pendingEv;drag.pendingEv=null;if(pev)applyMemberDrag(pev);});});
       g.addEventListener('pointerup',event=>{if(!drag||drag.id!==m.id)return;if(drag.raf){cancelAnimationFrame(drag.raf);drag.raf=0;}if(drag.pendingEv){const pev=drag.pendingEv;drag.pendingEv=null;applyMemberDrag(pev);}const moved=drag.moved,ids=Object.keys(drag.orig),orig=drag.orig,ot=drag.onTitle;drag=null;stageEl.classList.remove('tc-node-dragging');if(moved){const next=Object.fromEntries(ids.map(id=>[id,{...localPos[id]}]));saveLayoutMixed(next).then(()=>record('移动',()=>setLayout(orig),()=>setLayout(next))).catch(error=>notice(error.message,true));drawCanvas();}else{const onTitle=editable&&ot,now=Date.now();if(onTitle&&titleClick.id===m.id&&now-titleClick.at<450){titleClick={id:null,at:0};startRename(m.id);return;}titleClick=onTitle?{id:m.id,at:now}:{id:null,at:0};nodeClick(m,event);}});
       g.addEventListener('dblclick',event=>{if(event.target.closest&&event.target.closest('.tc-widget.editable,.tc-wtoggle,.tc-wmore,.tc-node-titlehit,.tc-node-name,.tc-port,.tc-prow,.tc-node-live.is-ask,.tc-node-askpill,.tc-node-ask-mini'))return;if(wEdit)return;editMember(m);});g.addEventListener('keydown',event=>{if(event.target!==g)return;if(event.key==='Enter')editMember(m);else if(event.key==='F2'&&editable){event.preventDefault();startRename(m.id);}});
@@ -424,6 +424,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     drawPortsLayer();
     nodeFx(list,oldNodes,wsNow,drawnG);
     collabAskDockMgr?.sync(askDockItems,pos);
+    placeMorePanel(pos);
     renderMini();updateCanvasEmpty();canvasHooks.memberChanged();
   }
   function updateCanvasEmpty(){
@@ -650,8 +651,15 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
   function isMemberReadOnly(m){return m?.readOnly===true||(m?.readOnly==null&&Array.isArray(m?.tools)&&!m.tools.includes('write')&&!m.tools.includes('command'));}
   var morePanel=null;
   function closeMorePanel(){if(!morePanel)return;const id=morePanel.id;morePanel.box.remove();morePanel=null;document.querySelector(`#tc-nodes [data-id="${CSS.escape(id)}"] .tc-wmore`)?.classList.remove('open');}
-  function placeMorePanel(){if(!morePanel)return;const box=morePanel.box,n=document.querySelector(`#tc-nodes [data-id="${CSS.escape(morePanel.id)}"]`),r=n?n.getBoundingClientRect():{left:80,right:80,top:80},w=box.offsetWidth||388,h=Math.min(580,innerHeight-16);
-    let left=r.right+10;if(left+w>innerWidth-8)left=Math.max(8,r.left-w-10);box.style.left=Math.round(left)+'px';box.style.maxHeight=h+'px';box.style.top=Math.round(Math.max(8,Math.min(r.top,innerHeight-8-Math.min(h,box.offsetHeight||h))))+'px';}
+  function placeMorePanel(posMap){
+    if(!morePanel)return;
+    const p=(posMap||positions(canvasNodes()))[morePanel.id];
+    if(!p){closeMorePanel();return;}
+    const box=morePanel.box;
+    box.style.left=Math.round(p.x+NODE_W+14)+'px';
+    box.style.top=Math.round(p.y)+'px';
+    document.querySelector(`#tc-nodes [data-id="${CSS.escape(morePanel.id)}"] .tc-wmore`)?.classList.add('open');
+  }
   function openMorePanel(id){closeWidgetEdit(true);closeWidgetPop();if(morePanel&&morePanel.id===id){closeMorePanel();return;}closeMorePanel();closeMenus();const m=members().find(x=>x.id===baseOf(id));if(!m||m.temporary)return;
     const box=el('div',null,'tc-morepanel tc-wedit');box.dataset.id=id;box.setAttribute('role','dialog');box.setAttribute('aria-label','成员设置');
     const head=el('div',null,'tc-morepanel-head'),title=el('span','成员设置 · '+m.name,'tc-morepanel-title'),x=el('button','✕','tc-icon-btn');x.type='button';x.title='关闭';x.setAttribute('aria-label','关闭');x.onclick=()=>closeMorePanel();head.append(title,x);
@@ -841,7 +849,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     foot.append(err,el('span',null,'tc-grow'),cancel,save);box.append(head,body,foot);
     for(const t of ['pointerdown','mousedown','click','dblclick','contextmenu','wheel'])box.addEventListener(t,ev=>ev.stopPropagation());
     box.addEventListener('keydown',ev=>{ev.stopPropagation();if(ev.isComposing)return;if(ev.key==='Escape'){ev.preventDefault();closeMorePanel();}else if(ev.key==='Enter'&&(ev.ctrlKey||ev.metaKey)){ev.preventDefault();save.click();}});box.addEventListener('keyup',ev=>ev.stopPropagation());
-    document.body.append(box);morePanel={id,box};placeMorePanel();if(memSw.inp.checked)refreshPanelMem(true);document.querySelector(`#tc-nodes [data-id="${CSS.escape(id)}"] .tc-wmore`)?.classList.add('open');setTimeout(()=>promptInp.focus(),0);}
+    ensureWLayer().append(box);morePanel={id,box};placeMorePanel();if(memSw.inp.checked)refreshPanelMem(true);setTimeout(()=>promptInp.focus(),0);}
   function closeWidgetEdit(commit){const e=wEdit;if(!e)return;wEdit=null;const v=e.input.value.trim();e.box.remove();if(commit&&v&&v!==e.old)saveMemberRec(e.id,{name:v},'改名');}
   function startRename(id){closeWidgetEdit(true);closeWidgetPop();const m=members().find(x=>x.id===baseOf(id)),p=positions(canvasNodes())[id];if(!m||!p||m.temporary)return;
     const box=el('div',null,'tc-wedit tc-wedit-name'),input=el('input');input.type='text';input.value=m.name;input.maxLength=40;input.setAttribute('aria-label','成员名字');input.spellcheck=false;box.append(input);

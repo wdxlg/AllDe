@@ -1160,6 +1160,13 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   box-shadow: var(--uc-pop-shadow);
   font: 12.5px var(--vscode-font-family);
 }
+.tc-wlayer > .tc-morepanel {
+  position: absolute;
+  z-index: 240;
+  max-width: none;
+  max-height: 560px;
+  pointer-events: auto;
+}
 .tc-cmenu {
   min-width: 186px;
   padding: 4px;

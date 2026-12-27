@@ -1450,6 +1450,7 @@ body.tc-body .tc-feedback:empty { display: none !important; }
 /* 画布节点设置浮动面板基础定位 */
 .tc-cust-h { font-size: 12px; color: var(--vscode-descriptionForeground); margin-top: 2px; }
 .tc-morepanel { position: fixed; z-index: 220; width: 340px; max-width: calc(100vw - 16px); display: flex; flex-direction: column; border-radius: 6px; background: var(--vscode-editorWidget-background, var(--vscode-menu-background)); color: var(--vscode-foreground); border: 1px solid var(--vscode-editorWidget-border, var(--vscode-widget-border, var(--tc-line))); box-shadow: 0 6px 20px var(--vscode-widget-shadow, rgba(0,0,0,.4)); font-size: 12px; }
+.tc-wlayer > .tc-morepanel { position: absolute; z-index: 240; max-width: none; max-height: 560px; pointer-events: auto; }
 .tc-morepanel-head { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; border-bottom: 1px solid var(--vscode-widget-border, var(--tc-line, rgba(128,128,128,.25))); }
 .tc-morepanel-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .tc-morepanel-body { overflow-y: auto; min-height: 0; padding: 4px 12px 10px; }
