@@ -2256,6 +2256,25 @@
     return () => { end(); events.abort(); };
   }
   bindPanelDrag($('title'), $('app'));
+  // 面板透明留白区（阴影边）鼠标穿透，避免挡住其他软件点击
+  if (!embedded && fb?.setIgnoreMouse) {
+    let ignoreMouse = null;
+    const setIgnore = (v) => {
+      const next = !!v;
+      if (next === ignoreMouse) return;
+      ignoreMouse = next;
+      fb.setIgnoreMouse(next);
+    };
+    const hitPanel = (x, y) => {
+      const appEl = $("app");
+      if (!appEl || appEl.classList.contains("closed")) return false;
+      if (document.querySelector("#title.dragging")) return true;
+      const elAt = document.elementFromPoint(x, y);
+      return !!elAt && elAt !== document.documentElement && elAt !== document.body && !elAt.classList.contains("ocfb-viz");
+    };
+    window.addEventListener("mousemove", (e) => setIgnore(!hitPanel(e.clientX, e.clientY)), { passive: true });
+    document.addEventListener("mouseleave", () => { if (!document.querySelector("#title.dragging")) setIgnore(true); });
+  }
   // ---------- 标题栏 / 空状态快捷操作 ----------
   $("bNew").onclick = () => { closeCx(); closeCtxm(); closeModelPicker(); newChat(); };
   $("bHide").onclick = () => collapse();

@@ -28,6 +28,7 @@ contextBridge.exposeInMainWorld("ocfb", {
   ballDown: () => ipcRenderer.send("ocfb:ball-down"),
   ballDrag: (dx, dy) => ipcRenderer.send("ocfb:ball-drag", { dx, dy }),
   ballDrop: () => ipcRenderer.send("ocfb:ball-drop"),
+  setIgnoreMouse: (ignore) => ipcRenderer.send("ocfb:set-ignore-mouse", !!ignore),
   ballClick: () => ipcRenderer.send("ocfb:ball-click"),
   ballUp: () => ipcRenderer.send("ocfb:ball-up"),
   ballStaged: (seq) => ipcRenderer.send("ocfb:ball-staged", seq),
@@ -371,14 +372,20 @@ transition:background-color .14s cubic-bezier(.2,0,0,1),border-color .14s cubic-
 </style></head><body><div id="b" aria-label="AllDe 悬浮球">${OCFB_ICON}<svg class="ring" viewBox="0 0 40 40" aria-hidden="true"><circle class="tr" cx="20" cy="20" r="18.6"/><circle class="ar" cx="20" cy="20" r="18.6"/></svg><span class="vdot" aria-hidden="true"></span></div><script>
 const b=document.getElementById("b");let down=false,menuOpen=false,tipTimer=0,liveVoice=false;
 const ballViz=(${ocfbInstallPerimeterViz.toString()})(b,{shape:"circle",ocfb:window.ocfb});
+let ignoreMouse=true;
+function setIgnore(v){const next=!!v;if(next===ignoreMouse)return;ignoreMouse=next;window.ocfb.setIgnoreMouse(next);}
+function hitBall(x,y){if(down)return true;if(b.classList.contains("out")||b.classList.contains("stage"))return false;const r=b.getBoundingClientRect();if(r.width<2||r.height<2)return false;const cx=r.left+r.width/2,cy=r.top+r.height/2,rad=Math.min(r.width,r.height)/2+1,dx=x-cx,dy=y-cy;return dx*dx+dy*dy<=rad*rad;}
+window.addEventListener("mousemove",e=>setIgnore(!hitBall(e.clientX,e.clientY)),{passive:true});
+document.addEventListener("mouseleave",()=>{if(!down)setIgnore(true);});
+window.addEventListener("blur",()=>{if(!down)setIgnore(true);});
 function clearBallTip(){clearTimeout(tipTimer);tipTimer=0;window.ocfb.tipHide();}
 function setPalette(pl){if(!pl)return;const r=document.documentElement.style;for(const k of ["bg","hv","bd","fg","mu","ac","sh","shSm"])if(pl[k])r.setProperty("--"+k,pl[k]);}
-b.addEventListener("pointerenter",()=>{if(down||menuOpen)return;clearTimeout(tipTimer);tipTimer=setTimeout(()=>{if(down||menuOpen)return;const r=b.getBoundingClientRect();window.ocfb.tipShow({kind:"simple",title:liveVoice?"AllDe · 实时语音已开启":"AllDe",hint:liveVoice?"直接说话即可操控 · 右键菜单可关":"单击展开对话 · 右键菜单",rect:{x:r.left,y:r.top,w:r.width,h:r.height}});},360);});
-b.addEventListener("pointerleave",clearBallTip);
-b.addEventListener("pointerdown",e=>{clearBallTip();if(e.button!==0)return;e.preventDefault();down=true;try{b.setPointerCapture(e.pointerId);}catch{}b.classList.add("drag");window.ocfb.ballDown();});
+b.addEventListener("pointerenter",()=>{if(!b.classList.contains("out")&&!b.classList.contains("stage"))setIgnore(false);if(down||menuOpen)return;clearTimeout(tipTimer);tipTimer=setTimeout(()=>{if(down||menuOpen)return;const r=b.getBoundingClientRect();window.ocfb.tipShow({kind:"simple",title:liveVoice?"AllDe · 实时语音已开启":"AllDe",hint:liveVoice?"直接说话即可操控 · 右键菜单可关":"单击展开对话 · 右键菜单",rect:{x:r.left,y:r.top,w:r.width,h:r.height}});},360);});
+b.addEventListener("pointerleave",()=>{clearBallTip();if(!down)setIgnore(true);});
+b.addEventListener("pointerdown",e=>{clearBallTip();if(e.button!==0)return;e.preventDefault();down=true;setIgnore(false);try{b.setPointerCapture(e.pointerId);}catch{}b.classList.add("drag");window.ocfb.ballDown();});
 const up=e=>{if(!down||(e&&e.button!==0))return;down=false;b.classList.remove("drag");window.ocfb.ballUp();};
 b.addEventListener("pointerup",up);window.addEventListener("mouseup",up);
-b.addEventListener("pointercancel",()=>{if(!down)return;down=false;b.classList.remove("drag");window.ocfb.ballUp();});
+b.addEventListener("pointercancel",()=>{if(!down)return;down=false;b.classList.remove("drag");setIgnore(true);window.ocfb.ballUp();});
 b.addEventListener("contextmenu",e=>{e.preventDefault();clearBallTip();window.ocfb.ballMenu();});
 window.ocfb.on("ocfb:busy",v=>b.classList.toggle("busy",!!v));
 window.ocfb.on("ocfb:live-voice",v=>{liveVoice=!!(v&&v.enabled);b.classList.toggle("voice-on",liveVoice);});
@@ -391,12 +398,13 @@ window.ocfb.on("ocfb:ensure-visible",()=>{
   b.classList.remove("out","stage");
 });
 window.ocfb.on("ocfb:out",v=>{
-  ++motionTicket;cancelAppear();clearBallTip();
+  ++motionTicket;cancelAppear();clearBallTip();setIgnore(true);
   const dx=v&&typeof v.dx==="number"?v.dx:0,dy=v&&typeof v.dy==="number"?v.dy:0;
   b.style.setProperty("--bx",dx+"px");b.style.setProperty("--by",dy+"px");
   b.classList.remove("stage");b.classList.add("out");
 });
 window.ocfb.on("ocfb:appear",v=>{
+  setIgnore(true);
   const ticket=++motionTicket;cancelAppear();
   const seq=v&&typeof v.seq==="number"?v.seq:undefined;
   const dx=v&&typeof v.dx==="number"?v.dx:0,dy=v&&typeof v.dy==="number"?v.dy:0;
@@ -561,6 +569,13 @@ transition:transform .21s cubic-bezier(.16,1,.3,1),opacity .14s cubic-bezier(.2,
 </div><script>
 const m=document.getElementById("m"),lv=document.getElementById("lv"),pwrap=document.getElementById("pwrap"),plist=document.getElementById("plist"),pcnt=document.getElementById("pcnt"),voiceRow=document.getElementById("voiceRow");
 const menuViz=(${ocfbInstallPerimeterViz.toString()})(m,{shape:"rect",radius:10,ocfb:window.ocfb});
+let ignoreMouse=true;
+function setIgnore(v){const next=!!v;if(next===ignoreMouse)return;ignoreMouse=next;window.ocfb.setIgnoreMouse(next);}
+function hitMenu(x,y){if(m.classList.contains("closing")||m.classList.contains("stage"))return false;const dlg=document.getElementById("pLight");if(dlg&&dlg.open)return true;const r=m.getBoundingClientRect();return x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom;}
+window.addEventListener("mousemove",e=>setIgnore(!hitMenu(e.clientX,e.clientY)),{passive:true});
+m.addEventListener("pointerenter",()=>{if(!m.classList.contains("closing")&&!m.classList.contains("stage"))setIgnore(false);});
+m.addEventListener("pointerleave",e=>{if(!hitMenu(e.clientX,e.clientY))setIgnore(true);});
+document.addEventListener("mouseleave",()=>{const dlg=document.getElementById("pLight");if(!dlg||!dlg.open)setIgnore(true);});
 let liveVoiceOn=false;
 function paintLiveVoice(on){liveVoiceOn=!!on;if(voiceRow){voiceRow.classList.toggle("on",liveVoiceOn);voiceRow.setAttribute("aria-checked",String(liveVoiceOn));}}
 window.ocfb.on("ocfb:live-voice",v=>paintLiveVoice(v&&v.enabled));
@@ -687,6 +702,7 @@ window.ocfb.on("ocfb:menu-state",st=>{
   }
 });
 window.ocfb.on("ocfb:menu-close",id=>{
+  setIgnore(true);
   hideTipNow();
   richEditor.reset("list");
   const ticket=++menuTicket;
@@ -925,8 +941,13 @@ html,body{margin:0;height:100%;background:transparent;overflow:hidden;font:13px/
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:0s!important}#b,#m,#app{transform:none!important}}
 </style></head><body><div id="app" class="closed"><div class="t"><svg class="mk" viewBox="0 0 18 18"><path d="M6.4 5.5L3 9l3.4 3.5M11.6 5.5L15 9l-3.4 3.5"/><path d="M10.1 4.6L7.9 13.4"/></svg><b>AllDe</b><button aria-label="收起 (Esc)" id="x"><svg viewBox="0 0 16 16"><path d="M3.5 8h9"/></svg></button></div><div class="m"><svg class="sp" viewBox="0 0 24 24"><circle class="tr" cx="12" cy="12" r="9.5"/><circle class="ar" cx="12" cy="12" r="9.5"/></svg><div>${msg}</div><button class="act" id="openM" type="button">打开主窗口</button></div></div><script>
 const app=document.getElementById("app");let closing=false,ticket=0,closeTimer=0,stageRaf1=0,stageRaf2=0;
+let ignoreMouse=true;
+function setIgnore(v){const next=!!v;if(next===ignoreMouse)return;ignoreMouse=next;window.ocfb.setIgnoreMouse(next);}
+function hitWait(x,y){if(closing||app.classList.contains("closed"))return false;const r=app.getBoundingClientRect();return x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom;}
+window.addEventListener("mousemove",e=>setIgnore(!hitWait(e.clientX,e.clientY)),{passive:true});
+document.addEventListener("mouseleave",()=>setIgnore(true));
 function cancelStageRaf(){if(stageRaf1){cancelAnimationFrame(stageRaf1);stageRaf1=0;}if(stageRaf2){cancelAnimationFrame(stageRaf2);stageRaf2=0;}}
-function collapse(){if(closing)return;const t=++ticket;cancelStageRaf();closing=true;window.ocfb.panelClosing();app.inert=true;app.classList.add("closed");clearTimeout(closeTimer);closeTimer=setTimeout(()=>{if(t===ticket&&closing)window.ocfb.hidePanel();},matchMedia("(prefers-reduced-motion: reduce)").matches?0:195);}
+function collapse(){if(closing)return;setIgnore(true);const t=++ticket;cancelStageRaf();closing=true;window.ocfb.panelClosing();app.inert=true;app.classList.add("closed");clearTimeout(closeTimer);closeTimer=setTimeout(()=>{if(t===ticket&&closing)window.ocfb.hidePanel();},matchMedia("(prefers-reduced-motion: reduce)").matches?0:195);}
 function stageOpen(o,ack){
   const reverse=closing,t=++ticket;cancelStageRaf();closing=false;clearTimeout(closeTimer);app.inert=false;
   const ackSeq=o&&typeof o.seq==="number"?o.seq:undefined;
@@ -957,7 +978,7 @@ document.getElementById("openM").onclick=()=>{window.ocfb.showMain();collapse();
 document.addEventListener("keydown",e=>{if(e.key==="Escape")collapse();});
 window.ocfb.on("ocfb:prepare-open",o=>stageOpen(o,true));
 window.ocfb.on("ocfb:shown",o=>stageOpen(o,false));
-window.ocfb.on("ocfb:reset-closed",()=>{++ticket;cancelStageRaf();clearTimeout(closeTimer);closing=false;app.inert=true;app.style.transition="none";app.classList.add("closed");void app.offsetWidth;app.style.transition="";});
+window.ocfb.on("ocfb:reset-closed",()=>{setIgnore(true);++ticket;cancelStageRaf();clearTimeout(closeTimer);closing=false;app.inert=true;app.style.transition="none";app.classList.add("closed");void app.offsetWidth;app.style.transition="";});
 window.ocfb.on("ocfb:collapse",collapse);
 window.ocfb.panelReady();
 setTimeout(()=>window.ocfb.reconnect(),2000);
@@ -1085,6 +1106,66 @@ function ocfbStart() {
   const mainWindows = () => BrowserWindow.getAllWindows().filter((w) => alive(w) && !ours(w) && /workbench/i.test(w.webContents.getURL() || ""));
   const saveState = () => writeJson(F.state, st);
 
+  // ---- 透明边鼠标穿透（避免 OCFB_PAD 阴影留白区挡住其他软件点击） ----
+  const ignoreState = new WeakMap();
+  let mouseGuardTimer = 0;
+  const cursorInBounds = (c, b) => !!b && c.x >= b.x && c.x < b.x + b.width && c.y >= b.y && c.y < b.y + b.height;
+  const cursorInBallCircle = (c) => {
+    if (!alive(ball) || !ball.isVisible()) return false;
+    const p = c || screen.getCursorScreenPoint();
+    const b = ball.getBounds();
+    const cx = b.x + b.width / 2, cy = b.y + b.height / 2;
+    const rad = cfg.ballSize / 2 + 2;
+    const dx = p.x - cx, dy = p.y - cy;
+    return dx * dx + dy * dy <= rad * rad;
+  };
+  const cursorInPanelInner = (c) => {
+    if (!alive(panel) || !panel.isVisible()) return false;
+    const p = c || screen.getCursorScreenPoint();
+    const b = panel.getBounds();
+    return p.x >= b.x + OCFB_PAD && p.x < b.x + b.width - OCFB_PAD && p.y >= b.y + OCFB_PAD && p.y < b.y + b.height - OCFB_PAD;
+  };
+  const tickMouseGuard = () => {
+    let need = false;
+    const c = screen.getCursorScreenPoint();
+    if (alive(ball) && ignoreState.get(ball) === false) {
+      if (dragStart) need = true;
+      else if (!ballVisible() || !cursorInBallCircle(c)) applyIgnoreMouse(ball, true);
+      else need = true;
+    }
+    if (alive(panel) && panelVisible()) {
+      need = true;
+      if (!pDrag && !resizeStart) {
+        if (ignoreState.get(panel) === false) {
+          if (!cursorInBounds(c, panel.getBounds())) applyIgnoreMouse(panel, true);
+        } else if (cursorInPanelInner(c)) {
+          applyIgnoreMouse(panel, false);
+        }
+      }
+    } else if (alive(panel) && ignoreState.get(panel) === false) {
+      applyIgnoreMouse(panel, true);
+    }
+    if (alive(menu) && ignoreState.get(menu) === false) {
+      if (menuPickerOpen) need = true;
+      else if (!menu.isVisible() || menuClosing || menuOpening || !cursorInBounds(c, menu.getBounds())) applyIgnoreMouse(menu, true);
+      else need = true;
+    }
+    if (!need && mouseGuardTimer) { clearInterval(mouseGuardTimer); mouseGuardTimer = 0; }
+  };
+  const syncMouseGuard = () => {
+    const active = (alive(ball) && ignoreState.get(ball) === false) || (alive(panel) && (panelVisible() || ignoreState.get(panel) === false)) || (alive(menu) && ignoreState.get(menu) === false);
+    if (active && !mouseGuardTimer) { mouseGuardTimer = setInterval(tickMouseGuard, 60); try { mouseGuardTimer.unref?.(); } catch {} }
+    else if (!active && mouseGuardTimer) { clearInterval(mouseGuardTimer); mouseGuardTimer = 0; }
+  };
+  const applyIgnoreMouse = (w, ignore) => {
+    if (!alive(w)) return;
+    const next = !!ignore;
+    if (ignoreState.get(w) === next) { syncMouseGuard(); return; }
+    ignoreState.set(w, next);
+    try { if (next) w.setIgnoreMouseEvents(true, { forward: true }); else w.setIgnoreMouseEvents(false); } catch {}
+    syncMouseGuard();
+  };
+
   // ---- 位置工具 ----
   const ballWin = () => cfg.ballSize + OCFB_PAD * 2;
   const lockBallSize = () => { if (!alive(ball)) return; const s = ballWin(); try { ball.setMinimumSize(1, 1); ball.setMaximumSize(s, s); ball.setMinimumSize(s, s); } catch {} };
@@ -1110,6 +1191,8 @@ function ocfbStart() {
     const b = ballPos();
     ball = new BrowserWindow({ ...b, frame: false, transparent: true, resizable: false, movable: true, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, focusable: true, hasShadow: false, thickFrame: false, show: false, title: "AllDe 悬浮球", backgroundColor: "#00000000", webPreferences: webPrefs() });
     ball.setAlwaysOnTop(true, "floating");
+    applyIgnoreMouse(ball, true);
+    ball.on("hide", () => applyIgnoreMouse(ball, true));
     ball.setBounds(b);
     lockBallSize();
     // 球窗口固定为正方形：跨不同缩放的显示器拖动、DPI 变化后 Windows 会改窗口尺寸，这里改回
@@ -1216,6 +1299,7 @@ function ocfbStart() {
       if (!capturing && Math.abs(b.getOpacity() - cfg.opacity) > 0.005) b.setOpacity(cfg.opacity);
       try { b.moveTop(); } catch {}
       try { b.webContents.send("ocfb:ensure-visible"); } catch {}
+      applyIgnoreMouse(b, !cursorInBallCircle());
       writeStatus();
       if (typeof syncVoiceCaptionTip === "function" && canShowVoiceCaption()) syncVoiceCaptionTip();
       return;
@@ -1235,6 +1319,7 @@ function ocfbStart() {
       if (!capturing) b.setOpacity(cfg.opacity);
       if (!b.isVisible()) b.showInactive();
       try { b.moveTop(); } catch {}
+      applyIgnoreMouse(b, !cursorInBallCircle());
       writeStatus();
       if (typeof syncVoiceCaptionTip === "function" && canShowVoiceCaption()) syncVoiceCaptionTip();
     };
@@ -1246,6 +1331,7 @@ function ocfbStart() {
       }
       // Show at opacity 0 first so Chromium wakes vsync rAF while keeping the window invisible until staged.
       if (!wasHiding) {
+        applyIgnoreMouse(b, true);
         b.setOpacity(0);
         if (!b.isVisible()) b.showInactive();
       }
@@ -1263,6 +1349,7 @@ function ocfbStart() {
   const hideBallAnimated = () => {
     hideTip();
     hideMenu();
+    applyIgnoreMouse(ball, true);
     if (!alive(ball) || !ball.isVisible()) { ballHiding = false; ballOpening = false; writeStatus(); return; }
     if (ballOpening) {
       motionSeq++;
@@ -1308,8 +1395,8 @@ function ocfbStart() {
     clearMotionTimers();
     hideTip();
     hideMenu(true);
-    if (alive(panel)) { panel.setOpacity(0); panel.hide(); try { panel.webContents.send("ocfb:reset-closed"); } catch {} }
-    if (alive(ball)) { ball.setOpacity(0); ball.hide(); }
+    if (alive(panel)) { applyIgnoreMouse(panel, true); panel.setOpacity(0); panel.hide(); try { panel.webContents.send("ocfb:reset-closed"); } catch {} }
+    if (alive(ball)) { applyIgnoreMouse(ball, true); ball.setOpacity(0); ball.hide(); }
     writeStatus();
   };
 
@@ -1346,9 +1433,10 @@ function ocfbStart() {
     const sz = panelSize();
     panel = new BrowserWindow({ ...sz, frame: false, transparent: true, show: false, resizable: false, alwaysOnTop: true, skipTaskbar: true, fullscreenable: false, maximizable: false, minimizable: false, hasShadow: false, thickFrame: false, title: "AllDe", backgroundColor: "#00000000", webPreferences: webPrefs() });
     panel.setAlwaysOnTop(true, "floating");
+    applyIgnoreMouse(panel, true);
     panel.setOpacity(cfg.panelOpacity);
     panelUrl = ""; panelReady = false;
-    panel.on('hide', () => { stopPDrag(); resizeStart = null; });
+    panel.on('hide', () => { stopPDrag(); resizeStart = null; applyIgnoreMouse(panel, true); });
     panel.on("closed", () => { panel = null; panelUrl = ""; panelReady = false; panelClosing = panelOpening = false; panelLoadCb = null; writeStatus(); });
     panel.webContents.on("render-process-gone", () => { panelUrl = ""; panelReady = false; });
     panel.webContents.on("did-start-loading", () => { panelReady = false; });
@@ -1403,12 +1491,14 @@ function ocfbStart() {
     const origin = { ...calcOrigin(targetBounds, b, an), seq };
     p.setBounds(targetBounds);
     if (!reversing) {
+      applyIgnoreMouse(p, true);
       p.setOpacity(0);
       // Wake Chromium vsync rAF while keeping window invisible so ocfb:prepare-open commits .closed before reveal.
       if (!p.isVisible()) p.showInactive();
     }
     const fadeBall = () => {
       if (!alive(ball) || !ball.isVisible()) return;
+      applyIgnoreMouse(ball, true);
       ballHiding = true;
       try { ball.webContents.send("ocfb:out", { dx: an.right ? -8 : 8, dy: an.bottom ? -8 : 8 }); } catch {}
       ballHideTimer = setTimeout(() => {
@@ -1424,6 +1514,7 @@ function ocfbStart() {
       panelOpening = false; fadeBall();
       if (!capturing) p.setOpacity(cfg.panelOpacity);
       if (!p.isVisible()) p.show();
+      applyIgnoreMouse(p, !cursorInPanelInner());
       p.focus(); writeStatus();
     };
     const stage = () => {
@@ -1452,6 +1543,7 @@ function ocfbStart() {
     if (panelClosing) return;
     const seq = ++motionSeq;
     panelClosing = true; panelOpening = false; panelLoadCb = null;
+    applyIgnoreMouse(panel, true);
     clearTimeout(openStageTimer); openStageTimer = 0; openStageCb = null;
     clearTimeout(ballHideTimer); ballHideTimer = 0; ballHiding = false;
     const an = syncBallFromPanelCorner() || { right: true, bottom: true };
@@ -1485,6 +1577,7 @@ function ocfbStart() {
     const wasVisible = panel.isVisible();
     if (wasVisible) {
       if (!wasClosing) syncBallFromPanelCorner();
+      applyIgnoreMouse(panel, true);
       panel.setOpacity(0);
       panel.hide();
       try { panel.webContents.send("ocfb:reset-closed"); } catch {}
@@ -1623,6 +1716,7 @@ function ocfbStart() {
     menuReadyLoaded = false;
     menu = new BrowserWindow({ width: W, height: H, frame: false, transparent: true, resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false, thickFrame: false, show: false, title: "AllDe 菜单", backgroundColor: "#00000000", webPreferences: webPrefs() });
     menu.setAlwaysOnTop(true, "pop-up-menu");
+    applyIgnoreMouse(menu, true);
     menu.setOpacity(0);
     menu.on("blur", () => { if (menuPickerOpen || menuOpening || Date.now() < suppressMenuBlurUntil) return; menuBlurCloseAt = Date.now(); hideMenu(false); });
     menu.on("closed", () => { menu = null; menuReadyLoaded = false; menuClosing = false; menuOpening = false; });
@@ -1636,7 +1730,7 @@ function ocfbStart() {
     menuClosing = false;
     menuOpening = false;
     menuMode = "list";
-    if (alive(menu) && menu.isVisible()) { menu.setOpacity(0); menu.hide(); }
+    if (alive(menu)) { applyIgnoreMouse(menu, true); if (menu.isVisible()) { menu.setOpacity(0); menu.hide(); } }
     if (canShowVoiceCaption()) syncVoiceCaptionTip();
   };
   const hideMenu = (immediate = false) => {
@@ -1646,6 +1740,7 @@ function ocfbStart() {
     clearTimeout(menuStageTimer); menuStageTimer = 0; menuStageCb = null;
     menuOpening = false;
     notifyBallMenuOpen(false);
+    applyIgnoreMouse(menu, true);
     if (!alive(menu) || !menu.isVisible()) { finishHideMenu(); return; }
     if (immediate) { finishHideMenu(); return; }
     menuClosing = true;
@@ -1688,6 +1783,7 @@ function ocfbStart() {
     const alreadyShown = m.isVisible() && !wasClosing && !menuOpening && !animate;
     if (!alreadyShown) {
       menuOpening = true;
+      applyIgnoreMouse(m, true);
       m.setOpacity(0);
       m.setBounds({ x: pos.x, y: pos.y, width: W, height: H });
       if (!m.isVisible()) m.showInactive();
@@ -1717,6 +1813,7 @@ function ocfbStart() {
       if (!alive(m) || menuClosing) return;
       m.setOpacity(1);
       if (!m.isVisible()) m.show();
+      applyIgnoreMouse(m, true);
       m.focus();
       notifyBallMenuOpen(true);
     };
@@ -1845,15 +1942,35 @@ function ocfbStart() {
 
   // ---- IPC（只接受自己窗口发来的） ----
   const dbg = (m) => { try { const lf = ocfbPath.join(dir, "debug.log"); try { if (ocfbFs.statSync(lf).size > 200000) ocfbFs.writeFileSync(lf, ""); } catch {} ocfbFs.appendFileSync(lf, new Date().toISOString() + " " + m + "\n"); } catch {} };
-  const on = (ch, fn) => ipcMain.on(ch, (e, v) => { const ok = fromOurs(e); if (ch !== "ocfb:ball-drag" && ch !== "ocfb:log" && ch !== "ocfb:audio-viz" && ch !== "ocfb:voice-caption" && (ch !== "ocfb:busy" || !ok)) dbg("ipc " + ch + (ok ? "" : " REJECTED")); if (ok) { try { fn(v, e); } catch (err) { dbg("ERR " + ch + " " + (err && err.stack || err)); } } });
+  const on = (ch, fn) => ipcMain.on(ch, (e, v) => { const ok = fromOurs(e); if (ch !== "ocfb:ball-drag" && ch !== "ocfb:log" && ch !== "ocfb:audio-viz" && ch !== "ocfb:voice-caption" && ch !== "ocfb:set-ignore-mouse" && (ch !== "ocfb:busy" || !ok)) dbg("ipc " + ch + (ok ? "" : " REJECTED")); if (ok) { try { fn(v, e); } catch (err) { dbg("ERR " + ch + " " + (err && err.stack || err)); } } });
   on("ocfb:log", (m) => dbg("r " + m));
   const handle = (ch, fn) => ipcMain.handle(ch, async (e, v) => { if (!fromOurs(e)) throw new Error("denied"); return fn(v, e); });
+  on("ocfb:set-ignore-mouse", (ignore, e) => {
+    if (alive(ball) && e.sender === ball.webContents) {
+      if (dragStart) { applyIgnoreMouse(ball, false); return; }
+      if (!ballVisible()) { applyIgnoreMouse(ball, true); return; }
+      applyIgnoreMouse(ball, !!ignore);
+      return;
+    }
+    if (alive(panel) && e.sender === panel.webContents) {
+      if (pDrag || resizeStart) { applyIgnoreMouse(panel, false); return; }
+      if (!panelVisible()) { applyIgnoreMouse(panel, true); return; }
+      applyIgnoreMouse(panel, !!ignore);
+      return;
+    }
+    if (alive(menu) && e.sender === menu.webContents) {
+      if (menuPickerOpen) { applyIgnoreMouse(menu, false); return; }
+      if (!menu.isVisible() || menuClosing || menuOpening) { applyIgnoreMouse(menu, true); return; }
+      applyIgnoreMouse(menu, !!ignore);
+    }
+  });
   let dragTimer = 0;
   const stopDrag = () => { clearInterval(dragTimer); dragTimer = 0; };
   on("ocfb:ball-down", () => {
     hideTip();
     hideMenu(false); stopDrag();
     if (!alive(ball)) return;
+    applyIgnoreMouse(ball, false);
     const sz = ballWin();
     dragStart = { b: ball.getBounds(), c: screen.getCursorScreenPoint(), sz, lastX: NaN, lastY: NaN, moved: false, t: Date.now() };
     dragTimer = setInterval(() => {
@@ -1880,10 +1997,11 @@ function ocfbStart() {
     stopDrag();
     const d = dragStart; dragStart = null;
     if (!d) return;
-    if (d.moved) dropBall(); else showPanel();
+    if (d.moved) { dropBall(); if (ballVisible()) applyIgnoreMouse(ball, !cursorInBallCircle()); }
+    else showPanel();
   });
   on("ocfb:ball-drag", () => {});
-  on("ocfb:ball-drop", () => { stopDrag(); dragStart = null; dropBall(); });
+  on("ocfb:ball-drop", () => { stopDrag(); dragStart = null; dropBall(); if (ballVisible()) applyIgnoreMouse(ball, !cursorInBallCircle()); });
   on("ocfb:ball-click", () => { dragStart = null; showPanel(); });
   on("ocfb:ball-staged", (ackSeq, e) => {
     if (alive(ball) && e.sender === ball.webContents && ballStageCb) {
@@ -1993,6 +2111,7 @@ function ocfbStart() {
     if (!isPanelEvent(e) || resizeStart) return;
     stopPDrag();
     if (!alive(panel)) return;
+    applyIgnoreMouse(panel, false);
     pDrag = { b: panel.getBounds(), c: screen.getCursorScreenPoint(), t: Date.now() };
     pTimer = setInterval(() => {
       if (!pDrag || !panelVisible() || Date.now() - pDrag.t > 120000) { stopPDrag(); return; }
@@ -2011,10 +2130,12 @@ function ocfbStart() {
     const width = Math.min(b.width, wa.width + 2*OCFB_PAD), height = Math.min(b.height, wa.height + 2*OCFB_PAD);
     const pos = fitIntoScreen(x,y,width,height);
     panel.setBounds({x:pos.x,y:pos.y,width,height});
+    if (panelVisible()) applyIgnoreMouse(panel, !cursorInPanelInner());
   });
   on("ocfb:panel-resize-start", (edge,e) => {
     if (!isPanelEvent(e) || !panelVisible()) return;
     stopPDrag();
+    applyIgnoreMouse(panel, false);
     // A panel already loaded by an older renderer supplies no edge.
     if (edge == null) edge = (st.anchor?.bottom ? 'n' : 's') + (st.anchor?.right ? 'w' : 'e');
     if (!['n','s','e','w','ne','nw','se','sw'].includes(edge)) return;
@@ -2042,6 +2163,7 @@ function ocfbStart() {
     const b = panel.getBounds();
     st.panelW = b.width - 2*OCFB_PAD; st.panelH = b.height - 2*OCFB_PAD;
     saveState();
+    if (panelVisible()) applyIgnoreMouse(panel, !cursorInPanelInner());
   });
   on("ocfb:busy", (v) => { const next = !!v; if (next === busy) return; busy = next; dbg("ipc ocfb:busy " + busy); if (alive(ball)) ball.webContents.send("ocfb:busy", busy); });
   const broadcastLiveVoice = () => {
@@ -2244,6 +2366,7 @@ function ocfbStart() {
   };
   const shutdown = () => {
     try { clearInterval(healTimer); } catch {}
+    try { clearInterval(mouseGuardTimer); mouseGuardTimer = 0; } catch {}
     clearMotionTimers();
     clearTimeout(menuCloseTimer); menuCloseTimer = 0;
     try { globalShortcut.unregister(hotkeyUsed); } catch {}
