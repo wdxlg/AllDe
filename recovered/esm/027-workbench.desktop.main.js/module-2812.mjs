@@ -60,7 +60,8 @@ var jsonSchemaRegistry = Registry.as(Extensions3.JSONContribution);
 var toolIdsThatCannotBeAutoApproved = /* @__PURE__ */ new Set([
   "vscode_get_confirmation_with_options",
   "vscode_get_modified_files_confirmation",
-  "allde_control_confirm"
+  "allde_control_confirm",
+  "allde_confirm"
 ]);
 
 var ALLDE_TERMINAL_TOOL_IDS = /* @__PURE__ */ new Set([
@@ -86,7 +87,9 @@ var OC_PERMISSION_CATEGORY_OF = /* @__PURE__ */ new Map([
   ["configure_mcp", "mcpConfig"]
 ]);
 // 无需权限的工具（与扩展 module-0140 的 OC_PERMISSION_ALWAYS_ALLOWED 一致）：读取文件、搜索与列目录、诊断与 LSP、读取记忆与技能、任务卡与计划，三种模式都允许；旧的类别 / 单工具设置忽略
-var OC_PERMISSION_ALWAYS_NAMES = /* @__PURE__ */ new Set(["get_command_output", "wait", ...["read_files", "read_image", "present_files", "find_files", "search_files", "list_directory", "get_diagnostics", "lsp", "bridge_memory_recall", "bridge_memory_search", "bridge_memory_status", "bridge_memory_digest", "list_skills", "bridge_search_sessions", "list_workspace_tasks", "set_todos", "report_progress", "send_notification"]]);
+// 含反问用户的交互工具（bridge_ask_user / ask_user）、技能与只读查询工具，以及内置提问/待办工具，在只读模式下也始终放行且不额外弹出审批
+var OC_PERMISSION_ALWAYS_NAMES = /* @__PURE__ */ new Set(["get_command_output", "wait", "bridge_ask_user", "ask_user", "allde_control", "allde_ai_chat", "skill", "tool_search", "tool_describe", "web_search", "web_fetch", ...["read_files", "read_image", "present_files", "find_files", "search_files", "list_directory", "get_diagnostics", "lsp", "bridge_memory_recall", "bridge_memory_search", "bridge_memory_status", "bridge_memory_digest", "list_skills", "bridge_search_sessions", "list_workspace_tasks", "set_todos", "report_progress", "send_notification"]]);
+var OC_PERMISSION_BUILTIN_ALWAYS_IDS = /* @__PURE__ */ new Set(["vscode_askQuestions", "copilot_askQuestions", "ask_user", "AskUserQuestion", "request_user_input", "manage_todo_list", "bridge_ask_user", "allde_control", "allde_ai_chat"]);
 var OC_PERMISSION_MODE_DEFAULTS = {
   ask: { danger: "ask", terminal: "ask", edit: "ask", screen: "allow", desktop: "ask", mcpConfig: "ask", alldeControl: "ask", alldeSensitive: "ask", mcp: "ask", other: "ask" },
   // allde-highrisk-autoallow-20261215: 自动允许下危险操作与大多数 AllDe 操控默认放行；规则/人设等核心配置（alldeSensitive）需全自动才自动允许
@@ -203,6 +206,9 @@ function ocToolPermissionDecisionBase(configurationService, toolData, parameters
     if (resolved) return resolved;
     return { decision: "ask", reason: `${OC_PERMISSION_CATEGORY_LABEL[ctrlCat]} \u9700\u5728\u5bf9\u8bdd\u5185\u786e\u8ba4` };
   }
+  if (toolData.id === "allde_confirm") {
+    return { decision: "ask", reason: "\u9700\u8981\u7528\u6237\u5728\u5bf9\u8bdd\u5185\u786e\u8ba4" };
+  }
   if (toolData.source?.type === "mcp") {
     const rules = ocPermissionMap(configurationService.getValue("allde.chat.mcpPermissions"));
     const toolRule = ocNormalizePermission(ocPermissionMap(rules.tools)[toolData.id]);
@@ -213,6 +219,9 @@ function ocToolPermissionDecisionBase(configurationService, toolData, parameters
     return fromCategory("mcp");
   }
   const id = String(toolData.id || "");
+  if (OC_PERMISSION_BUILTIN_ALWAYS_IDS.has(id)) {
+    return mode === "ask" ? void 0 : { decision: "allow", reason: modeReason };
+  }
   if (id.startsWith("allde_")) {
     const name = id.slice("allde_".length);
     if (OC_PERMISSION_ALWAYS_NAMES.has(name)) return mode === "ask" ? void 0 : { decision: "allow", reason: modeReason };
@@ -976,7 +985,7 @@ var LanguageModelToolsService = class extends Disposable {
     if (dto.context?.sessionResource && (dto.toolId === "allde_run_command" || dto.toolId === "allde_send_command_input") && preToolUseHookResult?.permissionDecision !== "deny" && preToolUseHookResult?.permissionDecision !== "allow") {
       try {
         const ocRule = await Promise.race([this._commandService.executeCommand("allde.approvals.check", { tool: dto.toolId.slice(9), args: dto.parameters }), new Promise((settle) => setTimeout(() => settle(void 0), 1500))]);
-        if (ocRule?.allowed === true) preToolUseHookResult = { ...preToolUseHookResult ?? {}, permissionDecision: "allow", permissionDecisionReason: "AllDe\\uFF1A\\u5DF2\\u8BB0\\u4F4F\\u7684\\u5BA1\\u6279\\u89C4\\u5219" };
+        if (ocRule?.allowed === true) preToolUseHookResult = { ...preToolUseHookResult ?? {}, permissionDecision: "allow", permissionDecisionReason: "AllDe\uFF1A\u5DF2\u8BB0\u4F4F\u7684\u5BA1\u6279\u89C4\u5219" };
       } catch {
       }
     }

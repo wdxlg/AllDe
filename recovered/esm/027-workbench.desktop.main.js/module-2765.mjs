@@ -901,7 +901,7 @@ var OC_PERMISSION_CATEGORIES = [
 ];
 // 不需要权限的内部工具（读取、搜索、诊断、读取记忆与技能、任务卡与计划）：三种模式下都直接允许，不在「更多」里显示；旧的类别/单工具设置忽略
 var OC_PERMISSION_FREE_CATEGORY_IDS = /* @__PURE__ */ new Set(["read", "search", "diagnostics", "memoryRead", "tasks"]);
-var OC_PERMISSION_FREE_TOOLS = /* @__PURE__ */ new Set(["read_files", "read_image", "find_files", "search_files", "list_directory", "get_diagnostics", "lsp", "bridge_memory_recall", "bridge_memory_search", "bridge_memory_status", "bridge_memory_digest", "list_skills", "bridge_search_sessions", "set_todos", "report_progress"]);
+var OC_PERMISSION_FREE_TOOLS = /* @__PURE__ */ new Set(["read_files", "read_image", "present_files", "find_files", "search_files", "list_directory", "get_diagnostics", "lsp", "bridge_memory_recall", "bridge_memory_search", "bridge_memory_status", "bridge_memory_digest", "list_skills", "bridge_search_sessions", "list_workspace_tasks", "set_todos", "report_progress", "send_notification", "bridge_ask_user", "ask_user", "skill", "tool_search", "tool_describe", "web_search", "web_fetch"]);
 // AllDe: 「权限」菜单里的「隔离沙箱」开关——写入底层终端沙盒设置（Windows 为 chat.agent.sandbox.enabledWindows，其它平台为 chat.agent.sandbox.enabled）。
 // 扩展的托管终端（allde_run_command 实际运行的 Bash）在 Windows 上按此设置以低完整性令牌启动：只能写入带低完整性标签的工作区目录，其余位置写入被系统拒绝。
 var OC_SANDBOX_SETTING = isWindows ? "chat.agent.sandbox.enabledWindows" : "chat.agent.sandbox.enabled";

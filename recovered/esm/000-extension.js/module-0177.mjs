@@ -5076,7 +5076,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     // AllDe: 以前未打开文件夹时 Code 模式只给 bridge_memory_*，而系统提示仍按 Code 模式描述文件/终端工具，
     // 运行时又因缺少 apply_patch 追加“只读聊天模式”——两处矛盾。现在只要有可用根目录就按模式给完整工具集。
     const toolRoot = Boolean(folder || workspaceRoot3);
-    const internalAllowedToolsBase = textMerge ? toolRoot ? [...readTools, ...NATIVE_READ_MEMORY_TOOL_NAMES] : [...NATIVE_READ_MEMORY_TOOL_NAMES] : toolRoot ? [...BRIDGE_TOOL_DEFINITIONS.map((tool) => tool.name), "wait"] : [...MEMORY_TOOL_NAMES, "send_notification", "allde_control", "allde_ai_chat"];
+    const internalAllowedToolsBase = textMerge ? toolRoot ? [...readTools, ...NATIVE_READ_MEMORY_TOOL_NAMES] : [...NATIVE_READ_MEMORY_TOOL_NAMES] : toolRoot ? [...BRIDGE_TOOL_DEFINITIONS.map((tool) => tool.name), "wait"] : [...MEMORY_TOOL_NAMES, "bridge_ask_user", "wait", "list_skills", "set_todos", "report_progress", "send_notification", "allde_control", "allde_ai_chat"];
     const internalAllowedTools = (codeWorktree ? internalAllowedToolsBase.filter((name) => ISOLATED_BRANCH_TOOL_NAMES.has(name)) : internalAllowedToolsBase).filter((name) => !backgroundRun || !PARALLEL_BACKGROUND_EXCLUDED_TOOL_NAMES.has(name)).filter((name) => !allDePickerDisabled(name));
     const requestTools = codeWorktree || backgroundRun ? { tools: [], total: 0, enabled: 0 } : collectEnabledMcpTools(request?.tools);
     const allowedTools = [
@@ -5131,8 +5131,8 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           ocDeniedTools.push(name);
           continue;
         }
-        // bridge_batch 本身不单独设权限：调用时按其中每一项的权限取最严格者（runtime-client）；只读模式下不下发
-        const verdict = name === "bridge_batch" ? { decision: ocPermission.mode === "readonly" ? "deny" : "allow" } : resolveOcChatToolPermission(ocPermission, name, { mcp: ocMcpNames.has(name), mcpServer: requestTools.servers?.get(name), custom: ocCustomNames.has(name), background: backgroundRun, isolated: Boolean(codeWorktree) });
+        // bridge_batch 本身不单独设权限：调用时按其中每一项的权限取最严格者（runtime-client），只读模式下仍可批量执行只读子调用
+        const verdict = name === "bridge_batch" ? { decision: "allow" } : resolveOcChatToolPermission(ocPermission, name, { mcp: ocMcpNames.has(name), mcpServer: requestTools.servers?.get(name), custom: ocCustomNames.has(name), background: backgroundRun, isolated: Boolean(codeWorktree) });
         if (verdict.decision === "deny") {
           allowedTools.splice(index, 1);
           ocDeniedTools.push(name);
@@ -5168,12 +5168,12 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         if (!allowedTools.includes(bpToolName)) allowedTools.push(bpToolName);
       }
     }
-    const ocPermissionNote = (ocPermission.mode === "fullAuto" ? "\n\nPermission mode: FULL-AUTO (unattended). Tool calls are pre-approved except explicit ask/deny rules. User questions (vscode_askQuestions / bridge_ask_user) auto-resolve to your recommended answer without prompting: prefer deciding autonomously, and if you must ask, include exactly one genuine recommendation (recommended: true / recommended_option_id + brief reason, or recommended free-text answer) and continue after auto-reply." : "") + (ocPermission.mode === "readonly" ? "\n\nPermission mode: READ-ONLY. Only read-only and explicitly allowed tools are exposed; do not attempt file edits, shell writes, or unlisted write tools—describe proposed changes instead." : "") + (ocDeniedTools.length ? `\n\nDisabled tools this turn: ${ocDeniedTools.slice(0, 30).join(", ")}${ocDeniedTools.length > 30 ? ` (+${ocDeniedTools.length - 30} more)` : ""}. Never bypass them via bridge_batch, shell, or other tools; state what you would have done.` : "");
+    const ocPermissionNote = (ocPermission.mode === "fullAuto" ? "\n\nPermission mode: FULL-AUTO (unattended). Tool calls are pre-approved except explicit ask/deny rules. User questions (vscode_askQuestions / bridge_ask_user) auto-resolve to your recommended answer without prompting: prefer deciding autonomously, and if you must ask, include exactly one genuine recommendation (recommended: true / recommended_option_id + brief reason, or recommended free-text answer) and continue after auto-reply." : "") + (ocPermission.mode === "readonly" ? "\n\nPermission mode: READ-ONLY. Read-only tools, user clarification tools (bridge_ask_user / vscode_askQuestions), and explicitly allowed tools remain available; do not attempt file edits, shell writes, or unlisted write tools—describe proposed changes instead." : "") + (ocDeniedTools.length ? `\n\nDisabled tools this turn: ${ocDeniedTools.slice(0, 30).join(", ")}${ocDeniedTools.length > 30 ? ` (+${ocDeniedTools.length - 30} more)` : ""}. Never bypass them via bridge_batch, shell, or other tools; state what you would have done.` : "");
     const ocHasSkydiveRef = Array.isArray(request?.references) && request.references.some((r) => {
       const nm = String(r?.name || r?.id || "");
       return nm.startsWith("ocfb-voice-ctx-") || nm.includes("Skydive") || nm.includes("实时画面");
     });
-    const chatControlTools = codeWorktree ? [] : textMerge ? BRIDGE_TOOL_DEFINITIONS.filter((tool) => NATIVE_READ_MEMORY_TOOL_NAMES.has(tool.name)).map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema })) : BRIDGE_TOOL_DEFINITIONS.filter((tool) => !toolRoot ? MEMORY_TOOL_NAMES.has(tool.name) || tool.name === "send_notification" || tool.name === "allde_control" || tool.name === "allde_ai_chat" : CHAT_BRIDGE_CONTROL_TOOL_NAMES.has(tool.name)).filter((tool) => !backgroundRun || !PARALLEL_BACKGROUND_EXCLUDED_TOOL_NAMES.has(tool.name)).filter((tool) => (!bpHiddenStepTools || !bpHiddenStepTools.has(tool.name)) && !ocFbShouldStripTool(tool.name)).map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema, ...(tool.name === "allde_control" || tool.name === "allde_ai_chat" || (ocHasSkydiveRef && tool.name.startsWith("desktop_")) ? { alwaysLoad: true } : {}) })).filter((tool) => !allDePickerDisabled(tool.name));
+    const chatControlTools = codeWorktree ? [] : textMerge ? BRIDGE_TOOL_DEFINITIONS.filter((tool) => NATIVE_READ_MEMORY_TOOL_NAMES.has(tool.name)).map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema })) : BRIDGE_TOOL_DEFINITIONS.filter((tool) => !toolRoot ? MEMORY_TOOL_NAMES.has(tool.name) || tool.name === "bridge_ask_user" || tool.name === "list_skills" || tool.name === "set_todos" || tool.name === "report_progress" || tool.name === "send_notification" || tool.name === "allde_control" || tool.name === "allde_ai_chat" : CHAT_BRIDGE_CONTROL_TOOL_NAMES.has(tool.name)).filter((tool) => !backgroundRun || !PARALLEL_BACKGROUND_EXCLUDED_TOOL_NAMES.has(tool.name)).filter((tool) => (!bpHiddenStepTools || !bpHiddenStepTools.has(tool.name)) && !ocFbShouldStripTool(tool.name)).map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema, ...(tool.name === "allde_control" || tool.name === "allde_ai_chat" || (ocHasSkydiveRef && tool.name.startsWith("desktop_")) ? { alwaysLoad: true } : {}) })).filter((tool) => !allDePickerDisabled(tool.name));
     // Only the agent host knows the final tool catalog, including its injected tools.
     const resumedCheckpoint = loadedCheckpoint;
     let checkpointAccepted = false;
@@ -5606,7 +5606,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
             if (allowedTools.includes(tName) || ocSubagentExtraTools.includes(tName) || !ocInternalSet.has(tName)) continue;
             if (Array.isArray(ocCustomCommandInfo?.tools) && ocCustomCommandInfo.tools.length && !ocCustomCommandInfo.tools.includes(tName)) continue;
             const verdict = tName === "bridge_batch"
-              ? { decision: ocPermission.mode === "readonly" ? "deny" : "allow" }
+              ? { decision: "allow" }
               : resolveOcChatToolPermission(ocPermission, tName, { mcp: false, custom: false, background: false, isolated: false });
             if (verdict.decision === "deny") continue;
             if (ocAgentHostSet.has(tName) && (verdict.decision === "ask" || tName === "apply_patch" && verdict.source !== "tool") && !ocApproveTools.includes(tName)) {
@@ -5965,19 +5965,17 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
             if (phase === "start") {
               const startItem = { type: "tool_call", data: { id: cid, call_id: cid, name: hName, arguments: baseArgs, raw_input: baseArgs } };
               try { surfaceTurn?.onTrace?.(startItem); } catch {}
-              if (!bpTurn) {
-                pushNativeToolCard(stream, startItem, toolInputs, useAllDeStyle, wsUri);
-                ocEmitToolReferences(startItem);
-              }
+              pushNativeToolCard(stream, startItem, toolInputs, useAllDeStyle, wsUri);
+              ocEmitToolReferences(startItem);
             } else if (phase === "output") {
-              if (!bpTurn) pushNativeToolCard(stream, { type: "tool_output_delta", data: { id: cid, name: hName, text: String(ht.output || "") } }, toolInputs, useAllDeStyle, wsUri);
+              pushNativeToolCard(stream, { type: "tool_output_delta", data: { id: cid, name: hName, text: String(ht.output || "") } }, toolInputs, useAllDeStyle, wsUri);
             } else {
               if (!toolInputs.has(cid)) {
                 const callItem = { type: "tool_call", data: { id: cid, call_id: cid, name: hName, arguments: baseArgs, raw_input: baseArgs } };
                 toolHistory.accept(callItem);
                 if (!ocIsFloatBallTemp) ocTurnChanges.noteToolCall(callItem, wsUri);
                 try { surfaceTurn?.onTrace?.(callItem); } catch {}
-                if (!bpTurn) pushNativeToolCard(stream, callItem, toolInputs, useAllDeStyle, wsUri);
+                pushNativeToolCard(stream, callItem, toolInputs, useAllDeStyle, wsUri);
               }
               const outTxt = typeof ht.output === "string" ? ht.output : "";
               const fmtOut = (bare === "bash" || bare === "sh" || bare === "terminal") && outTxt && !outTxt.includes("--- OUTPUT BEGIN ---")
@@ -5986,9 +5984,9 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
               const doneItem = { type: "tool_result", data: { id: cid, call_id: cid, name: hName, arguments: JSON.stringify(baseArgs), raw_input: baseArgs, text: fmtOut, output: fmtOut, isError: Boolean(ht.is_error), is_error: Boolean(ht.is_error), duration_ms: typeof ht.duration_ms === "number" ? ht.duration_ms : void 0 } };
               toolHistory.accept(doneItem);
               try { surfaceTurn?.onTrace?.(doneItem); } catch {}
-              if (!bpTurn) pushNativeToolCard(stream, doneItem, toolInputs, useAllDeStyle, wsUri);
+              pushNativeToolCard(stream, doneItem, toolInputs, useAllDeStyle, wsUri);
               if (!ocIsFloatBallTemp) ocTurnChanges.noteReportedTool(doneItem, wsUri);
-              if (!bpTurn) ocEmitToolReferences(doneItem);
+              ocEmitToolReferences(doneItem);
             }
           }
           ocDutyLiveEntry._hostSeq = seq;
@@ -6006,14 +6004,12 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           toolHistory.accept(item);
           if (!ocIsFloatBallTemp) ocTurnChanges.noteToolCall(item, ocEffectiveWorkspaceUri());
           try { surfaceTurn?.onTrace?.(item); } catch {}
-          if (!bpTurn) {
-            pushNativeToolCard(stream, item, toolInputs, useAllDeStyle, ocEffectiveWorkspaceUri());
-            ocEmitToolReferences(item);
-          }
+          pushNativeToolCard(stream, item, toolInputs, useAllDeStyle, ocEffectiveWorkspaceUri());
+          ocEmitToolReferences(item);
           ocDutyDirectTools.set(callId, { id: callId, name: toolName, arguments: argsJson });
         },
         onToolOutput: (callId, toolName, _toolArgs, liveOut) => {
-          if (token.isCancellationRequested || !liveOut || bpTurn) return;
+          if (token.isCancellationRequested || !liveOut) return;
           const item = { type: "tool_output_delta", data: { id: callId, name: toolName, text: String(liveOut) } };
           pushNativeToolCard(stream, item, toolInputs, useAllDeStyle, ocEffectiveWorkspaceUri());
         },
@@ -6029,12 +6025,12 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           const item = { type: "tool_result", data: { id: callId, call_id: callId, name: toolName, arguments: argsJson, raw_input: safeArgs, text: textStr, output: textStr, isError: Boolean(isErr), is_error: Boolean(isErr), duration_ms: durationMs } };
           toolHistory.accept(item);
           try { surfaceTurn?.onTrace?.(item); } catch {}
-          if (!bpTurn) pushNativeToolCard(stream, item, toolInputs, useAllDeStyle, wsUri);
+          pushNativeToolCard(stream, item, toolInputs, useAllDeStyle, wsUri);
           const rec = ocDutyDirectTools.get(callId);
           if (rec) rec.output = String(outStr ?? "").slice(0, 8e3);
           markNextThinkingStart();
           if (!ocIsFloatBallTemp) ocTurnChanges.noteReportedTool(item, wsUri);
-          if (!bpTurn) ocEmitToolReferences(item);
+          ocEmitToolReferences(item);
         }
       } : null;
       if (ocDutyLiveEntry) {
@@ -6291,7 +6287,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           return;
         }
         if (item.type === "model_thinking_delta") {
-          if (token.isCancellationRequested || bpTurn) return;
+          if (token.isCancellationRequested) return;
           const reasoning = dataRecord(item).content;
           if (typeof reasoning === "string" && reasoning) {
             ocDutyLiveEntry?.flushStream?.();
@@ -6371,7 +6367,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         }
         // dsh-subagents: 子代理运行卡片（运行中实时输出、用时、token、完成/停止/失败）
         if (typeof item.type === "string" && item.type.startsWith("subagent_")) {
-          if (!bpTurn) ocSubagentTrace(ocSubagentRuns, stream, item, useAllDeStyle, () => token.isCancellationRequested);
+          ocSubagentTrace(ocSubagentRuns, stream, item, useAllDeStyle, () => token.isCancellationRequested);
           return;
         }
         if (item.type === "tool_call_delta" || item.type === "tool_output_delta") {
@@ -6382,11 +6378,11 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           if (item.type === "tool_call_delta") {
             ocDutyLiveEntry?.flushStream?.();
             closeOpenThinking();
-            if (!bpTurn && ocLmToolNames.has(deltaToolName) && deltaCallId && !announcedLmStreamTools.has(deltaCallId)) {
+            if (ocLmToolNames.has(deltaToolName) && deltaCallId && !announcedLmStreamTools.has(deltaCallId)) {
               announcedLmStreamTools.add(deltaCallId);
             }
           }
-          if (!bpTurn && (customPresentationToolNames.has(deltaToolName) || OC_SUBAGENT_TOOL_CARD_NAMES.has(deltaToolName) || presentationKind(deltaToolName) === "search")) {
+          if (customPresentationToolNames.has(deltaToolName) || OC_SUBAGENT_TOOL_CARD_NAMES.has(deltaToolName) || presentationKind(deltaToolName) === "search") {
             pushNativeToolCard(stream, item, toolInputs, useAllDeStyle, ocEffectiveWorkspaceUri());
           }
           return;
@@ -6406,12 +6402,10 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           markNextThinkingStart();
           if (!ocIsFloatBallTemp) ocTurnChanges.noteReportedTool(item, ocEffectiveWorkspaceUri());
         }
-        if (!bpTurn) {
-          if (customPresentationToolNames.has(String(itemData.name ?? "")) || OC_SUBAGENT_TOOL_CARD_NAMES.has(String(itemData.name ?? "")) || presentationKind(String(itemData.name ?? "")) !== "generic") {
-            pushNativeToolCard(stream, item, toolInputs, useAllDeStyle, ocEffectiveWorkspaceUri());
-          }
-          ocEmitToolReferences(item);
+        if (customPresentationToolNames.has(String(itemData.name ?? "")) || OC_SUBAGENT_TOOL_CARD_NAMES.has(String(itemData.name ?? "")) || presentationKind(String(itemData.name ?? "")) !== "generic") {
+          pushNativeToolCard(stream, item, toolInputs, useAllDeStyle, ocEffectiveWorkspaceUri());
         }
+        ocEmitToolReferences(item);
       }, persistCheckpoint, {
         subagentRefs: {
           parent:{vendor:selectedVendor || "allde",id:selectedProviderModelId},
@@ -7925,20 +7919,6 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         const baseBp = stream;
         stream = new Proxy({}, {
           get(_, k) {
-            if (k === "progress" || k === "reference") return () => {};
-            if (k === "push") return (part) => {
-              if (!part) return;
-              if (
-                part instanceof vscode19.ChatResponseThinkingProgressPart ||
-                part instanceof vscode19.ChatToolInvocationPart ||
-                part.kind === "thinking" ||
-                part.kind === "progressMessage" ||
-                part.kind === "reference"
-              ) {
-                return;
-              }
-              return baseBp.push(part);
-            };
             if (k === "markdown") return (val) => {
               const chunk = typeof val === "string" ? val : (val?.value ?? "");
               bpEmittedMarkdown += chunk;

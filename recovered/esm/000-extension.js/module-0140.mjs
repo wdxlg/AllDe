@@ -436,8 +436,8 @@ var OC_PERMISSION_CATEGORY_TOOL_NAMES = {
 // 不设权限的辅助工具：读取已运行命令的输出、等待、向用户提问；
 // 以及三种模式下本来就都是允许、无副作用的内部工具（读取文件、搜索与列目录、诊断与 LSP、读取记忆与技能、任务卡与计划）——
 // 这些类别已从「权限」›「更多」移除，始终允许，已保存的旧类别 / 单工具设置被忽略。
-var OC_PERMISSION_FREE_TOOL_NAMES = ["read_files", "read_image", "present_files", "find_files", "search_files", "list_directory", "get_diagnostics", "lsp", "bridge_memory_recall", "bridge_memory_search", "bridge_memory_status", "bridge_memory_digest", "list_skills", "bridge_search_sessions", "list_workspace_tasks", "set_todos", "report_progress", SEND_NOTIFICATION_TOOL_NAME];
-var OC_PERMISSION_ALWAYS_ALLOWED = /* @__PURE__ */ new Set(["get_command_output", "wait", "bridge_ask_user", ALLDE_CONTROL_TOOL_NAME, ALLDE_AI_CHAT_TOOL_NAME, ...OC_PERMISSION_FREE_TOOL_NAMES]);
+var OC_PERMISSION_FREE_TOOL_NAMES = ["read_files", "read_image", "present_files", "find_files", "search_files", "list_directory", "get_diagnostics", "lsp", "bridge_memory_recall", "bridge_memory_search", "bridge_memory_status", "bridge_memory_digest", "list_skills", "bridge_search_sessions", "list_workspace_tasks", "set_todos", "report_progress", SEND_NOTIFICATION_TOOL_NAME, "skill", "tool_search", "tool_describe", "web_search", "web_fetch"];
+var OC_PERMISSION_ALWAYS_ALLOWED = /* @__PURE__ */ new Set(["get_command_output", "wait", "bridge_ask_user", "ask_user", "vscode_askQuestions", "copilot_askQuestions", ALLDE_CONTROL_TOOL_NAME, ALLDE_AI_CHAT_TOOL_NAME, ...OC_PERMISSION_FREE_TOOL_NAMES]);
 // 各模式下「跟随模式」的默认决策；"own" = 按自定义工具定义文件自己的 confirm 设置
 var OC_PERMISSION_MODE_DEFAULTS = {
   ask: { danger: "ask", terminal: "ask", edit: "ask", screen: "allow", desktop: "ask", memoryWrite: "allow", collab: "allow", mcpConfig: "ask", alldeControl: "ask", alldeSensitive: "ask", custom: "own", mcp: "ask", worktreeEdit: "allow", other: "allow" },

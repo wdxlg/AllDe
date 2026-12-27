@@ -1009,6 +1009,10 @@ var BridgeManager = class {
         cts.dispose();
       }
       const raw = (result?.content ?? []).map((part) => typeof part?.value === "string" ? part.value : "").join("");
+      if (result?.toolResultError || /^Tool execution denied:/i.test(raw.trim())) {
+        const reasonText = raw.trim() || String(result?.toolResultError || "提问工具调用被拒绝");
+        return { text: reasonText, isError: true, status: "denied" };
+      }
       let answers = {};
       try {
         const response = JSON.parse(raw);
