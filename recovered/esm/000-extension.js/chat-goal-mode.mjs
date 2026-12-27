@@ -38,7 +38,7 @@ function stepsEqual(a, b) {
   return true;
 }
 
-function fallbackSessionTaskSteps(chatTaskBridge, sessionResource) {
+function fallbackSessionTaskSteps(chatTaskBridge, sessionResource, goalStatus) {
   const store = chatTaskBridge?.dispatcher?.taskStore;
   const tasks = store?.tasks;
   if (!(tasks instanceof Map) || !sessionResource) return null;
@@ -52,6 +52,12 @@ function fallbackSessionTaskSteps(chatTaskBridge, sessionResource) {
   if (!best) return null;
   const steps = sanitizeGoalSteps(best.todos);
   if (!steps.length) return null;
+  // Never let a completed milestone sub-task card masquerade as N/N overall Goal progress
+  // while the Goal itself is still active, paused, or blocked.
+  if (goalStatus !== 'completed' &&
+      (best.lifecycle === 'completed' || steps.every(s => s.status === 'completed'))) {
+    return null;
+  }
   return {
     taskTitle: typeof best.title === 'string' && best.title !== '当前任务' ? best.title.trim().slice(0, 160) : '',
     steps
@@ -108,7 +114,7 @@ export function installChatGoals(context, api, chatTaskBridge) {
     const objective = String(state.objective || '').trim();
     const origin = objective ? '' : stripAttachedContext(state.origin || '');
     const ownSteps = sanitizeGoalSteps(state.steps);
-    const fallback = !ownSteps.length ? fallbackSessionTaskSteps(chatTaskBridge, id) : null;
+    const fallback = !ownSteps.length ? fallbackSessionTaskSteps(chatTaskBridge, id, state.status) : null;
     const steps = ownSteps.length ? ownSteps : (fallback?.steps || []);
     const taskTitle = String(state.taskTitle || fallback?.taskTitle || '').trim();
     return {

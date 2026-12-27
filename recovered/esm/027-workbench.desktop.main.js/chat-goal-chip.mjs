@@ -64,6 +64,7 @@ const GOAL_CHIP_CSS = `
 .allde-goal-details .agd-task-title{flex:1;min-width:0;font-size:12px;font-weight:600;color:var(--vscode-foreground);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .allde-goal-details .agd-task-count{flex:none;font-size:11.5px;font-variant-numeric:tabular-nums;color:var(--vscode-descriptionForeground)}
 .allde-goal-details .agd-task-count.ok{color:var(--vscode-charts-green,#3fb950);font-weight:600}
+.allde-goal-details .agd-task-count.warn{color:var(--vscode-editorWarning-foreground,#cca700);font-weight:600}
 .allde-goal-details .agd-meter-wrap{flex:none;padding:0 4px}
 .allde-goal-details .agd-meter{display:block;width:100%;height:4px;overflow:visible}
 .allde-goal-details .agd-steps{display:flex;flex-direction:column;gap:1px}
@@ -167,7 +168,9 @@ export function formatGoalChipPresentation(state) {
   const steps = normalizeDisplaySteps(state.steps);
   const completedSteps = steps.filter(s => s.status === 'completed').length;
   const totalSteps = steps.length;
-  const stepCountTag = totalSteps > 0 ? ` ${completedSteps}/${totalSteps}` : '';
+  const allStepsCompleted = totalSteps > 0 && completedSteps === totalSteps;
+  const unverifiedAllDone = status !== 'completed' && allStepsCompleted;
+  const stepCountTag = totalSteps > 0 ? (unverifiedAllDone ? ' · 待验收' : ` ${completedSteps}/${totalSteps}`) : '';
   const glyph = { paused: 'debug-pause', completed: 'check', blocked: 'circle-slash' }[status] || 'target';
   const tone = status === 'completed' ? 'ok' : (status === 'paused' || status === 'blocked' ? 'warn' : 'active');
 
@@ -194,7 +197,7 @@ export function formatGoalChipPresentation(state) {
 
   const reasonLabel = status === 'completed' ? '验收依据' : status === 'blocked' ? '受阻原因' : status === 'paused' ? '暂停说明' : '说明';
   const taskTitle = String(state.taskTitle || '').trim() || '整体任务';
-  const ratio = totalSteps > 0 ? completedSteps / totalSteps : null;
+  const ratio = totalSteps > 0 ? (unverifiedAllDone ? 0.9 : completedSteps / totalSteps) : null;
 
   const bodyLines = [`状态：${statusBadge}${statusSubtitle ? `（${statusSubtitle}）` : ''}`];
   if (objective) bodyLines.push(`目标：${objective}`);
@@ -202,7 +205,8 @@ export function formatGoalChipPresentation(state) {
   if (reason && (status !== 'active' || !objective)) bodyLines.push(`${reasonLabel}：${reason}`);
   if (totalSteps > 0) {
     const stepLines = steps.map((s, idx) => `${idx + 1}. [${s.status === 'completed' ? '✓' : s.status === 'in_progress' ? '进行中' : '待办'}] ${s.title}`);
-    bodyLines.push(`${taskTitle}（${completedSteps}/${totalSteps}）：\n${stepLines.join('\n')}`);
+    const progressLabel = unverifiedAllDone ? `${completedSteps}/${totalSteps}，总目标尚未验收` : `${completedSteps}/${totalSteps}`;
+    bodyLines.push(`${taskTitle}（${progressLabel}）：\n${stepLines.join('\n')}`);
   }
 
   return {
@@ -221,6 +225,7 @@ export function formatGoalChipPresentation(state) {
     completedSteps,
     totalSteps,
     ratio,
+    unverifiedAllDone,
     pending: Boolean(state.pending),
     resumable: status === 'paused',
     tooltip: bodyLines.join('\n\n')
@@ -298,17 +303,25 @@ export function renderGoalHoverDetails(doc, box, view, actions = {}) {
   taskHead.appendChild(el(doc, 'span', 'agd-task-icon codicon codicon-checklist'));
   taskHead.appendChild(el(doc, 'span', 'agd-task-title', view.taskTitle || '整体任务'));
   if (view.totalSteps > 0) {
-    const allDone = view.completedSteps === view.totalSteps;
-    taskHead.appendChild(el(doc, 'span', `agd-task-count${allDone ? ' ok' : ''}`, `${view.completedSteps} / ${view.totalSteps}`));
+    const allDone = view.status === 'completed' && view.completedSteps === view.totalSteps;
+    const countCls = allDone ? ' ok' : (view.unverifiedAllDone ? ' warn' : '');
+    const countText = view.unverifiedAllDone
+      ? `${view.completedSteps} / ${view.totalSteps} · 未验收`
+      : `${view.completedSteps} / ${view.totalSteps}`;
+    taskHead.appendChild(el(doc, 'span', `agd-task-count${countCls}`, countText));
   }
   taskSec.appendChild(taskHead);
 
   if (view.totalSteps > 0) {
-    const barSvg = meter(doc, view.ratio, view.tone === 'ok' || view.completedSteps === view.totalSteps ? 'ok' : view.tone, 'agd-meter', 320, 4);
+    const meterTone = view.status === 'completed' ? 'ok' : (view.unverifiedAllDone ? 'warn' : view.tone);
+    const barSvg = meter(doc, view.ratio, meterTone, 'agd-meter', 320, 4);
     if (barSvg) {
       const wrap = el(doc, 'div', 'agd-meter-wrap');
       wrap.appendChild(barSvg);
       taskSec.appendChild(wrap);
+    }
+    if (view.unverifiedAllDone) {
+      taskSec.appendChild(el(doc, 'div', 'agd-reason warn', '所有步骤均已勾选，但总目标尚未验收完成；继续对话时将要求校正未完成项或正式验收。'));
     }
     const list = el(doc, 'div', 'agd-steps');
     view.steps.forEach((step, idx) => {
@@ -428,7 +441,8 @@ export function createGoalChip(container, commands, registry, hoverService) {
     chip.classList.add(`tone-${view.tone}`);
     icon.className = `agc-icon codicon codicon-${view.glyph}`;
     if (view.totalSteps > 0 && view.ratio !== null) {
-      const m = meter(doc, view.ratio, view.tone === 'ok' || view.completedSteps === view.totalSteps ? 'ok' : view.tone, 'agc-meter', 22, 4);
+      const meterTone = view.status === 'completed' ? 'ok' : (view.unverifiedAllDone ? 'warn' : view.tone);
+      const m = meter(doc, view.ratio, meterTone, 'agc-meter', 22, 4);
       if (m) visHost.appendChild(m);
     }
     if (labelEl.textContent !== view.label) labelEl.textContent = view.label;
