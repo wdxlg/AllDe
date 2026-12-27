@@ -3425,7 +3425,8 @@ var ChatListItemRenderer = class extends Disposable {
         footerUsage && typeof footerUsage === "object" ? footerUsage.durationMs : (isResponseVM(element) ? element.result?.metadata?.durationMs : void 0)
       );
       const tokenStatsHover = templateData.responseTokenStatsHover;
-      if (!tokenStats) {
+      const hasAllDeUsagePill = !!(footerUsage && typeof footerUsage === "object" && (allDeHasReportedTokens(footerUsage) || (!footerUsage.duty && (footerUsage.costTracked || allDeHasCost(footerUsage.cost)))));
+      if (!tokenStats || hasAllDeUsagePill) {
         tokenStatsHover.clear();
       } else if (tokenStatsHover.value) {
         tokenStatsHover.value.update(tokenStats);

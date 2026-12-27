@@ -37,6 +37,10 @@ var HoverWidget2 = class extends Widget {
     this._isLocked = false;
     this._enableFocusTraps = false;
     this._addedFocusTrap = false;
+    this._isLayouting = false;
+    this._lastObservedW = -1;
+    this._lastObservedH = -1;
+    this._contentsElement = null;
     this._maxHeightRatioRelativeToWindow = 0.5;
     this._onDispose = this._register(new Emitter());
     this._onRequestLayout = this._register(new Emitter());
@@ -96,7 +100,15 @@ var HoverWidget2 = class extends Widget {
     } else if (isHTMLElement(options3.content)) {
       contentsElement.appendChild(options3.content);
       contentsElement.classList.add("html-hover-contents");
-      const resizeObserver = new ResizeObserver(() => {
+      this._contentsElement = contentsElement;
+      const resizeObserver = new ResizeObserver((entries) => {
+        if (this._isDisposed || this._isLayouting) return;
+        const rect = entries?.[0]?.contentRect ?? contentsElement.getBoundingClientRect();
+        const w = Math.round(rect.width);
+        const h = Math.round(rect.height);
+        if (Math.abs(w - this._lastObservedW) < 2 && Math.abs(h - this._lastObservedH) < 2) return;
+        this._lastObservedW = w;
+        this._lastObservedH = h;
         this.layout();
         this._onRequestLayout.fire();
       });
@@ -283,6 +295,9 @@ var HoverWidget2 = class extends Widget {
     this.addFocusTrap();
   }
   layout() {
+    if (this._isLayouting || this._isDisposed) return;
+    this._isLayouting = true;
+    try {
     this._mouseTracker?.suppressPendingMouseOut();
     if (this._lockMouseTracker !== this._mouseTracker) {
       this._lockMouseTracker?.suppressPendingMouseOut();
@@ -361,6 +376,14 @@ var HoverWidget2 = class extends Widget {
       this.setHoverPointerPosition(targetRect);
     }
     this._hover.onContentsChanged();
+    if (this._contentsElement) {
+      const rect = this._contentsElement.getBoundingClientRect();
+      this._lastObservedW = Math.round(rect.width);
+      this._lastObservedH = Math.round(rect.height);
+    }
+    } finally {
+      this._isLayouting = false;
+    }
   }
   computeXCordinate(target) {
     const hoverWidth = this._hover.containerDomNode.clientWidth + 2 /* HoverBorderWidth */;
@@ -448,7 +471,7 @@ var HoverWidget2 = class extends Widget {
           this._hoverPosition = 2 /* BELOW */;
         }
       }
-      if (target.left - this._hover.containerDomNode.clientWidth - hoverPointerOffset <= this._targetDocumentElement.clientLeft) {
+      if (this._hoverPosition === 0 /* LEFT */ && target.left - this._hover.containerDomNode.clientWidth - hoverPointerOffset <= this._targetDocumentElement.clientLeft) {
         this._hoverPosition = 1 /* RIGHT */;
       }
     }
@@ -458,25 +481,28 @@ var HoverWidget2 = class extends Widget {
       return;
     }
     const hoverPointerOffset = this._hoverPointer ? 3 /* PointerSize */ : 0;
+    const roomAbove = Math.max(0, target.top - hoverPointerOffset);
+    const roomBelow = Math.max(0, this._targetWindow.innerHeight - target.bottom - hoverPointerOffset);
+    const hoverHeight = Math.max(this._hover.containerDomNode.offsetHeight, this._hover.containerDomNode.clientHeight);
     if (this._hoverPosition === 3 /* ABOVE */) {
-      if (target.top - this._hover.containerDomNode.clientHeight - hoverPointerOffset < 0) {
+      if (hoverHeight > roomAbove && roomBelow > roomAbove) {
         this._hoverPosition = 2 /* BELOW */;
       }
     } else if (this._hoverPosition === 2 /* BELOW */) {
-      if (target.bottom + this._hover.containerDomNode.offsetHeight + hoverPointerOffset > this._targetWindow.innerHeight) {
+      if (hoverHeight > roomBelow && roomAbove > roomBelow) {
         this._hoverPosition = 3 /* ABOVE */;
       }
     }
   }
   adjustHoverMaxHeight(target) {
     let maxHeight = this._targetWindow.innerHeight * this._maxHeightRatioRelativeToWindow;
-    if (this._forcePosition) {
-      const padding = (this._hoverPointer ? 3 /* PointerSize */ : 0) + 2 /* HoverBorderWidth */;
-      if (this._hoverPosition === 3 /* ABOVE */) {
-        maxHeight = Math.min(maxHeight, target.top - padding);
-      } else if (this._hoverPosition === 2 /* BELOW */) {
-        maxHeight = Math.min(maxHeight, this._targetWindow.innerHeight - target.bottom - padding);
-      }
+    const padding = (this._hoverPointer ? 3 /* PointerSize */ : 0) + 2 /* HoverBorderWidth */ + 6;
+    if (this._hoverPosition === 3 /* ABOVE */) {
+      const avail = target.top - padding;
+      if (avail > 0) maxHeight = Math.min(maxHeight, this._forcePosition ? avail : Math.max(120, avail));
+    } else if (this._hoverPosition === 2 /* BELOW */) {
+      const avail = this._targetWindow.innerHeight - target.bottom - padding;
+      if (avail > 0) maxHeight = Math.min(maxHeight, this._forcePosition ? avail : Math.max(120, avail));
     }
     this._hover.containerDomNode.style.maxHeight = "";
     const heightOutsideContents = this._hover.containerDomNode.offsetHeight - this._hover.contentsDomNode.offsetHeight;
