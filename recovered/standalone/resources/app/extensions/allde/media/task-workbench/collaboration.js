@@ -223,7 +223,45 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     if(cvNodeQuery){const q=cvNodeQuery.toLowerCase();return [m.name,roleName(m.roleId),shortModel(m),m.goal].some(s=>String(s||'').toLowerCase().includes(q));}
     return true;
   }
-  function canvasSig(){const list=canvasNodes(),busy=data.team?.busy;return JSON.stringify([list.map(m=>[m.id,avatarUrl(m.id).length,avatarUrl(m.id).slice(-32),m.name,m.enabled,m.kind,m.temporary,m.roleId,m.model,m.model?modelName(m.model):'',customized(m)]),members().length?1:0,team().nodes,team().copies||null,localPos,team().edges,team().settings,subs().map(s=>[s.id,s.parentId,s.name,s.status,s.task]),busy?[busy.memberId,busy.subId,busy.memberIds||null]:null,(data.tasks||[]).filter(t=>t.status==='running').map(t=>[t.id,chatTaskOwner(t.id)]),(data.roles||[]).map(r=>[r.id,r.name]),linkFrom,selectedEdge,[...selection],[...pendingLinks],wire?[wire.id,wire.side,wire.lift]:null,portsSig(),cvNodeQuery,cvNodeFilter,window.__ocLiveMeta?.sig||'']);}
+  function memberAskItem(m){
+    const pends=Array.isArray(data?.team?.pendingInteractions)?data.team.pendingInteractions:[];
+    const busy=data?.team?.busy;
+    const match=pends.find(p=>p&&(p.memberId===m.id||p.memberId===m.memberId||p.channel==='dm:'+m.id||p.channel==='dm:'+m.memberId||(!p.memberId&&busyIs(busy,m)&&String(p.channel||'group')===String(busy?.channel||'group'))));
+    if(match)return match;
+    const fups=data?.team?.memberFollowUps||{};
+    const f=fups[m.id]||fups[m.memberId]||null;
+    if(f&&f.text&&!busyIs(busy,m))return {kind:'followup',channel:f.channel||('dm:'+m.id),text:f.text,fullText:f.fullText||f.text,memberId:m.id,memberName:m.name};
+    return null;
+  }
+  function openMemberAsk(m,item,anchor){
+    const UC=window.AllDeUnifiedCanvas;
+    const targetCh=item?.channel||('dm:'+m.id);
+    if(!UC?.openNodeAskPopover){openChat(targetCh);return;}
+    UC.openNodeAskPopover({
+      anchor,
+      nodeName:m.name,
+      item,
+      onSubmitQuestion:async({nativeAnswers,brokerAnswers})=>{
+        await act('teamRespondInteraction',{source:item.source||'broker',interactionId:item.id,sessionResource:item.sessionResource||'',channel:targetCh,allow:true,answers:nativeAnswers,payload:{answers:brokerAnswers}});
+        notice(`已回答「${m.name}」的提问`);
+      },
+      onSkipQuestion:async()=>{
+        await act('teamRespondInteraction',{source:item.source||'broker',interactionId:item.id,sessionResource:item.sessionResource||'',channel:targetCh,allow:false,payload:{skipped:true}});
+        notice(`已跳过「${m.name}」的提问`);
+      },
+      onConfirm:async({allow,decision,option})=>{
+        await act('teamRespondInteraction',{source:item.source||'broker',interactionId:item.id,sessionResource:item.sessionResource||'',channel:targetCh,allow:allow!==false,...(typeof option==='string'?{option}:{}),payload:{decision:decision||(allow!==false?'allow_once':'deny')}});
+        notice(allow!==false?`已确认「${m.name}」的请求`:`已拒绝「${m.name}」的请求`);
+      },
+      onReply:async({text})=>{
+        const prefix=targetCh&&!targetCh.startsWith('dm:')?`@${m.name} `:'';
+        await act('teamSend',{channel:targetCh,text:prefix+text});
+        notice(`已回复「${m.name}」`);
+      },
+      onOpenChat:()=>openChat(targetCh)
+    });
+  }
+  function canvasSig(){const list=canvasNodes(),busy=data.team?.busy;return JSON.stringify([list.map(m=>[m.id,avatarUrl(m.id).length,avatarUrl(m.id).slice(-32),m.name,m.enabled,m.kind,m.temporary,m.roleId,m.model,m.model?modelName(m.model):'',customized(m)]),members().length?1:0,team().nodes,team().copies||null,localPos,team().edges,team().settings,subs().map(s=>[s.id,s.parentId,s.name,s.status,s.task]),busy?[busy.memberId,busy.subId,busy.memberIds||null]:null,(data.team?.pendingInteractions||[]).map(p=>[p.id,p.kind,p.memberId,p.channel,p.title,p.questions?.[0]?.title||p.questions?.[0]?.question||'']),data.team?.memberFollowUps||null,(data.tasks||[]).filter(t=>t.status==='running').map(t=>[t.id,chatTaskOwner(t.id)]),(data.roles||[]).map(r=>[r.id,r.name]),linkFrom,selectedEdge,[...selection],[...pendingLinks],wire?[wire.id,wire.side,wire.lift]:null,portsSig(),cvNodeQuery,cvNodeFilter,window.__ocLiveMeta?.sig||'']);}
   // collab-style: 画布动效——新节点缩放淡入、删除的节点淡出（只在同一项目内），连线流动层在节点下面
   const NODE_R=4,enterNodes=makeEnter();let fxWs=null,fxEdges=null;
   function fxLayer(id){let g=$(id);if(!g){g=svg('g',{id,class:id,'aria-hidden':'true'});$('tc-world').insertBefore(g,$('tc-nodes'));}return g;}
@@ -255,8 +293,21 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
       const nInst=nodeKeysOf(m.memberId).length;
       const cardTip=`${m.name}\n${roleName(m.roleId)} · ${modelText}`+(nInst>1?`\n画布上有 ${nInst} 个「${m.name}」节点：各自独立连线；改名字/岗位/模型/启用会同步到每一个，删除只删这一个`:'');
       const ro=isMemberReadOnly(m);
-      const stTxt=!m.enabled?'已停用':(speaking?'发言中':working?'执行任务':queued?'排队中':ro?'只读':'');
-      const tone=!m.enabled?'idle':speaking?'done':working?'running':queued?'queued':'idle';
+      const askItem=m.enabled?memberAskItem(m):null;
+      const askBanner=askItem?(()=>{
+        const isConfirm=askItem.kind==='confirm'||askItem.kind==='tool'||askItem.kind==='elicitation';
+        const isFollow=askItem.kind==='followup';
+        const qTxt=String(askItem.questions?.[0]?.title||askItem.questions?.[0]?.question||askItem.text||askItem.title||(isConfirm?'等待你的审批确认':'等待你的回答')).replace(/\s+/g,' ').trim();
+        return {
+          kind:isFollow?'followup':(isConfirm?'confirm':'question'),
+          badge:isConfirm?'审批':'回答',
+          text:qTxt,
+          tip:`${m.name} · ${isConfirm?'待审批':isFollow?'反问':'待回答'}\n${qTxt}\n点击直接在此回答`,
+          onOpen:anchor=>openMemberAsk(m,askItem,anchor)
+        };
+      })():null;
+      const stTxt=!m.enabled?'已停用':(askBanner?(askBanner.kind==='confirm'?'待审批':askBanner.kind==='followup'?'反问':'待回答'):speaking?'发言中':working?'执行任务':queued?'排队中':ro?'只读':'');
+      const tone=!m.enabled?'idle':askBanner?'ask':speaking?'done':working?'running':queued?'queued':'idle';
       const rows=portRows(m.id);
       const liveMeta=window.__ocLiveMeta?.get?.(m.id,m.name)||window.__ocLiveMeta?.get?.(m.memberId,m.name)||null;
       const runTask=(data.tasks||[]).find(t=>t.status==='running'&&taskOwnedBy(t.id,m));
@@ -312,6 +363,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
         showMore:editable,
         onOpenMore:()=>openMorePanel(m.id),
         liveActivity,
+        askBanner,
         ports:{
           tips:PORT_TIPS,
           inLinked:portLinked(m.id,'in'),
@@ -351,7 +403,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
       const applyMemberDrag=event=>{if(!drag||drag.id!==m.id)return;const dx=(event.clientX-drag.sx)/view.k,dy=(event.clientY-drag.sy)/view.k;if(Math.abs(event.clientX-drag.sx)+Math.abs(event.clientY-drag.sy)>3)drag.moved=true;if(!drag.moved)return;stageEl.classList.add('tc-node-dragging');if(!drag.els)drag.els=Object.keys(drag.orig).map(id=>[id,id===m.id?g:anyNodeEl(id)]);const snap=event.shiftKey?(v=>Math.round(v/GRID)*GRID):Math.round;for(const [id,elNode] of drag.els){const o=drag.orig[id];localPos[id]={x:snap(o.x+dx),y:snap(o.y+dy)};elNode?.setAttribute('transform',`translate(${localPos[id].x},${localPos[id].y})`);}redrawEdgesOnly(drag.movedSet);scheduleMini();};
       g.addEventListener('pointermove',event=>{if(!drag||drag.id!==m.id)return;drag.pendingEv={clientX:event.clientX,clientY:event.clientY,shiftKey:event.shiftKey};if(!drag.raf)drag.raf=requestAnimationFrame(()=>{if(!drag)return;drag.raf=0;const pev=drag.pendingEv;drag.pendingEv=null;if(pev)applyMemberDrag(pev);});});
       g.addEventListener('pointerup',event=>{if(!drag||drag.id!==m.id)return;if(drag.raf){cancelAnimationFrame(drag.raf);drag.raf=0;}if(drag.pendingEv){const pev=drag.pendingEv;drag.pendingEv=null;applyMemberDrag(pev);}const moved=drag.moved,ids=Object.keys(drag.orig),orig=drag.orig,ot=drag.onTitle;drag=null;stageEl.classList.remove('tc-node-dragging');if(moved){const next=Object.fromEntries(ids.map(id=>[id,{...localPos[id]}]));saveLayoutMixed(next).then(()=>record('移动',()=>setLayout(orig),()=>setLayout(next))).catch(error=>notice(error.message,true));drawCanvas();}else{const onTitle=editable&&ot,now=Date.now();if(onTitle&&titleClick.id===m.id&&now-titleClick.at<450){titleClick={id:null,at:0};startRename(m.id);return;}titleClick=onTitle?{id:m.id,at:now}:{id:null,at:0};nodeClick(m,event);}});
-      g.addEventListener('dblclick',event=>{if(event.target.closest&&event.target.closest('.tc-widget.editable,.tc-wtoggle,.tc-wmore,.tc-node-titlehit,.tc-node-name,.tc-port,.tc-prow'))return;if(wEdit)return;editMember(m);});g.addEventListener('keydown',event=>{if(event.target!==g)return;if(event.key==='Enter')editMember(m);else if(event.key==='F2'&&editable){event.preventDefault();startRename(m.id);}});
+      g.addEventListener('dblclick',event=>{if(event.target.closest&&event.target.closest('.tc-widget.editable,.tc-wtoggle,.tc-wmore,.tc-node-titlehit,.tc-node-name,.tc-port,.tc-prow,.tc-node-live.is-ask,.tc-node-askpill,.tc-node-ask-mini'))return;if(wEdit)return;editMember(m);});g.addEventListener('keydown',event=>{if(event.target!==g)return;if(event.key==='Enter')editMember(m);else if(event.key==='F2'&&editable){event.preventDefault();startRename(m.id);}});
       g.addEventListener('contextmenu',event=>{event.preventDefault();event.stopPropagation();nodeMenu(m,event);});
       nodes.append(g);drawnG.push([m.id,g]);}
     drawPortsLayer();

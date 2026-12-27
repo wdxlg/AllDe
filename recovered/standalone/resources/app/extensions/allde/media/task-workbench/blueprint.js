@@ -111,6 +111,88 @@ window.mountBlueprint = function (api) {
     };
   }
 
+  function openBlueprintNodeAsk(n, item, anchor) {
+    if (!UC?.openNodeAskPopover) {
+      inspect(n.id, 'chat');
+      return;
+    }
+    UC.openNodeAskPopover({
+      anchor,
+      nodeName: displayNameOf(n),
+      item,
+      onSubmitQuestion: async ({ nativeAnswers }) => {
+        if (!item.interactionId) {
+          inspect(n.id, 'chat');
+          return;
+        }
+        await send('respondPending', {
+          nodeId: n.id,
+          sessionResource: item.sessionResource || '',
+          interactionId: item.interactionId,
+          allow: true,
+          answers: nativeAnswers
+        });
+      },
+      onSkipQuestion: async () => {
+        if (!item.interactionId) {
+          inspect(n.id, 'chat');
+          return;
+        }
+        await send('respondPending', {
+          nodeId: n.id,
+          sessionResource: item.sessionResource || '',
+          interactionId: item.interactionId,
+          allow: false
+        });
+      },
+      onConfirm: async ({ allow, option }) => {
+        if (!item.interactionId) {
+          inspect(n.id, 'chat');
+          return;
+        }
+        await send('respondPending', {
+          nodeId: n.id,
+          sessionResource: item.sessionResource || '',
+          interactionId: item.interactionId,
+          allow: allow !== false,
+          ...(typeof option === 'string' ? { option } : {})
+        });
+      },
+      onReply: async ({ text }) => {
+        await send('quickReply', { nodeId: n.id, text });
+      },
+      onOpenChat: () => inspect(n.id, 'chat')
+    });
+  }
+
+  function askBannerOf(n) {
+    if (!n || n.skipped || n.proposed) return null;
+    const req = pending(n);
+    if (req) {
+      const isConfirm = req.kind === 'confirm';
+      const qText = fmt(req.questions?.[0]?.title || req.title || (isConfirm ? '等待你的审批确认' : '等待你的回答'));
+      return {
+        kind: isConfirm ? 'confirm' : 'question',
+        badge: isConfirm ? '审批' : '回答',
+        text: qText,
+        tip: `${displayNameOf(n)} · ${isConfirm ? '待审批' : '待回答'}\n${qText}\n点击直接在此回答`,
+        onOpen: anchor => openBlueprintNodeAsk(n, req, anchor)
+      };
+    }
+    if (!busy(n) && n.state === 'done' && n.followUpQuestion) {
+      const qText = fmt(n.followUpQuestion);
+      const item = { kind: 'followup', text: qText, fullText: n.followUpFull || qText };
+      return {
+        kind: 'followup',
+        badge: '回答',
+        text: qText,
+        tip: `${displayNameOf(n)} · 反问\n${qText}\n点击直接在此回答`,
+        onOpen: anchor => openBlueprintNodeAsk(n, item, anchor)
+      };
+    }
+    return null;
+  }
+
   function visual(n) {
     if (n.skipped) return 'skipped';
     const request = pending(n);
@@ -887,6 +969,7 @@ window.mountBlueprint = function (api) {
       for (const n of nodes()) {
         const s = visual(n);
         const isProposed = Boolean(n.proposed);
+        const askBanner = askBannerOf(n);
         out.push({
           id: n.id,
           baseId: n.id,
@@ -901,8 +984,9 @@ window.mountBlueprint = function (api) {
           modelEditable: !isProposed,
           onModelClick: anchor => { void openNodeModelPicker(n, anchor); },
           liveActivity: liveActivityOf(n, s),
-          tone: toneOf(s),
-          statusText: nodeHeaderState(s),
+          askBanner,
+          tone: askBanner ? 'ask' : toneOf(s),
+          statusText: askBanner ? (askBanner.kind === 'confirm' ? '待审批' : askBanner.kind === 'followup' ? '反问' : '待回答') : nodeHeaderState(s),
           statusTip: [
             `${displayNameOf(n)} · ${status[s] || ''}`,
             n.collabMemberName ? `协作成员：${n.collabMemberName}` : '',

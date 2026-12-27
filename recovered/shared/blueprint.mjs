@@ -1219,18 +1219,83 @@ export function createBlueprint({
     const out = [];
     for (const n of p.nodes) {
       if (!n.skipped && n.needsInput) {
+        const details = pendingConfirmByNodeId.get(n.id);
+        const primary = Array.isArray(details) && details.length ? details[0] : null;
         out.push({
           id: `chat:${n.id}`,
           channel: n.id,
           number: n.number,
-          kind: n.pendingKind === 'confirm' ? 'confirm' : 'question',
-          title: `${n.number} ${n.name} 等待确认`
+          kind: primary?.kind === 'question' ? 'question' : (primary?.kind === 'tool' || primary?.kind === 'elicitation' || n.pendingKind === 'confirm' ? 'confirm' : 'question'),
+          rawKind: primary?.kind || (n.pendingKind === 'confirm' ? 'confirm' : 'question'),
+          interactionId: primary?.id || '',
+          sessionResource: primary?.sessionResource || nodeResourceById.get(n.id) || '',
+          title: primary?.title || `${n.number} ${n.name} 等待确认`,
+          message: primary?.message || '',
+          detail: primary?.detail || '',
+          questions: Array.isArray(primary?.questions) ? primary.questions : [],
+          customOptions: Boolean(primary?.customOptions),
+          options: Array.isArray(primary?.options) ? primary.options : []
         });
       }
     }
     return out;
   }
   const pending = () => pendingForProject(current);
+
+  const nodeResourceById = new Map();
+  const pendingConfirmByNodeId = new Map();
+  function extractFollowUpQuestion(rawText) {
+    const s = String(rawText || '').trim();
+    if (!s) return '';
+    const lines = s.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    if (!lines.length) return '';
+    const tail = lines.slice(-4).join(' ');
+    const cleaned = tail.replace(/[`*_#>]+/g, '').replace(/\s+/g, ' ').trim();
+    if (!cleaned || !/[?？]["”’'）)\]]*$/.test(cleaned)) return '';
+    const sentences = cleaned.split(/(?<=[。！？!?])\s*/).map(x => x.trim()).filter(Boolean);
+    const lastQ = [...sentences].reverse().find(x => /[?？]["”’'）)\]]*$/.test(x)) || cleaned;
+    return lastQ.slice(0, 200);
+  }
+  function resolveNodeResource(p, n, hintResource) {
+    if (typeof hintResource === 'string' && hintResource) {
+      nodeResourceById.set(n.id, hintResource);
+      return hintResource;
+    }
+    const cached = nodeResourceById.get(n.id);
+    if (cached) return cached;
+    const map = globalThis.__ocBlueprintNodeResourceMap;
+    if (map && typeof map.entries === 'function') {
+      const k = nodeKey(p, n);
+      for (const [res, nk] of map.entries()) {
+        if (nk === k) {
+          nodeResourceById.set(n.id, res);
+          return res;
+        }
+      }
+    }
+    return '';
+  }
+  function refreshNodePendingConfirmations(p, n, hintResource) {
+    const resStr = resolveNodeResource(p, n, hintResource);
+    void Promise.resolve(vscode.commands.executeCommand('allde.chat.pendingConfirmations')).then(resp => {
+      if (disposed || !n.needsInput) {
+        pendingConfirmByNodeId.delete(n.id);
+        return;
+      }
+      const items = Array.isArray(resp?.items) ? resp.items : [];
+      const matched = resStr ? items.filter(it => String(it?.sessionResource || '') === resStr) : [];
+      const prevSig = JSON.stringify(pendingConfirmByNodeId.get(n.id) || []);
+      const nextSig = JSON.stringify(matched);
+      if (matched.length) {
+        pendingConfirmByNodeId.set(n.id, matched);
+        if (matched[0]?.kind === 'question') n.pendingKind = 'question';
+        else if (matched[0]?.kind) n.pendingKind = 'confirm';
+      } else {
+        pendingConfirmByNodeId.delete(n.id);
+      }
+      if (prevSig !== nextSig) publish(false);
+    }).catch(() => {});
+  }
 
   const rootNow = () => workspaceRootPath() || homedir();
   const normRootKey = (p) => {
@@ -1476,9 +1541,11 @@ export function createBlueprint({
   const displayNodeFor = p => ({ chat, lastAnswer, pendingKind, versions, ...item }) => {
     const mem = item.collabMemberId ? resolveCollabMember(item.collabMemberId) : null;
     const role = item.roleId ? resolveRole(item.roleId) : null;
+    const followUpQuestion = (!item.skipped && item.state === 'done' && !item.needsInput) ? extractFollowUpQuestion(lastAnswer) : '';
     return {
       ...item,
       summary: item.summary || extractSummaryText(lastAnswer || ''),
+      ...(followUpQuestion ? { followUpQuestion, followUpFull: text(lastAnswer || '', 1200) } : {}),
       enabled: !item.skipped,
       permission: chat?.permissions?.mode,
       roleName: role?.name || '',
@@ -2441,6 +2508,7 @@ export function createBlueprint({
         delete n.stream;
         n.needsInput = false;
         n.pendingKind = '';
+        pendingConfirmByNodeId.delete(n.id);
         n.elapsed = Math.max(0, Date.now() - (n.started || Date.now()));
         n.lastRequestEnded = Date.now();
         const finishedJob = active.get(n.id);
@@ -2540,11 +2608,14 @@ export function createBlueprint({
     const { p, n } = found;
     let changed = false;
     const nextNeedsInput = !!info.needsInput;
+    if (typeof info.resource === 'string' && info.resource) nodeResourceById.set(n.id, info.resource);
     if (!!n.needsInput !== nextNeedsInput) {
       n.needsInput = nextNeedsInput;
       if (nextNeedsInput && !n.pendingKind) n.pendingKind = 'confirm';
+      if (!nextNeedsInput) pendingConfirmByNodeId.delete(n.id);
       changed = true;
     }
+    if (nextNeedsInput) refreshNodePendingConfirmations(p, n, info.resource);
     if (typeof info.requestCount === 'number' && info.requestCount > 0 && info.requestCount !== n.requestCount) {
       n.requestCount = info.requestCount;
       changed = true;
@@ -3415,6 +3486,40 @@ export function createBlueprint({
       if (n.skipped) n.skipped = false;
       const prompt = text(input.prompt || emptyPromptForNode(current, n) || n.task || current.goal || `开始执行 ${n.number}「${n.name}」`, 16000);
       await startNodeViaChat(current, n, { prompt });
+      publish(true);
+      return snapshot();
+    }
+    if (op === 'respondPending') {
+      const n = find(nodeId);
+      must(n, '节点不存在。');
+      const cached = pendingConfirmByNodeId.get(n.id);
+      const primary = Array.isArray(cached) && cached.length ? cached[0] : null;
+      const sessionResource = String(input.sessionResource || primary?.sessionResource || resolveNodeResource(current, n, '') || '');
+      const confirmId = String(input.interactionId || primary?.id || '');
+      must(sessionResource && confirmId, '当前等待中的提问或确认已失效，请打开节点对话查看。');
+      const ok = await vscode.commands.executeCommand('allde.chat.resolveConfirmation', {
+        sessionResource,
+        id: confirmId,
+        allow: input.allow !== false,
+        ...(input.answers && typeof input.answers === 'object' ? { answers: input.answers } : {}),
+        ...(typeof input.option === 'string' ? { option: input.option } : {})
+      });
+      if (ok) {
+        pendingConfirmByNodeId.delete(n.id);
+        refreshNodePendingConfirmations(current, n, sessionResource);
+        publish(false);
+      }
+      return { ...snapshot(), resolved: Boolean(ok) };
+    }
+    if (op === 'quickReply') {
+      checkRoot(current.root);
+      const n = find(nodeId);
+      must(n, '节点不存在。');
+      must(!isNodeBusy(n.id), `${n.number}「${n.name}」正在运行中，请稍候。`);
+      const replyText = text(input.text || '', 16000);
+      must(replyText, '回答内容不能为空。');
+      if (n.skipped) n.skipped = false;
+      await startNodeViaChat(current, n, { prompt: replyText });
       publish(true);
       return snapshot();
     }
