@@ -24,9 +24,46 @@ import { init_browserViewTelemetry, logBrowserOpen } from "./module-0145.mjs";
 
 // src/vs/platform/browserView/electron-main/browserView.ts
 import { screen, WebContentsView, webContents } from "electron";
-import { app as ocBrowserApp } from "electron";
+import { app as ocBrowserApp, shell as ocBrowserShell } from "electron";
 import * as ocBrowserFs from "fs";
 import * as ocBrowserPath from "path";
+
+const OC_NON_EXTERNAL_PROTOCOL_SCHEMES = /* @__PURE__ */ new Set([
+  "http",
+  "https",
+  "file",
+  "about",
+  "data",
+  "blob",
+  "javascript",
+  "vbscript",
+  "filesystem",
+  "chrome",
+  "chrome-extension",
+  "chrome-error",
+  "devtools",
+  "view-source",
+  "ws",
+  "wss",
+  "vscode-file",
+  "vscode-webview",
+  "cmd",
+  "powershell",
+  "ms-msdt",
+  "search-ms",
+  "shell"
+]);
+
+function isExternalAppProtocolUrl(url) {
+  if (typeof url !== "string") {
+    return false;
+  }
+  const match = /^([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(url.trim());
+  if (!match) {
+    return false;
+  }
+  return !OC_NON_EXTERNAL_PROTOCOL_SCHEMES.has(match[1].toLowerCase());
+}
 
 // allde-browser-20261210：内置浏览器的下载——存到系统「下载」文件夹（重名自动加序号，不覆盖），
 // 开始 / 完成 / 失败通过 onDidDownload 告诉工作台（工作台弹通知：打开文件 / 在文件夹中显示）。
@@ -104,6 +141,8 @@ var init_browserView2 = __esm({
         this._wantsVisibility = false;
         this._hasBeenLaidOut = false;
         this._consoleLogs = [];
+        this._lastExternalOpenUrl = "";
+        this._lastExternalOpenAt = 0;
         this._onDidNavigate = this._register(new Emitter());
         this.onDidNavigate = this._onDidNavigate.event;
         this._onDidChangeLoadingState = this._register(new Emitter());
@@ -187,6 +226,10 @@ var init_browserView2 = __esm({
         this._view.setVisible(false);
         this._ownerWindow.win?.contentView.addChildView(this._view);
         this._view.webContents.setWindowOpenHandler((details) => {
+          if (isExternalAppProtocolUrl(details.url)) {
+            this._openExternalProtocolUrl(details.url);
+            return { action: "deny" };
+          }
           const location2 = (() => {
             switch (details.disposition) {
               case "background-tab":
@@ -342,6 +385,11 @@ var init_browserView2 = __esm({
           }
         });
         webContents4.on("will-navigate", (event) => {
+          if (isExternalAppProtocolUrl(event.url)) {
+            event.preventDefault();
+            this._openExternalProtocolUrl(event.url);
+            return;
+          }
           if (this._redirectPinnedNavigation(event.url)) {
             event.preventDefault();
             return;
@@ -352,7 +400,18 @@ var init_browserView2 = __esm({
             this._lastFavicon = void 0;
           }
         });
+        webContents4.on("will-frame-navigate", (event) => {
+          if (isExternalAppProtocolUrl(event.url)) {
+            event.preventDefault();
+            this._openExternalProtocolUrl(event.url);
+          }
+        });
         webContents4.on("will-redirect", (event) => {
+          if (isExternalAppProtocolUrl(event.url)) {
+            event.preventDefault();
+            this._openExternalProtocolUrl(event.url);
+            return;
+          }
           if (this._redirectPinnedNavigation(event.url)) {
             event.preventDefault();
           }
@@ -680,12 +739,31 @@ var init_browserView2 = __esm({
        * Load a URL in this view
        */
       async loadURL(url) {
+        if (isExternalAppProtocolUrl(url)) {
+          this._openExternalProtocolUrl(url);
+          return;
+        }
         if (this._redirectPinnedNavigation(url)) {
           return;
         }
         this._explicitNavigationPending = true;
         await this.session.remote.whenReady;
         await this._view.webContents.loadURL(url);
+      }
+      _openExternalProtocolUrl(url) {
+        const trimmed = typeof url === "string" ? url.trim() : "";
+        if (!trimmed || !isExternalAppProtocolUrl(trimmed)) {
+          return;
+        }
+        const now = Date.now();
+        if (this._lastExternalOpenUrl === trimmed && now - this._lastExternalOpenAt < 1000) {
+          return;
+        }
+        this._lastExternalOpenUrl = trimmed;
+        this._lastExternalOpenAt = now;
+        void ocBrowserShell.openExternal(trimmed).catch((error) => {
+          this.logService.warn(`[BrowserView] Failed to open external protocol URL: ${trimmed}`, error);
+        });
       }
       _redirectPinnedNavigation(url) {
         if (!this.associatedResource || isBrowserViewAssociatedResourceNavigation(this.associatedResource, url)) {

@@ -15,6 +15,43 @@ import { init_browserView } from "./module-0069.mjs";
 // src/vs/platform/browserView/electron-main/browserSessionPermissions.ts
 import { webContents as electronWebContents } from "electron";
 
+const OC_BLOCKED_EXTERNAL_SCHEMES = /* @__PURE__ */ new Set([
+  "http",
+  "https",
+  "file",
+  "about",
+  "data",
+  "blob",
+  "javascript",
+  "vbscript",
+  "filesystem",
+  "chrome",
+  "chrome-extension",
+  "chrome-error",
+  "devtools",
+  "view-source",
+  "ws",
+  "wss",
+  "vscode-file",
+  "vscode-webview",
+  "cmd",
+  "powershell",
+  "ms-msdt",
+  "search-ms",
+  "shell"
+]);
+
+function isAllowedExternalProtocolUrl(url) {
+  if (typeof url !== "string") {
+    return false;
+  }
+  const match = /^([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(url.trim());
+  if (!match) {
+    return false;
+  }
+  return !OC_BLOCKED_EXTERNAL_SCHEMES.has(match[1].toLowerCase());
+}
+
 function parseSnapshot2(raw) {
   if (!raw) {
     return void 0;
@@ -146,6 +183,10 @@ var init_browserSessionPermissions = __esm({
           this._resolveRequest(webContents4, permission, details).then(callback, () => callback(false));
         });
         electronSession.setPermissionCheckHandler((_webContents, permission, requestingOrigin, details) => {
+          if (permission === "openExternal") {
+            const extUrl = typeof details?.externalURL === "string" ? details.externalURL : "";
+            return !extUrl || isAllowedExternalProtocolUrl(extUrl);
+          }
           if (isAlwaysAllowedPermission(permission)) {
             return true;
           }
@@ -380,6 +421,10 @@ var init_browserSessionPermissions = __esm({
         return !!origin && this._permissionStore.isAllowed(origin, "devices" /* Devices */);
       }
       async _resolveRequest(webContents4, permission, details) {
+        if (permission === "openExternal") {
+          const extUrl = typeof details?.externalURL === "string" ? details.externalURL : "";
+          return isAllowedExternalProtocolUrl(extUrl);
+        }
         if (isAlwaysAllowedPermission(permission)) {
           return true;
         }
