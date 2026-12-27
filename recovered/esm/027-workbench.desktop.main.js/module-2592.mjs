@@ -222,7 +222,7 @@ function ocWrPendingConfirmations(model) {
 function ocWrDescribeConfirmation(entry, sessionResource) {
   const { request: request2, part, index, state, kind } = entry;
   let title = "", message = "", detail = "", customOptions = false, options = [];
-  let questions = [];
+  let questions = [], canAlwaysAllow = false;
   if (kind === "question") {
     title = ocWrConfirmText(part.message) || (part.questions.length > 1 ? `请回答 ${part.questions.length} 个问题` : (ocWrConfirmText(part.questions[0]?.message || part.questions[0]?.title) || "请确认问题"));
     questions = part.questions.map((q, qi) => ({
@@ -254,6 +254,7 @@ function ocWrDescribeConfirmation(entry, sessionResource) {
     if (kind === "post") title = "\u786E\u8BA4\u5DE5\u5177\u7ED3\u679C\uFF1A" + title;
     message = ocWrConfirmText(cm.message);
     customOptions = Array.isArray(cm.customOptions) && cm.customOptions.length > 0;
+    canAlwaysAllow = Boolean(kind === "tool" && cm.ocSessionAllow?.sessionKey && cm.ocSessionAllow?.ruleKey);
     // webui-full r1：多选项确认（同电脑上的按钮组）也发给网页端
     if (customOptions) options = cm.customOptions.map((o) => ({ id: String(o?.id ?? ""), label: ocWrConfirmClip(ocWrConfirmText(o?.label) || String(o?.id ?? ""), 200), kind: o?.kind === "deny" ? "deny" : "approve", group: o?.group === void 0 ? "" : String(o.group) })).slice(0, 30);
     const sd = part.toolSpecificData;
@@ -276,7 +277,8 @@ function ocWrDescribeConfirmation(entry, sessionResource) {
     message: ocWrConfirmClip(message, 4e3),
     detail: ocWrConfirmClip(detail, 6e3),
     customOptions,
-    options
+    options,
+    canAlwaysAllow
   };
 }
 // webui-live-fix r6：网页端聊天的「思考强度」、检查点（还原 / 恢复）和「多模型分支」，与电脑上同一套操作：
@@ -2086,6 +2088,17 @@ CommandsRegistry.registerCommand("allde.chat.resolveConfirmation", async (access
     return true;
   }
   if (entry.kind === "tool" && allow && custom.length) return false;
+  if (allow && (args.alwaysAllow === true || args.decision === "allow_always" || args.decision === "allow_session")) {
+    const ocSessionAllow = entry.kind === "tool" ? entry.state.confirmationMessages?.ocSessionAllow : void 0;
+    if (ocSessionAllow?.sessionKey && ocSessionAllow.ruleKey) {
+      try {
+        if (!(globalThis.__ocSessionAlwaysAllow instanceof Map)) globalThis.__ocSessionAlwaysAllow = new Map();
+        let rules = globalThis.__ocSessionAlwaysAllow.get(ocSessionAllow.sessionKey);
+        if (!rules) globalThis.__ocSessionAlwaysAllow.set(ocSessionAllow.sessionKey, rules = new Set());
+        rules.add(ocSessionAllow.ruleKey);
+      } catch {}
+    }
+  }
   entry.state.confirm(allow ? { type: 4 /* UserAction */ } : { type: 5 /* Skipped */ });
   flushStateColors();
   return true;

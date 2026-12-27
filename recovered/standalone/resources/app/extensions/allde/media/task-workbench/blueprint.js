@@ -144,7 +144,7 @@ window.mountBlueprint = function (api) {
           allow: false
         });
       },
-      onConfirm: async ({ allow, option }) => {
+      onConfirm: async ({ allow, alwaysAllow, decision, option }) => {
         if (item.proposalId) {
           await send(allow !== false ? 'proposalConfirm' : 'proposalReject', { proposalId: item.proposalId });
           return;
@@ -158,6 +158,8 @@ window.mountBlueprint = function (api) {
           sessionResource: item.sessionResource || '',
           interactionId: item.interactionId,
           allow: allow !== false,
+          ...(alwaysAllow === true || decision === 'allow_always' || decision === 'allow_session' ? { alwaysAllow: true } : {}),
+          ...(typeof decision === 'string' ? { decision } : {}),
           ...(typeof option === 'string' ? { option } : {})
         });
       },

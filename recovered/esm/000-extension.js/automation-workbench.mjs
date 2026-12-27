@@ -140,7 +140,8 @@ export function registerAutomationWorkbench(context,bridge,output){
         detail:String(it.detail||''),
         questions:Array.isArray(it.questions)?it.questions:[],
         customOptions:Boolean(it.customOptions),
-        options:Array.isArray(it.options)?it.options:[]
+        options:Array.isArray(it.options)?it.options:[],
+        canAlwaysAllow:Boolean(it.canAlwaysAllow)
       }));
       const prevSig=JSON.stringify(collabNativePendingByKey.get(mk)||[]);
       const nextSig=JSON.stringify(normalized);
@@ -2925,6 +2926,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
             sessionResource,
             id:iid,
             allow:input.allow!==false,
+            ...(input.alwaysAllow===true||input.decision==='allow_always'||input.decision==='allow_session'?{alwaysAllow:true}:{}),
             ...(input.answers&&typeof input.answers==='object'?{answers:input.answers}:{}),
             ...(typeof input.option==='string'?{option:input.option}:{})
           });

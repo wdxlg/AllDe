@@ -1254,7 +1254,8 @@ export function createBlueprint({
           detail: primary?.detail || '',
           questions: Array.isArray(primary?.questions) ? primary.questions : [],
           customOptions: Boolean(primary?.customOptions),
-          options: Array.isArray(primary?.options) ? primary.options : []
+          options: Array.isArray(primary?.options) ? primary.options : [],
+          canAlwaysAllow: Boolean(primary?.canAlwaysAllow)
         });
       }
     }
@@ -3548,6 +3549,7 @@ export function createBlueprint({
         sessionResource,
         id: confirmId,
         allow: input.allow !== false,
+        ...(input.alwaysAllow === true || input.decision === 'allow_always' || input.decision === 'allow_session' ? { alwaysAllow: true } : {}),
         ...(input.answers && typeof input.answers === 'object' ? { answers: input.answers } : {}),
         ...(typeof input.option === 'string' ? { option: input.option } : {})
       });

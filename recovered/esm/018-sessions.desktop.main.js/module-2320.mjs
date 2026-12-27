@@ -117,8 +117,8 @@ var AbstractToolConfirmationSubPart = class extends BaseChatToolInvocationSubPar
           moreActions: moreActions.length > 0 ? moreActions : void 0
         },
         {
-          label: localize(12199, null),
-          tooltip: skipTooltip,
+          label: "\u62d2\u7edd",
+          tooltip: keybindingService.appendKeybinding("\u62d2\u7edd", config.skipActionId),
           data: () => {
             this.confirmWith(toolInvocation, { type: 5 /* Skipped */ });
           },

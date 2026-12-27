@@ -413,7 +413,7 @@ var ChatTerminalToolConfirmationSubPart = class extends BaseChatToolInvocationSu
         moreActions
       },
       {
-        ...getLabelAndTooltip(localize(12254, null), SkipToolConfirmationActionId, localize(12252, null)),
+        ...getLabelAndTooltip("\u62d2\u7edd", SkipToolConfirmationActionId, "\u62d2\u7edd\u6b64\u6b21\u547d\u4ee4"),
         data: { type: "skip" },
         isSecondary: true
       }

@@ -1088,7 +1088,7 @@ var LanguageModelToolsService = class extends Disposable {
             toolResult = {
               content: [{
                 kind: "text",
-                value: "The user chose to skip the tool call, they want to proceed without running it"
+                value: "The user rejected this tool call. Do not execute it; respect the rejection and adjust your plan or ask the user."
               }]
             };
             return toolResult;
