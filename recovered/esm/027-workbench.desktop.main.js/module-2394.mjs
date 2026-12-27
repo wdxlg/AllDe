@@ -1522,7 +1522,7 @@ var ChatWidget = class extends Disposable {
         getSelectedModelRequestOptions: () => this.getSelectedModelRequestOptions(),
         getCurrentModeInfo: () => this.input.currentModeInfo,
         getEditingValue: () => this.input.inputEditor.getValue(),
-        paddingBottom: this.viewOptions.persistentContentHeight
+        paddingBottom: this.viewOptions.persistentContentHeight ?? ((this.viewOptions.inBlueprintSlot || this.viewOptions.inCollabSlot) ? 20 : void 0)
       }
     ));
     this._register(this.listWidget.onDidClickRequest((item) => this.handleRequestClick(item)));
@@ -2849,18 +2849,20 @@ var ChatWidget = class extends Disposable {
     }
     const { height, width: width2 } = this.bodyDimension;
     const chatSuggestNextWidgetHeight = this.chatSuggestNextWidget.height;
-    const inputHeight = this._inputVisible ? this.inputPart.height.get() : this.inputPart.element.offsetHeight;
+    const domInputHeight = this.inputPart.element?.offsetHeight || 0;
+    const inputHeight = this._inputVisible ? Math.max(this.inputPart.height.get(), domInputHeight) : domInputHeight;
     const readOnlyBannerHeight = this.readOnlyBanner?.visible ? CHAT_READ_ONLY_BANNER_HEIGHT : 0;
     const lastElementVisible = this.listWidget.isScrolledToBottom;
     const lastItem = this.listWidget.lastItem;
     const contentHeight = Math.max(0, height - inputHeight - readOnlyBannerHeight - chatSuggestNextWidgetHeight);
-    this.listWidget.layout(contentHeight, width2);
-    this.welcomeMessageContainer.style.height = `${contentHeight}px`;
+    this.listContainer.style.height = `${contentHeight}px`;
+    const actualListHeight = this.listContainer.clientHeight > 0 ? Math.min(contentHeight, this.listContainer.clientHeight) : contentHeight;
+    this.listWidget.layout(actualListHeight, width2);
+    this.welcomeMessageContainer.style.height = `${actualListHeight}px`;
     const lastResponseIsRendering = isResponseVM(lastItem) && lastItem.renderData;
     if (lastElementVisible && !this.listWidget.isAutoScrollHeld && (!lastResponseIsRendering || checkModeOption(this.input.currentModeKind, this.viewOptions.autoScroll))) {
       this.listWidget.scrollToEnd();
     }
-    this.listContainer.style.height = `${contentHeight}px`;
     this._onDidChangeHeight.fire(height);
   }
   // An alternative to layout, this allows you to specify the number of ChatTreeItems

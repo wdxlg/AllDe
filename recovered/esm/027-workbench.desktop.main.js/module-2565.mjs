@@ -584,6 +584,7 @@ function mountBlueprintEditor(accessor, webview, mountOpts) {
       scheduleFit();
     });
     if (widget.inputPart?.element) inputResize.observe(widget.inputPart.element);
+    if (widget.listContainer) inputResize.observe(widget.listContainer);
     const syncHostVisibility = () => {
       if (store.isDisposed) return;
       const show = wantVisible && isWebviewVisible();
