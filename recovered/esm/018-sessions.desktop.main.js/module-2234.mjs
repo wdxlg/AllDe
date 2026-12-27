@@ -642,7 +642,6 @@ function ocCollectTurnArtifacts(element) {
     if (e.deleted || e.snapshotOnly) continue;
     const p = String(e.uri?.path ?? "");
     if (/(?:^|\/)tasks\//i.test(p) || ocIsNoisyDisplayPath(e.uri)) continue;
-    if (!OC_DELIVERABLE_EXT_RE.test(p)) continue;
     const key3 = ocUriKey(e.uri);
     if (seen.has(key3)) continue;
     seen.add(key3);
@@ -1268,7 +1267,7 @@ var ChatOcArtifactsContentPart = class extends Disposable {
       found.push({ uri: st.resource, size: st.size, mtime: Number(st.mtime ?? 0) || 0, name: ocArtifactBaseName(st.resource.fsPath), title: a.title || "", presented: a.presented === true });
     });
     if (this._turnStartMs > 0 && this._candidates.length) {
-      const cands = this._candidates.filter((c) => OC_DELIVERABLE_EXT_RE.test(c.path)).map((c) => this._candidateToUris(c));
+      const cands = this._candidates.map((c) => this._candidateToUris(c));
       await Promise.all(cands.flat().map((u) => stat(u)));
       if (this._store.isDisposed) return null;
       for (const uris of cands) {

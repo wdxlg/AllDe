@@ -251,7 +251,7 @@ export function publishCompanionFiles(content, artifacts, read, webviews) {
     const ext = String(file.uri.path ?? title).split('.').pop().toLowerCase();
     const kind = /^(html|htm|xhtml)$/.test(ext) ? 'html' : Object.hasOwn(imageTypes,ext) ? 'image' :
       /^(mp4|webm|mov|m4v)$/.test(ext) ? 'video' : /^(mp3|wav|ogg|m4a|flac)$/.test(ext) ? 'audio' :
-      /^(md|txt|css|json|js|ts|yaml|yml|csv|xml|py|log)$/.test(ext) ? 'text' : '';
+      /^(md|markdown|txt|css|scss|less|json|jsonc|js|mjs|cjs|ts|tsx|jsx|yaml|yml|toml|ini|cfg|conf|csv|tsv|xml|py|cs|java|go|rs|c|h|cpp|hpp|sh|ps1|bat|cmd|sql|vue|svelte|rb|php|kt|swift|dart|log|env|gitignore)$/.test(ext) ? 'text' : '';
     if (!kind) continue;
     const subtype = ({mp3:'mpeg',m4a:'mp4',m4v:'mp4',mov:'quicktime'})[ext] || ext;
     publish(key,content.requestId,String(file.uri),{
