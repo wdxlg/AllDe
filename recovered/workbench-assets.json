@@ -67,6 +67,7 @@
     "resources/app/extensions/allde/media/task-workbench/allde-select.js",
     "resources/app/extensions/allde/media/task-workbench/rules.js",
     "resources/app/extensions/allde/media/task-workbench/persona.js",
+    "resources/app/extensions/allde/media/task-workbench/st-preset-editor.js",
     "resources/app/extensions/allde/media/task-workbench/collaboration.js",
     "resources/app/extensions/allde/media/task-workbench/work.js",
     "resources/app/extensions/allde/media/task-workbench/automations.js",

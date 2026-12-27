@@ -1,7 +1,7 @@
 (() => {
 'use strict';
 // rules-ws-v2: 人设库页面——AllDe 默认（只读，可复制）+ 自己的人设；在各入口（Chat / Bridge / 协作成员）选择使用
-const vscode=acquireVsCodeApi(),$=id=>document.getElementById(id),pending=new Map();let sequence=0,data,current='__default',dirty=false,isNew=false;
+const vscode=acquireVsCodeApi(),$=id=>document.getElementById(id),pending=new Map();let sequence=0,data,current='__default',dirty=false,isNew=false,editorMode='plain',stEditor=null,stLoadSeq=0;
 const DEFAULT='__default';
 function __ocArenaToast(el,msg,forceErr){
   const text=String(msg??"").trim();
@@ -22,65 +22,82 @@ function list(){const box=$('persona-list');box.replaceChildren();const items=li
  for(const item of items){const row=element('button',undefined,'rv-item');row.classList.toggle('selected',!isNew&&item.id===current);row.append(element('span',item.name,'rv-item-name'));const u=usedBy(item.id);if(u.length)row.append(element('span',u.join('、'),'rv-badge'));row.addEventListener('click',()=>{if(dirty){notice('先保存或放弃当前修改。',true);return;}load(item.id);});box.append(row);}
  if(isNew){const row=element('button',undefined,'rv-item selected');row.append(element('span',$('persona-name').value||'新人设','rv-item-name'),element('span','未保存','rv-badge rv-badge-muted'));box.append(row);}}
 function usage(){const sel=data?.personaSelection||{};$('usage').textContent=Object.keys(NAMES).map(k=>NAMES[k]+'：'+(byId(sel[k])?.name||'无')).join('　');}
-function renderStPresetPanel(item){
+function editorEl(){return document.querySelector('.rv-editor');}
+function syncModeUI(mode,ro){
+  editorMode=mode==='st'?'st':'plain';
+  const ed=editorEl();if(ed)ed.classList.toggle('st-mode-active',editorMode==='st');
+  const seg=$('persona-mode-seg');
+  if(seg){seg.hidden=Boolean(ro);for(const b of seg.querySelectorAll('button'))b.classList.toggle('active',b.dataset.mode===editorMode);}
+  const panel=$('st-preset-panel');if(panel)panel.hidden=editorMode!=='st';
+  const exp=$('export-persona');if(exp)exp.hidden=editorMode!=='st'||isNew||Boolean(ro);
+}
+function mountStEditor(rawJson,stConfig,userPrefix,userSuffix,name){
   const box=$('st-preset-panel');if(!box)return;
-  const isSt=item&&(item.format==='sillytavern_preset'||item.format==='sillytavern_card');
-  box.replaceChildren();box.hidden=!isSt;if(!isSt)return;
-  Object.assign(box.style,{display:'flex',flexDirection:'column',gap:'8px',padding:'10px 12px',marginBottom:'10px',border:'1px solid var(--ad-line-rest, rgba(128,128,128,.22))',borderRadius:'8px',background:'var(--ad-bg-input, rgba(128,128,128,.06))',fontSize:'12px'});
-  const meta=item.stMeta||{},cfg=item.stConfig||{};
-  const top=element('div');Object.assign(top.style,{display:'flex',flexWrap:'wrap',alignItems:'center',gap:'8px'});
-  top.append(element('span',item.format==='sillytavern_preset'?'SillyTavern 预设':'SillyTavern 角色卡','rv-badge'));
-  const stats=[];
-  if(typeof meta.promptCount==='number')stats.push(`提示词 ${meta.enabledCount??0}/${meta.promptCount}`);
-  if(meta.regexCount)stats.push(`Regex ${meta.regexCount}`);
-  if(meta.hasSPreset)stats.push('SPreset');
-  if(meta.hasScripts)stats.push('脚本');
-  if(meta.sampling&&typeof meta.sampling.temperature==='number')stats.push(`T=${meta.sampling.temperature}`);
-  if(stats.length)top.append(element('span',stats.join(' · '),'hint'));
-  box.append(top);
-  const applyPatch=async(patch,el)=>{if(el)el.disabled=true;try{const updated=await api('updatePersonaStConfig',{id:item.id,expected_version:item.version,patch});if(updated?.version)item.version=updated.version;notice('已更新预设配置');await api('refresh');}catch(err){notice(err.message,true);}finally{if(el)el.disabled=false;}};
-  if(item.format==='sillytavern_preset'){
-    const toggles=element('div');Object.assign(toggles.style,{display:'flex',flexWrap:'wrap',gap:'12px',alignItems:'center'});
-    const flags=[['useSampling','采样参数',cfg.useSampling!==false],['enableRegex','双向 Regex',cfg.enableRegex!==false],['enableSPreset','SPreset 增强',cfg.enableSPreset!==false],['enableScripts','脚本沙箱',Boolean(cfg.enableScripts)],['enableFrontendWidgets','交互卡片',cfg.enableFrontendWidgets!==false]];
-    for(const [key,label,val] of flags){
-      const lbl=element('label');Object.assign(lbl.style,{display:'inline-flex',alignItems:'center',gap:'4px',cursor:'pointer'});
-      const cb=element('input');cb.type='checkbox';cb.checked=val;
-      cb.addEventListener('change',()=>applyPatch({[key]:cb.checked},cb));
-      lbl.append(cb,element('span',label));toggles.append(lbl);
-    }
-    box.append(toggles);
-    const prompts=(meta.prompts||[]).filter(p=>!p.marker);
-    if(prompts.length){
-      const ov=cfg.promptOverrides&&typeof cfg.promptOverrides==='object'?cfg.promptOverrides:{};
-      const det=element('details');const enabledNow=prompts.filter(p=>ov[p.identifier]!==undefined?Boolean(ov[p.identifier]):Boolean(p.enabled)).length;
-      const sum=element('summary',`条目开关 (${enabledNow}/${prompts.length})`);sum.style.cursor='pointer';sum.style.userSelect='none';det.append(sum);
-      const grid=element('div');Object.assign(grid.style,{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(190px,1fr))',gap:'4px 10px',maxHeight:'200px',overflowY:'auto',marginTop:'6px',paddingTop:'6px',borderTop:'1px solid var(--ad-line-rest, rgba(128,128,128,.16))'});
-      for(const p of prompts){
-        const lbl=element('label');Object.assign(lbl.style,{display:'inline-flex',alignItems:'center',gap:'5px',cursor:'pointer',minWidth:'0',overflow:'hidden'});
-        const cb=element('input');cb.type='checkbox';cb.checked=ov[p.identifier]!==undefined?Boolean(ov[p.identifier]):Boolean(p.enabled);
-        cb.addEventListener('change',()=>applyPatch({promptOverrides:{[p.identifier]:cb.checked}},cb));
-        const sp=element('span',p.name||p.identifier);Object.assign(sp.style,{overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'});sp.title=`${p.name||p.identifier} (${p.role}, ${p.length}字)`;
-        lbl.append(cb,sp);grid.append(lbl);
-      }
-      det.append(grid);box.append(det);
-    }
+  box.removeAttribute('style');
+  stEditor=window.AllDeStPresetEditor.createEditor(box,{
+    rawJson,stConfig,userPrefix,userSuffix,name,
+    onDirty:()=>{dirty=true;foot();if(isNew)list();},
+    onUserWrapChange:(up,us)=>{if($('persona-user-prefix'))$('persona-user-prefix').value=up;if($('persona-user-suffix'))$('persona-user-suffix').value=us;}
+  });
+}
+async function loadStPreset(item){
+  const box=$('st-preset-panel');if(!box)return;
+  const seq=++stLoadSeq;
+  stEditor=null;
+  box.replaceChildren(element('div','正在加载预设结构…','st-empty-state'));
+  syncModeUI('st',false);
+  try{
+    const res=await api('getPersonaStPreset',{id:item.id});
+    if(seq!==stLoadSeq)return;
+    const raw=res?.rawJson||window.AllDeStPresetEditor.createDefaultPreset(item.text,item.name);
+    mountStEditor(raw,res?.stConfig||item.stConfig,item.userPrefix||'',item.userSuffix||'',item.name);
+  }catch(err){
+    if(seq!==stLoadSeq)return;
+    box.replaceChildren(element('div','加载预设失败：'+(err?.message||err),'st-empty-state'));
   }
 }
 function load(id){isNew=false;dirty=false;const item=(id&&byId(id))||lib()[0]||null;current=item?item.id:'';const ro=!item;$('persona-name').value=item?item.name:'';$('persona-text').value=item?item.text:'';$('persona-name').placeholder=ro?'暂无人设，点「新建」创建':'人设名称';$('persona-text').placeholder=ro?'默认不注入任何内置人设；新建自定义人设后可在各入口选用':'输入自定义人设提示词…';$('persona-name').readOnly=ro;$('persona-text').readOnly=ro;$('delete-persona').disabled=ro;if($('copy-persona'))$('copy-persona').disabled=ro;
  if($('persona-user-prefix')){$('persona-user-prefix').value=item?.userPrefix||'';$('persona-user-prefix').readOnly=ro;}
  if($('persona-user-suffix')){$('persona-user-suffix').value=item?.userSuffix||'';$('persona-user-suffix').readOnly=ro;}
  if($('persona-wrap-details'))$('persona-wrap-details').open=Boolean(item?.userPrefix||item?.userSuffix);
- const badges=$('persona-badges');badges.replaceChildren();if(item?.format==='sillytavern_preset')badges.append(element('span','ST 预设','rv-badge'));else if(item?.format==='sillytavern_card')badges.append(element('span','ST 角色卡','rv-badge'));if(item?.userPrefix)badges.append(element('span','前缀','rv-badge'));if(item?.userSuffix)badges.append(element('span','后缀','rv-badge'));const u=usedBy(current);if(u.length)badges.append(element('span','正在用于：'+u.join('、'),'rv-badge'));renderStPresetPanel(item);list();foot();}
-function startNew(name,text,opts={}){isNew=true;current='';dirty=true;$('persona-name').readOnly=false;$('persona-text').readOnly=false;$('persona-name').value=name;$('persona-text').value=text;if($('persona-user-prefix')){$('persona-user-prefix').value=opts.userPrefix||'';$('persona-user-prefix').readOnly=false;}if($('persona-user-suffix')){$('persona-user-suffix').value=opts.userSuffix||'';$('persona-user-suffix').readOnly=false;}if($('persona-wrap-details'))$('persona-wrap-details').open=Boolean(opts.userPrefix||opts.userSuffix);$('delete-persona').disabled=true;$('persona-badges').replaceChildren();renderStPresetPanel(null);list();foot();$('persona-name').focus();}
+ const badges=$('persona-badges');badges.replaceChildren();if(item?.format==='sillytavern_card')badges.append(element('span','ST 角色卡','rv-badge'));if(item?.userPrefix)badges.append(element('span','前缀','rv-badge'));if(item?.userSuffix)badges.append(element('span','后缀','rv-badge'));const u=usedBy(current);if(u.length)badges.append(element('span','正在用于：'+u.join('、'),'rv-badge'));
+ if(item?.format==='sillytavern_preset'){loadStPreset(item);}else{stLoadSeq++;stEditor=null;$('st-preset-panel')?.replaceChildren();syncModeUI('plain',ro);}
+ list();foot();}
+function startNew(name,text,opts={}){isNew=true;current='';dirty=true;stLoadSeq++;$('persona-name').readOnly=false;$('persona-text').readOnly=false;$('persona-name').value=name;$('persona-text').value=text;if($('persona-user-prefix')){$('persona-user-prefix').value=opts.userPrefix||'';$('persona-user-prefix').readOnly=false;}if($('persona-user-suffix')){$('persona-user-suffix').value=opts.userSuffix||'';$('persona-user-suffix').readOnly=false;}if($('persona-wrap-details'))$('persona-wrap-details').open=Boolean(opts.userPrefix||opts.userSuffix);$('delete-persona').disabled=true;$('persona-badges').replaceChildren();
+ if(opts.stPayload){syncModeUI('st',false);mountStEditor(opts.stPayload.rawJson,opts.stPayload.stConfig,opts.stPayload.userPrefix,opts.stPayload.userSuffix,name);}
+ else{stEditor=null;$('st-preset-panel')?.replaceChildren();syncModeUI('plain',false);}
+ list();foot();$('persona-name').focus();}
 function foot(){$('save').hidden=$('discard').hidden=!dirty;document.body.classList.toggle('rv-dirty',dirty);}
 function uniqueName(base){let name=base,n=2;while(lib().some(x=>x.name===name))name=base+' '+(n++);return name;}
+$('persona-mode-seg')?.addEventListener('click',(ev)=>{
+  const btn=ev.target.closest('button[data-mode]');if(!btn)return;
+  const target=btn.dataset.mode;if(target===editorMode)return;
+  if(target==='st'){
+    const raw=window.AllDeStPresetEditor.createDefaultPreset($('persona-text').value,$('persona-name').value.trim()||'自定义预设');
+    syncModeUI('st',false);
+    mountStEditor(raw,null,$('persona-user-prefix')?.value||'',$('persona-user-suffix')?.value||'',$('persona-name').value.trim());
+    dirty=true;foot();
+  }else{
+    if(stEditor){const flat=stEditor.flattenToPlainText();if(flat)$('persona-text').value=flat;}
+    stEditor=null;$('st-preset-panel')?.replaceChildren();
+    syncModeUI('plain',false);
+    dirty=true;foot();
+  }
+});
 $('new-persona').addEventListener('click',()=>{if(dirty){notice('先保存或放弃当前修改。',true);return;}startNew(uniqueName('新人设'),'');});
 $('import-persona')?.addEventListener('click',async()=>{if(dirty){notice('先保存或放弃当前修改。',true);return;}try{const res=await act('importPersonaFile',{},$('import-persona'));if(res?.saved?.id){current=res.saved.id;isNew=false;dirty=false;await api('refresh');notice(`已导入人设「${res.saved.name}」`);}}catch{}});
-$('copy-persona').addEventListener('click',()=>{if(dirty){notice('先保存或放弃当前修改。',true);return;}startNew(uniqueName(($('persona-name').value||'人设')+' 副本'),$('persona-text').value,{userPrefix:$('persona-user-prefix')?.value,userSuffix:$('persona-user-suffix')?.value});});
+$('export-persona')?.addEventListener('click',async()=>{if(dirty){notice('请先保存当前修改后再导出。',true);return;}const item=byId(current);if(!item)return;try{const res=await api('exportPersonaStPreset',{id:item.id});if(res?.path)notice('已导出 SillyTavern 预设 JSON');}catch(err){notice(err.message,true);}});
+$('copy-persona').addEventListener('click',()=>{if(dirty){notice('先保存或放弃当前修改。',true);return;}const baseName=uniqueName(($('persona-name').value||'人设')+' 副本');if(editorMode==='st'&&stEditor){startNew(baseName,'',{stPayload:stEditor.getPayload()});return;}startNew(baseName,$('persona-text').value,{userPrefix:$('persona-user-prefix')?.value,userSuffix:$('persona-user-suffix')?.value});});
 for(const id of ['persona-name','persona-text','persona-user-prefix','persona-user-suffix'])$(id)?.addEventListener('input',()=>{if($(id).readOnly)return;dirty=true;foot();if(isNew)list();});
 $('discard').addEventListener('click',()=>{dirty=false;load(isNew?DEFAULT:current);notice('');});
-$('save').addEventListener('click',async()=>{const name=$('persona-name').value.trim(),text=$('persona-text').value;if(!name){notice('先填人设名称。',true);return;}if(!text.trim()){notice('人设正文不能为空。',true);return;}const item=isNew?null:byId(current);if(!item&&lib().some(x=>x.name===name)){notice('已有同名人设。',true);return;}
- try{const saved=await act('savePersonaPreset',{id:item?.id,name,text,userPrefix:$('persona-user-prefix')?.value||'',userSuffix:$('persona-user-suffix')?.value||'',expected_version:item?.version},$('save'));if(saved?.id){current=saved.id;isNew=false;dirty=false;foot();await api('refresh');}}catch{}});
+$('save').addEventListener('click',async()=>{const name=$('persona-name').value.trim();if(!name){notice('先填人设名称。',true);return;}const item=isNew?null:byId(current);if(!item&&lib().some(x=>x.name===name)){notice('已有同名人设。',true);return;}
+ if(editorMode==='st'&&stEditor){
+   const pl=stEditor.getPayload();
+   try{const saved=await act('savePersonaStPreset',{id:item?.id,name,rawJson:pl.rawJson,stConfig:pl.stConfig,userPrefix:pl.userPrefix,userSuffix:pl.userSuffix,expected_version:item?.version},$('save'));if(saved?.id){current=saved.id;isNew=false;dirty=false;foot();await api('refresh');}}catch{}
+   return;
+ }
+ const text=$('persona-text').value;if(!text.trim()){notice('人设正文不能为空。',true);return;}
+ try{const saved=await act('savePersonaPreset',{id:item?.id,name,text,format:'plain',userPrefix:$('persona-user-prefix')?.value||'',userSuffix:$('persona-user-suffix')?.value||'',expected_version:item?.version},$('save'));if(saved?.id){current=saved.id;isNew=false;dirty=false;foot();await api('refresh');}}catch{}});
 $('delete-persona').addEventListener('click',async()=>{const item=byId(current);if(!item)return;try{await act('deletePersonaPreset',{id:item.id,expected_version:item.version},$('delete-persona'));current=DEFAULT;dirty=false;await api('refresh');}catch{}});
 $('refresh').addEventListener('click',()=>act('refresh',{},$('refresh')).catch(()=>{}));
 document.addEventListener('keydown',event=>{if((event.ctrlKey||event.metaKey)&&!event.altKey&&event.key.toLowerCase()==='s'){event.preventDefault();if(dirty)$('save').click();}});

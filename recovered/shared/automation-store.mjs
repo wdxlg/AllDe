@@ -1527,6 +1527,68 @@ export class AutomationService {
     const saved=await this.savePreset({name,rules});
     return {saved,parsedKind:parsed.kind,ruleCount:rules.length};
   }
+  getPersonaStPreset(id){
+    const state=this.read();
+    const lib=Array.isArray(state.personaLibrary)?state.personaLibrary:[];
+    const existing=lib.find(item=>item.id===id);
+    if(!existing)fail('PERSONA_LIBRARY_UNKNOWN','人设预设不存在，先重新读取。');
+    const rawJson=readStPresetAsset(path.dirname(this.file),existing.assetRef||existing.id);
+    return {
+      id:existing.id,
+      version:existing.version,
+      name:existing.name,
+      format:existing.format||'plain',
+      rawJson:rawJson?clone(rawJson):null,
+      stConfig:existing.stConfig?clone(existing.stConfig):defaultStConfig(rawJson||{}),
+      stMeta:existing.stMeta?clone(existing.stMeta):(rawJson?buildPresetSummaryMeta(rawJson):null)
+    };
+  }
+  async savePersonaStPreset(input){
+    return this.mutate('rules',state=>{
+      if(!Array.isArray(state.personaLibrary))state.personaLibrary=[];
+      const lib=state.personaLibrary,name=requiredText(input.name);
+      const existing=input.id?lib.find(item=>item.id===input.id):lib.find(item=>item.name===name);
+      if(input.id&&!existing)fail('PERSONA_LIBRARY_UNKNOWN','人设预设不存在，先重新读取。');
+      if(existing&&input.expected_version!==undefined&&existing.version!==input.expected_version)fail('PERSONA_LIBRARY_VERSION_CONFLICT','人设预设已变化，先重新读取。');
+      if(lib.some(item=>item.name===name&&item.id!==existing?.id))fail('PERSONA_LIBRARY_NAME_EXISTS','人设预设名称必须唯一。');
+      if(!existing&&lib.length>=MAX_PERSONA_LIBRARY)fail('PERSONA_LIBRARY_LIMIT','人设库最多 '+MAX_PERSONA_LIBRARY+' 条。');
+      const rawJson=input.rawJson&&typeof input.rawJson==='object'&&!Array.isArray(input.rawJson)?clone(input.rawJson):null;
+      if(!rawJson||!Array.isArray(rawJson.prompts))fail('INVALID_ST_PRESET','预设结构无效，缺少 prompts 列表。');
+      const id=existing?.id||'persona_'+crypto.randomUUID();
+      const at=now();
+      writeStPresetAsset(path.dirname(this.file),id,rawJson);
+      const baseCfg=input.stConfig&&typeof input.stConfig==='object'?clone(input.stConfig):(existing?.stConfig?clone(existing.stConfig):defaultStConfig(rawJson));
+      baseCfg.promptOverrides={};
+      const meta=buildPresetSummaryMeta(rawJson);
+      const text=buildPersonaPreviewText(rawJson,name);
+      const item={
+        ...(existing||{}),
+        id,name,text,
+        format:'sillytavern_preset',
+        assetRef:id,
+        stConfig:baseCfg,
+        stMeta:meta,
+        version:(existing?.version||0)+1,
+        updatedAt:at
+      };
+      if(input.userPrefix!==undefined){
+        const up=typeof input.userPrefix==='string'?input.userPrefix.slice(0,8000):'';
+        if(up.trim())item.userPrefix=up;else delete item.userPrefix;
+      }
+      if(input.userSuffix!==undefined){
+        const us=typeof input.userSuffix==='string'?input.userSuffix.slice(0,8000):'';
+        if(us.trim())item.userSuffix=us;else delete item.userSuffix;
+      }
+      delete item.rawSystem;
+      if(existing){
+        if(item.userPrefix===undefined)delete existing.userPrefix;
+        if(item.userSuffix===undefined)delete existing.userSuffix;
+        delete existing.rawSystem;
+        Object.assign(existing,item);
+      }else lib.push(item);
+      checkState(state);return clone(item);
+    });
+  }
   async updatePersonaStConfig(id,patch,expectedVersion){
     return this.mutate('rules',state=>{
       const lib=Array.isArray(state.personaLibrary)?state.personaLibrary:[];
