@@ -1004,7 +1004,7 @@ function buildAllDeUsagePanel(usage, cost) {
     for (const r of Array.isArray(cost.rows) ? cost.rows : []) {
       if (Array.isArray(r) && r[0] && r[1]) costRows.push([String(r[0]), String(r[1]), r[2] ? `\uFF08${String(r[2])}\uFF09` : void 0]);
     }
-    costRows.push(["\u72B6\u6001", cost.final ? "\u5DF2\u5B9A\u7A3F" : "\u8BFB\u6570\u66F4\u65B0\u4E2D"]);
+    costRows.push(["\u72B6\u6001", cost.final && !cost.pending ? "\u5DF2\u5B9A\u7A3F" : cost.pending ? "\u5F85\u6A21\u578B\u52A9\u624B\u590D\u6838\u786E\u8BA4" : "\u8BFB\u6570\u66F4\u65B0\u4E2D"]);
     allDeUsageRows(append(panel, $55("dl.allde-usage-panel-details")), costRows);
     if (cost.note) append(panel, $55(".allde-usage-panel-sub", void 0, String(cost.note)));
   }
@@ -1073,7 +1073,7 @@ function allDeHasCost(cost) {
   return !!cost && typeof cost === "object" && typeof cost.text === "string" && cost.text.trim() !== "";
 }
 function allDeCostLabel(cost) {
-  return `${cost.approx ? "\u2248" : ""}${cost.text}`;
+  return `${cost.approx && !cost.pending ? "\u2248" : ""}${cost.text}`;
 }
 function buildAllDeCostPanel(cost) {
   const panel = $55(".allde-usage-panel");
@@ -1091,7 +1091,7 @@ function buildAllDeCostPanel(cost) {
   for (const r of Array.isArray(cost.rows) ? cost.rows : []) {
     if (Array.isArray(r) && r[0] && r[1]) rows.push([String(r[0]), String(r[1]), r[2] ? `\uFF08${String(r[2])}\uFF09` : void 0]);
   }
-  rows.push(["\u72B6\u6001", cost.final ? "\u5DF2\u5B9A\u7A3F" : "\u8BFB\u6570\u66F4\u65B0\u4E2D"]);
+  rows.push(["\u72B6\u6001", cost.final && !cost.pending ? "\u5DF2\u5B9A\u7A3F" : cost.pending ? "\u5F85\u6A21\u578B\u52A9\u624B\u590D\u6838\u786E\u8BA4" : "\u8BFB\u6570\u66F4\u65B0\u4E2D"]);
   allDeUsageRows(append(panel, $55("dl.allde-usage-panel-details")), rows);
   if (cost.note) append(panel, $55(".allde-usage-panel-sub", void 0, String(cost.note)));
   return panel;
@@ -1102,7 +1102,8 @@ function allDeRenderTurnCost(container3, usage, hoverService, opts) {
   const requestId = typeof opts?.requestId === "string" ? opts.requestId : "";
   const cache = globalThis.__allDeTurnCostCache ??= /* @__PURE__ */ new Map();
   const cached = requestId ? cache.get(requestId) : void 0;
-  let cost = cached?.final ? cached.cost : allDeHasCost(usage.cost) ? usage.cost : void 0;
+  const cachedFinal = !!(cached?.final && !cached.cost?.pending);
+  let cost = cachedFinal ? cached.cost : allDeHasCost(usage.cost) ? usage.cost : void 0;
   if (!usage.costTracked && !cost) return;
   const el = append(container3, $55("span.allde-usage-pill.allde-turn-cost", { tabindex: "0", role: "button" }));
   const label = append(el, $55("span.allde-usage-pill-label"));
@@ -1115,23 +1116,24 @@ function allDeRenderTurnCost(container3, usage, hoverService, opts) {
   };
   paint();
   if (hoverRef && hoverService) hoverRef.value = hoverService.setupManagedHover(getDefaultHoverDelegate("element"), el, { element: () => allDeHasCost(cost) ? buildAllDeCostPanel(cost) : $55("span") });
-  if (!requestId || typeof opts?.fetch !== "function" || !usage.costTracked || cached?.final) return;
-  // 完成时写进回复的是当时的读数；最终余额读数（约完成后 4 秒）由扩展端 allde.turnCost 给，读到定稿就缓存，不再查
+  if (!requestId || typeof opts?.fetch !== "function" || (!usage.costTracked && !cost?.pending) || cachedFinal) return;
+  // 完成时写进回复的是当时的读数；最终确认读数由扩展端 allde.turnCost 持续同步，确认定稿后才缓存，不再查
   let tries = 0;
-  let longWait = false; // allde-quota-patch-20261215: 扩展端在等反重力额度刷新时多等一会儿（allde-ag-real-quota-20261216: 最长约结束后 160 秒定稿）
+  let longWait = !!cost?.pending;
   const poll = () => {
-    if ((tries && !el.isConnected) || tries++ > (longWait ? 60 : 10)) return;
+    if ((tries && !el.isConnected) || tries++ > (longWait ? 85 : 15)) return;
     Promise.resolve(opts.fetch(requestId)).then((res) => {
       if (!res || typeof res !== "object") return;
-      longWait = !!res.longWait;
-      if (res.final || allDeHasCost(res.cost)) cost = res.cost;
-      if (res.final) {
+      const isFinal = !!res.final && !res.cost?.pending;
+      longWait = !!res.longWait || !!res.cost?.pending;
+      if (isFinal || allDeHasCost(res.cost)) cost = res.cost;
+      if (isFinal) {
         cache.set(requestId, { cost: cost ?? null, final: true });
         if (cache.size > 300) cache.delete(cache.keys().next().value);
       }
       if (!el.isConnected) return;
       paint();
-      if (!res.final) setTimeout(poll, 3e3);
+      if (!isFinal) setTimeout(poll, tries <= 12 ? 2e3 : 3e3);
     }, () => {
     });
   };
@@ -1150,8 +1152,9 @@ function renderAllDeTurnUsage(container3, usage, hoverRef, hoverService, costOpt
   const requestId = typeof costOpts?.requestId === "string" ? costOpts.requestId : "";
   const cache = globalThis.__allDeTurnCostCache ??= /* @__PURE__ */ new Map();
   const cached = requestId ? cache.get(requestId) : void 0;
-  const costTracked = !usage.duty && !!usage.costTracked;
-  let cost = !usage.duty ? (cached?.final ? cached.cost : allDeHasCost(usage.cost) ? usage.cost : void 0) : void 0;
+  const cachedFinal = !!(cached?.final && !cached.cost?.pending);
+  const costTracked = !usage.duty && (!!usage.costTracked || !!usage.cost?.pending);
+  let cost = !usage.duty ? (cachedFinal ? cached.cost : allDeHasCost(usage.cost) ? usage.cost : void 0) : void 0;
   const validTps = reported ? allDeValidTps(usage) : void 0;
   const fallbackDuration = !hasElapsed && allDeUsageNumber(usage.durationMs) > 0 ? formatAllDeDuration(usage.durationMs) : "";
   // no-unreported-tok-20261129: 值守或既无 token 也无额度追踪时，仅保留真实用时兜底
@@ -1185,22 +1188,23 @@ function renderAllDeTurnUsage(container3, usage, hoverRef, hoverService, costOpt
   if (hoverService) {
     hoverRef.value = hoverService.setupManagedHover(getDefaultHoverDelegate("element"), pill, { element: () => buildAllDeUsagePanel(usage, cost) });
   }
-  if (!costTracked || !requestId || typeof costOpts?.fetch !== "function" || cached?.final) return;
+  if (!costTracked || !requestId || typeof costOpts?.fetch !== "function" || cachedFinal) return;
   let tries = 0;
-  let longWait = false;
+  let longWait = !!cost?.pending;
   const poll = () => {
-    if ((tries && !pill.isConnected) || tries++ > (longWait ? 60 : 10)) return;
+    if ((tries && !pill.isConnected) || tries++ > (longWait ? 85 : 15)) return;
     Promise.resolve(costOpts.fetch(requestId)).then((res) => {
       if (!res || typeof res !== "object") return;
-      longWait = !!res.longWait;
-      if (res.final || allDeHasCost(res.cost)) cost = res.cost;
-      if (res.final) {
+      const isFinal = !!res.final && !res.cost?.pending;
+      longWait = !!res.longWait || !!res.cost?.pending;
+      if (isFinal || allDeHasCost(res.cost)) cost = res.cost;
+      if (isFinal) {
         cache.set(requestId, { cost: cost ?? null, final: true });
         if (cache.size > 300) cache.delete(cache.keys().next().value);
       }
       if (!pill.isConnected) return;
       paint();
-      if (!res.final) setTimeout(poll, 3e3);
+      if (!isFinal) setTimeout(poll, tries <= 12 ? 2e3 : 3e3);
     }, () => {
     });
   };

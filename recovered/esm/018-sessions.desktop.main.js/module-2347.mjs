@@ -934,7 +934,7 @@ function allDeHasCost(cost) {
   return !!cost && typeof cost === "object" && typeof cost.text === "string" && cost.text.trim() !== "";
 }
 function allDeCostLabel(cost) {
-  return `${cost.approx ? "\u2248" : ""}${cost.text}`;
+  return `${cost.approx && !cost.pending ? "\u2248" : ""}${cost.text}`;
 }
 function buildAllDeUsagePanel(usage, cost) {
   const panel = $54(".allde-usage-panel");
@@ -978,7 +978,7 @@ function buildAllDeUsagePanel(usage, cost) {
     for (const r of Array.isArray(cost.rows) ? cost.rows : []) {
       if (Array.isArray(r) && r[0] && r[1]) costRows.push([String(r[0]), String(r[1]), r[2] ? `\uFF08${String(r[2])}\uFF09` : void 0]);
     }
-    costRows.push(["\u72B6\u6001", cost.final ? "\u5DF2\u5B9A\u7A3F" : "\u8BFB\u6570\u66F4\u65B0\u4E2D"]);
+    costRows.push(["\u72B6\u6001", cost.final && !cost.pending ? "\u5DF2\u5B9A\u7A3F" : cost.pending ? "\u5F85\u6A21\u578B\u52A9\u624B\u590D\u6838\u786E\u8BA4" : "\u8BFB\u6570\u66F4\u65B0\u4E2D"]);
     allDeUsageRows(append(panel, $54("dl.allde-usage-panel-details")), costRows);
     if (cost.note) append(panel, $54(".allde-usage-panel-sub", void 0, String(cost.note)));
   }
@@ -1019,8 +1019,9 @@ function renderAllDeTurnUsage(container3, usage, hoverRef, hoverService, costOpt
   const requestId = typeof costOpts?.requestId === "string" ? costOpts.requestId : "";
   const cache = globalThis.__allDeTurnCostCache ??= /* @__PURE__ */ new Map();
   const cached = requestId ? cache.get(requestId) : void 0;
-  const costTracked = !usage.duty && !!usage.costTracked;
-  let cost = !usage.duty ? (cached?.final ? cached.cost : allDeHasCost(usage.cost) ? usage.cost : void 0) : void 0;
+  const cachedFinal = !!(cached?.final && !cached.cost?.pending);
+  const costTracked = !usage.duty && (!!usage.costTracked || !!usage.cost?.pending);
+  let cost = !usage.duty ? (cachedFinal ? cached.cost : allDeHasCost(usage.cost) ? usage.cost : void 0) : void 0;
   const validTps = reported ? allDeValidTps(usage) : void 0;
   const fallbackDuration = !hasElapsed && allDeUsageNumber(usage.durationMs) > 0 ? formatAllDeDuration(usage.durationMs) : "";
   if (!reported && !costTracked && !allDeHasCost(cost)) {
@@ -1052,22 +1053,23 @@ function renderAllDeTurnUsage(container3, usage, hoverRef, hoverService, costOpt
   if (hoverService) {
     hoverRef.value = hoverService.setupManagedHover(getDefaultHoverDelegate("element"), pill, { element: () => buildAllDeUsagePanel(usage, cost) });
   }
-  if (!costTracked || !requestId || typeof costOpts?.fetch !== "function" || cached?.final) return;
+  if (!costTracked || !requestId || typeof costOpts?.fetch !== "function" || cachedFinal) return;
   let tries = 0;
-  let longWait = false;
+  let longWait = !!cost?.pending;
   const poll = () => {
-    if ((tries && !pill.isConnected) || tries++ > (longWait ? 60 : 10)) return;
+    if ((tries && !pill.isConnected) || tries++ > (longWait ? 85 : 15)) return;
     Promise.resolve(costOpts.fetch(requestId)).then((res) => {
       if (!res || typeof res !== "object") return;
-      longWait = !!res.longWait;
-      if (res.final || allDeHasCost(res.cost)) cost = res.cost;
-      if (res.final) {
+      const isFinal = !!res.final && !res.cost?.pending;
+      longWait = !!res.longWait || !!res.cost?.pending;
+      if (isFinal || allDeHasCost(res.cost)) cost = res.cost;
+      if (isFinal) {
         cache.set(requestId, { cost: cost ?? null, final: true });
         if (cache.size > 300) cache.delete(cache.keys().next().value);
       }
       if (!pill.isConnected) return;
       paint();
-      if (!res.final) setTimeout(poll, 3e3);
+      if (!isFinal) setTimeout(poll, tries <= 12 ? 2e3 : 3e3);
     }, () => {
     });
   };
@@ -1079,28 +1081,30 @@ function renderSessionTurnCost(container, usage, requestId, commands) {
   if (!usage || usage.duty || (!usage.cost && !usage.costTracked)) return;
   const cache = globalThis.__allDeTurnCostCache ??= new Map();
   const saved = requestId && cache.get(requestId);
+  const savedFinal = !!(saved?.final && !saved.cost?.pending);
   const el = append(container, $54("span.allde-usage-pill.allde-turn-cost"));
   const paint = (cost) => {
     el.style.display = cost?.text ? "" : "none";
     if (!cost?.text) return;
-    el.textContent = `· ${cost.approx ? "≈" : ""}${cost.text}`;
+    el.textContent = `· ${cost.approx && !cost.pending ? "≈" : ""}${cost.text}`;
     el.title = [cost.title, cost.source, ...(cost.rows || []).map((r) => r.filter(Boolean).join(" · ")), cost.note].filter(Boolean).join("\n");
     container.classList.remove("hidden");
   };
-  paint(saved?.final ? saved.cost : usage.cost);
-  if (!requestId || saved?.final || !usage.costTracked) return;
+  paint(savedFinal ? saved.cost : usage.cost);
+  if (!requestId || savedFinal || (!usage.costTracked && !usage.cost?.pending)) return;
   const poll = async (tries) => {
     if (tries && !el.isConnected) return;
     try {
       const result = await commands.executeCommand("allde.turnCost", requestId);
       if (!result) return;
-      if (result.final) {
+      const isFinal = !!result.final && !result.cost?.pending;
+      if (isFinal) {
         cache.set(requestId, { cost: result.cost, final: true });
         if (cache.size > 300) cache.delete(cache.keys().next().value);
       }
       if (!el.isConnected) return;
-      if (result.final || result.cost) paint(result.cost);
-      if (!result.final && tries < (result.longWait ? 60 : 10)) setTimeout(() => poll(tries + 1), 3000);
+      if (isFinal || result.cost) paint(result.cost);
+      if (!isFinal && tries < ((result.longWait || result.cost?.pending) ? 85 : 15)) setTimeout(() => poll(tries + 1), tries < 12 ? 2000 : 3000);
     } catch { /* 历史回复可能没有活动的扩展宿主 */ }
   };
   void poll(0);

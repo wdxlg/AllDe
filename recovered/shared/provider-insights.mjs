@@ -3094,7 +3094,8 @@ async function readArenaGatewayStats(tpDir) {
             at: 0, firstAt: 0, current: "", instances: new Set(), pickedNames: new Set(), calls: 0,
             officialSteps: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0, total: 0,
             estInput: 0, estOutput: 0, estCacheRead: 0, estCacheWrite: 0, estReasoning: 0, estTotal: 0, hasEstimatedTokens: false,
-            credits: 0, creditSteps: 0, costUsd: 0, costSteps: 0, ttfbMsTotal: 0, ttfbCount: 0, llmMs: 0, models: []
+            credits: 0, creditSteps: 0, costUsd: 0, costSteps: 0, ttfbMsTotal: 0, ttfbCount: 0, llmMs: 0, models: [],
+            quotaPending: 0, quotaMeasured: 0, quotaFree: 0, quotaSaved: 0, quotaApprox: false, quotaUnits: {}, quotaSteps: []
           };
           const startAt = servingTsMs(rec.time);
           const durMs = Math.max(0, Number(rec.totalMs) || 0);
@@ -3139,6 +3140,7 @@ async function readArenaGatewayStats(tpDir) {
           if (cr !== null && cr >= 0) { turn.credits += cr; turn.creditSteps += 1; }
           const repUsd = rec.costSource === "official" ? toFiniteNum(rec.reportedCostUsd) : null;
           if (repUsd !== null && repUsd >= 0) { turn.costUsd += repUsd; turn.costSteps += 1; }
+          accumulateTurnQuota(turn, rec);
           turns.delete(rec.quotaTurn);
           turns.set(rec.quotaTurn, turn);
           if (turns.size > 2048) turns.delete(turns.keys().next().value);
@@ -3334,6 +3336,132 @@ function readCursorLogPicksAfter(tpDir, sinceMs) {
   return out;
 }
 
+function accumulateTurnQuota(turn, rec) {
+  const st = String(rec.quotaState || "").trim();
+  if (!st || st === "none") return;
+  const amt = toFiniteNum(rec.quotaAmount);
+  const unit = String(rec.quotaUnit || "").trim();
+  const text = String(rec.quotaText || "").trim();
+  const detail = String(rec.quotaDetail || "").trim();
+  const account = String(rec.servedAccount || "").trim();
+  const model = String(rec.model || rec.requestedModel || "").trim();
+  const approx = !!rec.quotaApprox;
+  const saved = !!rec.quotaSaved;
+  if (st === "pending") turn.quotaPending += 1;
+  else if (st === "measured") {
+    turn.quotaMeasured += 1;
+    if (unit && unit !== "free") {
+      const prev = turn.quotaUnits[unit] || 0;
+      turn.quotaUnits[unit] = prev + (amt !== null && amt > 0 ? amt : 0);
+    }
+  } else if (st === "free") {
+    turn.quotaFree += 1;
+  }
+  if (saved) turn.quotaSaved += 1;
+  if (approx) turn.quotaApprox = true;
+  if (turn.quotaSteps.length < 32) {
+    turn.quotaSteps.push({ state: st, text, detail, unit, amount: amt, approx, saved, account, model });
+  }
+}
+
+function summarizeTurnQuota(turn) {
+  if (!turn) return null;
+  const pending = turn.quotaPending || 0;
+  const measured = turn.quotaMeasured || 0;
+  const free = turn.quotaFree || 0;
+  if (!(pending > 0 || measured > 0 || free > 0)) return null;
+  return {
+    pending,
+    measured,
+    free,
+    saved: turn.quotaSaved || 0,
+    approx: !!turn.quotaApprox,
+    units: { ...(turn.quotaUnits || {}) },
+    steps: Array.isArray(turn.quotaSteps) ? turn.quotaSteps.slice(0, 32) : []
+  };
+}
+
+function arenaGatewayQuotaView(turnQuota, providerName = "", opts = {}) {
+  if (!turnQuota || typeof turnQuota !== "object") return null;
+  const pending = Number(turnQuota.pending) || 0;
+  const measured = Number(turnQuota.measured) || 0;
+  const free = Number(turnQuota.free) || 0;
+  const saved = Number(turnQuota.saved) || 0;
+  if (!(pending > 0 || measured > 0 || free > 0)) return null;
+  const units = turnQuota.units && typeof turnQuota.units === "object" ? turnQuota.units : {};
+  const steps = Array.isArray(turnQuota.steps) ? turnQuota.steps : [];
+  const unitRank = (u) => {
+    const k = String(u || "").toLowerCase();
+    if (k === "%") return 1;
+    if (k === "智点") return 2;
+    if (k === "积分") return 3;
+    if (k === "cr") return 4;
+    if (k === "额度") return 5;
+    if (k === "usd") return 6;
+    if (k === "次") return 7;
+    return 10;
+  };
+  const fmtUnit = (v, u) => u === "%" ? costFmtPct(v) : u === "USD" ? costFmtMoney(v, "$") : u ? `${costFmtUnits(v)} ${u}` : costFmtUnits(v);
+  const nonZero = Object.entries(units).filter(([, v]) => Number(v) > 1e-9).sort((a, b) => unitRank(a[0]) - unitRank(b[0]));
+  const allUnits = Object.keys(units).sort((a, b) => unitRank(a) - unitRank(b));
+  const primaryUnit = nonZero[0]?.[0] || allUnits[0] || steps.find((s) => s?.unit)?.unit || "";
+  const singleMeasured = pending === 0 && measured === 1 && free === 0 ? steps.find((s) => s?.state === "measured") : null;
+  const singleFree = pending === 0 && measured === 0 && free === 1 ? steps.find((s) => s?.state === "free") : null;
+  let text = "";
+  if (nonZero.length > 0) {
+    if (singleMeasured && singleMeasured.text && !/待复核|测算中/.test(singleMeasured.text)) {
+      text = singleMeasured.text.replace(/^≈/, "");
+    } else {
+      const parts = nonZero.slice(0, 2).map(([u, v]) => fmtUnit(Number(v), u));
+      if (nonZero.length > 2) parts.push(`+${nonZero.length - 2}项`);
+      text = parts.join(" · ");
+    }
+    if (pending > 0) text += " · 待复核";
+  } else if (pending > 0) {
+    const hasRecheck = steps.some((s) => s?.state === "pending" && /待复核/.test(s.text || ""));
+    text = hasRecheck ? "待复核…" : "测算中…";
+  } else if (saved > 0) {
+    if (singleMeasured?.text && !/待复核|测算中/.test(singleMeasured.text)) text = singleMeasured.text;
+    else if (singleFree?.text) text = singleFree.text;
+    else text = `${primaryUnit === "%" ? "0%" : primaryUnit ? `0 ${primaryUnit}` : "0"} · 省额`;
+  } else if (measured > 0) {
+    text = primaryUnit === "%" ? "0%" : primaryUnit ? `0 ${primaryUnit}` : "0";
+  } else if (free > 0) {
+    text = singleFree?.text || "免额度";
+  }
+  if (!text) return null;
+  const rows = [];
+  if (steps.length <= 6) {
+    for (let i = 0; i < steps.length; i++) {
+      const s = steps[i];
+      if (!s) continue;
+      const lbl = steps.length > 1 ? `第 ${i + 1} 步${s.account ? ` · ${s.account}` : ""}` : (s.account || "实测结果");
+      const val = s.text || (s.state === "pending" ? "测算中…" : s.state === "free" ? "免额度" : fmtUnit(Number(s.amount) || 0, s.unit));
+      let extra = s.detail || "";
+      if (extra.length > 140) extra = extra.slice(0, 140) + "…";
+      rows.push([lbl, val, extra && extra !== val ? extra : ""]);
+    }
+  } else {
+    for (const [u, v] of nonZero) rows.push([`合计（${u}）`, fmtUnit(Number(v), u), `共 ${measured} 步已确认`]);
+    if (saved > 0) rows.push(["省额/复用免扣", `${saved} 步`, ""]);
+    if (pending > 0) rows.push(["待复核确认", `${pending} 步`, "正在等待上游异步结算"]);
+  }
+  const kind = primaryUnit === "%" ? "pct" : primaryUnit === "USD" ? "money" : "units";
+  return {
+    kind,
+    text,
+    title: pending > 0 ? "消耗测算中" : "实际消耗",
+    provider: providerName || "",
+    source: "模型助手网关实测",
+    rows,
+    metric: "arena:gateway",
+    shared: !!turnQuota.approx,
+    pending: pending > 0,
+    confirmed: pending === 0,
+    savedZero: pending === 0 && nonZero.length === 0 && saved > 0
+  };
+}
+
 function readArenaTurnReceipt(tpDir, turnKey, opts = {}) {
   if (!tpDir || !/^[a-f0-9]{32}$/.test(turnKey || "")) return null;
   const statsDir = path.join(tpDir, "gateway-stats");
@@ -3348,6 +3476,7 @@ function readArenaTurnReceipt(tpDir, turnKey, opts = {}) {
     officialSteps: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0, total: 0,
     estInput: 0, estOutput: 0, estCacheRead: 0, estCacheWrite: 0, estReasoning: 0, estTotal: 0, hasEstimatedTokens: false,
     credits: 0, creditSteps: 0, costUsd: 0, costSteps: 0, ttfbMsTotal: 0, ttfbCount: 0, llmMs: 0, models: [],
+    quotaPending: 0, quotaMeasured: 0, quotaFree: 0, quotaSaved: 0, quotaApprox: false, quotaUnits: {}, quotaSteps: [],
     otherRecords: [], verifiedTail: true
   };
   const candidates = [];
@@ -3414,6 +3543,7 @@ function readArenaTurnReceipt(tpDir, turnKey, opts = {}) {
         if (cr !== null && cr >= 0) { turn.credits += cr; turn.creditSteps += 1; }
         const repUsd = rec.costSource === "official" ? toFiniteNum(rec.reportedCostUsd) : null;
         if (repUsd !== null && repUsd >= 0) { turn.costUsd += repUsd; turn.costSteps += 1; }
+        accumulateTurnQuota(turn, rec);
       } else if (!startedAt || endMs >= startedAt - 5000) {
         let pickedName = "";
         if (Array.isArray(rec.trace)) {
@@ -3440,6 +3570,7 @@ function readArenaTurnReceipt(tpDir, turnKey, opts = {}) {
   for (const c of candidates) {
     if (c.endMs >= winStart && turn.otherRecords.length < 256) turn.otherRecords.push(c);
   }
+  turn.turnQuota = summarizeTurnQuota(turn);
   return turn;
 }
 
@@ -5136,10 +5267,16 @@ function agDiffCost(base, now, opts = {}) {
 }
 // allde-quota-patch-20261215: 本轮消耗还在等反重力额度刷新（模型助手 v1974 每轮结束后刷新 agy usage，同一号 60 秒节流、窗口末尾补刷）
 function costAwaitsQuotaRefresh(base, now, opts = {}) {
+  if (now?.turnQuota) {
+    if (now.turnQuota.pending > 0) return (opts.retry || 0) < 12;
+    if (now.turnQuota.measured > 0 || now.turnQuota.free > 0) return false;
+  }
   if (now?.arenaTurn && base?.arenaTurn === now.arenaTurn) {
-    if (!base.metrics.length || arenaTurnDiff(base, now, opts)) return false;
-    // 未取得归属只短暂等网关落盘；反重力额度本身可能延迟 60 秒以上。
-    return (opts.retry || 0) < (now.instances.length ? (now.arenaKind === "antigravity" ? 5 : 3) : 2);
+    if (!base.metrics.length) return (opts.retry || 0) < 3;
+    const diff = arenaTurnDiff(base, now, opts);
+    if (diff && !diff.pending) return false;
+    // 未取得归属只短暂等网关落盘；异步结算与反重力额度可能延迟 45-60 秒以上。
+    return (opts.retry || 0) < (now.instances.length ? (now.arenaKind === "antigravity" ? 6 : 5) : 3);
   }
   if (!base || !now || !now.ag || !Array.isArray(now.metrics)) return false;
   try { return !agDiffCost(base, now, opts).resolved; } catch { return false; }
@@ -5191,12 +5328,16 @@ function arenaTurnMetrics(q, meta, providerName) {
     turnCreditSteps: turn?.creditSteps || 0,
     turnCostUsd: turn?.costSteps > 0 ? turn.costUsd : void 0,
     turnCostSteps: turn?.costSteps || 0,
+    turnQuota: turn?.turnQuota || summarizeTurnQuota(turn),
     metrics: metrics.filter((m) => !duplicates.has(m.id))
   };
 }
 
 function arenaTurnDiff(base, now, opts = {}) {
-  if (!now.arenaTurn || base.arenaTurn !== now.arenaTurn || base.arenaKind !== now.arenaKind) return null;
+  if (!now.arenaTurn || base.arenaTurn !== now.arenaTurn) return null;
+  const gwView = arenaGatewayQuotaView(now.turnQuota, now.providerName, opts);
+  if (gwView) return gwView;
+  if (base.arenaKind !== now.arenaKind) return null;
   const before = new Map(base.metrics.map((m) => [m.id, m]));
   const selected = new Set(now.instances || []);
   // 在网关未写 quotaInstance 时，靠本轮 calls > 0 + 账号成功计数唯一定位实际服务账号
@@ -5429,6 +5570,8 @@ export {
   buildCostMetrics,
   diffCostMetrics,
   reportedCostView,
+  arenaGatewayQuotaView,
+  findArenaTpDirForRuntime,
   refreshArenaAgQuotaNow,
   costAwaitsQuotaRefresh
 };

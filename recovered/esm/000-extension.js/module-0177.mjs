@@ -24,7 +24,7 @@ import { expandChatMentions } from "./chat-mentions.mjs";
 import { GOAL_USAGE, goalMaxRounds, goalRoundPrompt, goalSelfVerdict, parseGoalRequest, runGoalCheck } from "./goal-loop.mjs";
 import { installChatGoals } from './chat-goal-mode.mjs';
 import { recordUsage } from "./usage-ledger.mjs";
-import { diffCostMetrics, reportedCostView, costAwaitsQuotaRefresh, quotaTurnKey, arenaSessionRoute, readArenaTurnSummary } from "./provider-insights.mjs";
+import { diffCostMetrics, reportedCostView, arenaGatewayQuotaView, costAwaitsQuotaRefresh, quotaTurnKey, arenaSessionRoute, readArenaTurnSummary, readArenaTurnReceipt, findArenaTpDirForRuntime } from "./provider-insights.mjs";
 import { AI_PEER_VAR_PREFIX, extractAiPeerMetaFromTurn, formatAiExchangeMarkdownCard, formatAiExchangeReplyMarkdown, formatAiExchangeSentMarkdown, formatAiPeerPromptEnvelope } from "./allde-ai-bus.mjs";
 globalThis.__ocSenderExchangeHandlers ??= new Map();
 globalThis.__ocNotifySenderAiExchange = (payload) => {
@@ -3567,10 +3567,14 @@ function ocLiveTurnSnapshot(live) {
     meta = live.meta?.() ?? {};
   } catch {
   }
+  let liveSummary = null;
   if (!live.duty && !meta.duty && meta.runtime) {
     try {
       const summary = readArenaTurnSummary(meta.runtime, live.key, { effectiveModel: meta.effectiveModel, startedAt: live.startedAt });
-      if (summary) stats = ocMergeArenaSummaryIntoStats(stats, summary);
+      if (summary) {
+        liveSummary = summary;
+        stats = ocMergeArenaSummaryIntoStats(stats, summary);
+      }
     } catch {}
   }
   const previous = meta.previous ?? { turns: 0, steps: 0, reportedSteps: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0, total: 0, speedTokens: 0, speedMs: 0, ttftMsTotal: 0, ttftCount: 0, llmMs: 0, toolMs: 0 };
@@ -3586,7 +3590,7 @@ function ocLiveTurnSnapshot(live) {
     usage.session.total += estimate;
   }
   usage.live = true;
-  ocCostAttach(usage, live.key, stats); // hark-turn-cost-20261214
+  ocCostAttach(usage, live.key, stats, liveSummary); // hark-turn-cost-20261214
   if (meta.duty) usage.duty = true; // duty-live-20261127: 值守模型拿不到 token，运行中那一行不显示用量
   usage.estimatedOutput = estimate;
   if (live.editStats && live.editStats.added + live.editStats.removed > 0) usage.editStats = live.editStats;
@@ -3602,13 +3606,43 @@ function ocLiveTurnSnapshot(live) {
 // 结束后约 4 秒再强制读一次作为最终值；提供商在响应里直接回报的 usage.cost / credits 优先。读不到真实数就不显示。
 // 同一账号同时有别的对话在跑：余额 / 号池 / 额度差会把那一轮也算进去，所以标「≈」并在悬停里说明（响应回报的花费是逐轮的，不受影响）。
 const ocTurnCosts = /* @__PURE__ */ new Map();
-// allde-ag-real-quota-20261216: 反重力额度读数还没刷新时分几次重读（结束后约 4 → 15 → 30 → 55 → 100 → 160 秒），刷新到了就定稿；
-//   间隔都 ≥ 11 秒（模块 0161 同一账号 10 秒内只强制读一次）。覆盖模型助手每轮结束后 agy usage 刷新（含 60 秒节流补刷）与 agy 本身耗时。
-const OC_COST_AG_RETRY_STEPS = [11e3, 15e3, 25e3, 45e3, 60e3];
+// allde-ag-real-quota-20261216 / arena-delayed-settle: 覆盖模型助手 1.8s 初测、15s 初复核、45s 二次复核及反重力 60s+ 补刷（结束后约 3 → 7 → 13 → 21 → 31 → 43 → 58 → 78 → 103 → 133 → 163 秒），确认即定稿。
+const OC_COST_AG_RETRY_STEPS = [4e3, 6e3, 8e3, 10e3, 12e3, 15e3, 20e3, 25e3, 30e3, 30e3];
 const ocCostActive = /* @__PURE__ */ new Map();
 const OC_TURN_COST_STATE_KEY = "allde.turnCost.v1";
 let ocTurnCostContext;
 let ocTurnCostCommand;
+function ocSaveTurnCostState(requestId, record) {
+  try {
+    const ctx = ocTurnCostContext;
+    if (!ctx?.globalState || !requestId || String(requestId).startsWith("turn-")) return;
+    const all = { ...ctx.globalState.get(OC_TURN_COST_STATE_KEY) ?? {} };
+    delete all[requestId];
+    all[requestId] = record;
+    const keys = Object.keys(all);
+    for (const k of keys.slice(0, Math.max(0, keys.length - 200))) delete all[k];
+    void Promise.resolve(ctx.globalState.update(OC_TURN_COST_STATE_KEY, all)).catch(() => {});
+  } catch {
+  }
+}
+function ocSyncArenaEntryReceipt(entry, summaryHint) {
+  if (!entry) return null;
+  try {
+    let receipt = summaryHint || null;
+    if (!receipt && entry.runtime) {
+      receipt = readArenaTurnSummary(entry.runtime, entry.key, { startedAt: entry.startedAt });
+    }
+    if (!receipt && entry.arenaTpDir && entry.arenaTurnKey) {
+      receipt = readArenaTurnReceipt(entry.arenaTpDir, entry.arenaTurnKey, { startedAt: entry.startedAt });
+    }
+    if (receipt) {
+      if (receipt.turnKey) entry.arenaTurnKey = receipt.turnKey;
+      if (receipt.turnQuota) entry.gatewayQuota = receipt.turnQuota;
+    }
+  } catch {
+  }
+  return entry.gatewayQuota || null;
+}
 function ocCostEnsureCommand(context) {
   if (context && !ocTurnCostContext) ocTurnCostContext = context;
   if (ocTurnCostCommand) return;
@@ -3616,10 +3650,46 @@ function ocCostEnsureCommand(context) {
     ocTurnCostCommand = vscode19.commands.registerCommand("allde.turnCost", (requestId) => {
       if (typeof requestId !== "string" || !requestId) return void 0;
       const entry = ocTurnCosts.get(requestId);
-      if (entry) return { cost: ocCostView(entry), final: entry.final, tracked: true, longWait: !!entry.longWait && !entry.final };
+      if (entry) {
+        if (entry.isArena && (!entry.final || !entry.gatewayQuota || entry.gatewayQuota.pending > 0)) {
+          ocSyncArenaEntryReceipt(entry);
+        }
+        const view = ocCostView(entry);
+        const isFinal = !!(entry.final && !view?.pending);
+        if (isFinal && view && entry.lastSavedSig !== `${view.text}|${view.pending ? 1 : 0}`) {
+          entry.lastSavedSig = `${view.text}|${view.pending ? 1 : 0}`;
+          ocSaveTurnCostState(requestId, {
+            cost: view, at: Date.now(), final: true, pending: false,
+            turnKey: entry.arenaTurnKey || "", tpDir: entry.arenaTpDir || "",
+            providerName: entry.providerName || "", startedAt: entry.startedAt || 0
+          });
+        }
+        return { cost: view, final: isFinal, tracked: true, longWait: !isFinal && !!(entry.longWait || entry.isArena || view?.pending) };
+      }
       try {
         const saved = ocTurnCostContext?.globalState?.get(OC_TURN_COST_STATE_KEY)?.[requestId];
-        if (saved) return { cost: saved.cost ?? null, final: true, tracked: true };
+        if (saved) {
+          if (saved.tpDir && saved.turnKey && (!saved.cost || saved.pending || saved.cost?.pending || saved.final === false)) {
+            const receipt = readArenaTurnReceipt(saved.tpDir, saved.turnKey, { startedAt: saved.startedAt || 0 });
+            const gw = receipt?.turnQuota ? arenaGatewayQuotaView(receipt.turnQuota, saved.providerName || "") : null;
+            if (gw) {
+              const isFinal = !gw.pending;
+              const updated = {
+                ...gw,
+                approx: !gw.pending && !!gw.shared,
+                pending: !!gw.pending,
+                note: gw.pending ? "正在等待模型助手复核确认真实扣费" : "",
+                final: isFinal
+              };
+              if (isFinal) {
+                ocSaveTurnCostState(requestId, { ...saved, cost: updated, at: Date.now(), final: true, pending: false });
+              }
+              return { cost: updated, final: isFinal, tracked: true, longWait: !isFinal };
+            }
+          }
+          const isFinal = !saved.cost?.pending && saved.final !== false;
+          return { cost: saved.cost ?? null, final: isFinal, tracked: true, longWait: !isFinal };
+        }
       } catch {
       }
       return void 0;
@@ -3627,10 +3697,16 @@ function ocCostEnsureCommand(context) {
   } catch {
   }
 }
-function ocCostView(entry, stats) {
+function ocCostView(entry, stats, liveSummary) {
   if (!entry) return null;
   if (stats) entry.stats = stats;
+  if (liveSummary?.turnQuota) entry.gatewayQuota = liveSummary.turnQuota;
+  if (liveSummary?.turnKey) entry.arenaTurnKey = liveSummary.turnKey;
+  if (entry.now?.turnQuota && (!entry.gatewayQuota || (entry.now.turnQuota.steps?.length || 0) >= (entry.gatewayQuota.steps?.length || 0))) {
+    entry.gatewayQuota = entry.now.turnQuota;
+  }
   let view = null;
+  let usedGateway = false;
   try {
     let effStats = entry.stats;
     if (entry.now && ((entry.now.turnCreditSteps > 0 && !(effStats?.creditSteps > 0)) || (entry.now.turnCostSteps > 0 && !(effStats?.costSteps > 0)))) {
@@ -3641,26 +3717,49 @@ function ocCostView(entry, stats) {
       };
     }
     const reported = reportedCostView(effStats, entry.providerName);
-    const delta = entry.base && entry.now ? diffCostMetrics(entry.base, entry.now, { startedAt: entry.startedAt, final: !!entry.final }) : null;
-    view = reported && delta ? { ...reported, text: `${reported.text} · ${delta.shared ? "≈" : ""}${delta.text}`, rows: [...reported.rows, ["读数对照", delta.text, delta.source], ...delta.rows], shared: delta.shared } : reported || delta;
+    const gwView = entry.gatewayQuota ? arenaGatewayQuotaView(entry.gatewayQuota, entry.providerName) : null;
+    if (gwView) usedGateway = true;
+    const delta = !gwView && entry.base && entry.now ? diffCostMetrics(entry.base, entry.now, { startedAt: entry.startedAt, final: !!entry.final }) : null;
+    const metered = gwView || delta;
+    view = reported && metered
+      ? {
+          ...reported,
+          text: `${reported.text} · ${metered.shared && !metered.pending ? "≈" : ""}${metered.text}`,
+          rows: [...reported.rows, [gwView ? "网关实测" : "读数对照", metered.text, metered.source], ...metered.rows],
+          shared: metered.shared,
+          pending: !!metered.pending
+        }
+      : reported || metered;
   } catch {
     view = null;
   }
   if (!view) return null;
-  const approx = view.kind !== "reported" && (view.shared || (!entry.now?.verifiedTail && entry.overlap));
+  const isPending = !!view.pending;
+  const isFinal = !!(entry.final && !isPending);
+  const approx = !isPending && view.kind !== "reported" && (view.shared || (!usedGateway && !entry.now?.verifiedTail && entry.overlap));
   const notes = [];
-  if (view.shared) notes.push("读数差涉及同实例并发请求（已按本轮请求/用量占比折算），不与回报费用相加");
-  if (entry.overlap && view.shared) notes.push("检测到同一 API 有并行对话");
+  if (view.shared && !isPending) notes.push(usedGateway ? "同账号并发请求已按 Token 占比分摊" : "读数差涉及同实例并发请求（已按本轮请求/用量占比折算），不与回报费用相加");
+  if (entry.overlap && view.shared && !isPending) notes.push("检测到同一 API 有并行对话");
   if (entry.groupNote) notes.push(entry.groupNote);
-  if (!entry.final && view.kind !== "reported") notes.push(entry.done ? "正在读取最终余额" : "运行中，随读数更新");
-  return { ...view, approx, note: notes.join("；"), final: !!entry.final };
+  if (isPending) notes.push("正在等待模型助手复核确认真实扣费");
+  else if (!isFinal && view.kind !== "reported") notes.push(entry.done ? "正在同步最终消耗" : "运行中，已确认部分随步骤更新");
+  return { ...view, approx, pending: isPending, note: notes.join("；"), final: isFinal };
 }
 function ocCostStart(key, runtime, context, sessionResource) {
   ocCostEnsureCommand(context);
   const probe = globalThis.__alldeCostProbe;
   const now = Date.now();
   for (const [k, v] of ocTurnCosts) if (now - v.startedAt > 6 * 3600 * 1e3) ocTurnCosts.delete(k);
-  const entry = { key, startedAt: now, runtime, accountKey: "", providerName: "", base: null, now: null, stats: null, overlap: false, done: false, final: false, timer: void 0, groupNote: runtime?.groupId ? "模型分组：按本次选中的成员读取" : "" };
+  let arenaFound = null;
+  try { arenaFound = runtime ? findArenaTpDirForRuntime(runtime) : null; } catch {}
+  const entry = {
+    key, startedAt: now, runtime, accountKey: "", providerName: String(runtime?.providerName || ""),
+    base: null, now: null, stats: null, gatewayQuota: null,
+    isArena: !!arenaFound, arenaTpDir: arenaFound?.tpDir || "",
+    arenaTurnKey: arenaFound ? quotaTurnKey(key, runtime?.model || "") : "",
+    overlap: false, done: false, final: false, longWait: !!arenaFound, lastSavedSig: "",
+    timer: void 0, groupNote: runtime?.groupId ? "模型分组：按本次选中的成员读取" : ""
+  };
   entry.sessionResource = sessionResource;
   ocTurnCosts.set(key, entry);
   if (typeof probe !== "function" || !runtime) return entry;
@@ -3668,8 +3767,13 @@ function ocCostStart(key, runtime, context, sessionResource) {
   read(true).then((base) => {
     if (!base || entry.final || ocTurnCosts.get(key) !== entry) return;
     entry.base = base;
-    entry.providerName = base.providerName || "";
+    if (base.providerName) entry.providerName = base.providerName;
     entry.accountKey = base.accountKey || "";
+    if (base.arenaTurn) {
+      entry.isArena = true;
+      entry.longWait = true;
+      entry.arenaTurnKey ||= base.arenaTurn;
+    }
     if (entry.done) return;
     if (entry.accountKey) {
       const set = ocCostActive.get(entry.accountKey) ?? /* @__PURE__ */ new Set();
@@ -3683,20 +3787,22 @@ function ocCostStart(key, runtime, context, sessionResource) {
     const tick = () => {
       entry.timer = void 0;
       if (entry.done) return;
+      if (entry.isArena) ocSyncArenaEntryReceipt(entry);
       read(false).then((snap) => {
         if (snap && !entry.done && snap.accountKey === entry.accountKey) {
           const changedInstance = snap.arenaTurn && (snap.current !== entry.now?.current || snap.calls !== entry.now?.calls);
           entry.now = snap;
+          if (snap.turnQuota) entry.gatewayQuota = snap.turnQuota;
           if (changedInstance) void Promise.resolve(vscode19.commands.executeCommand("allde.quotaChip.invalidate")).catch(() => {});
         }
       }).finally(() => {
         if (!entry.done) {
-          entry.timer = setTimeout(tick, base.arenaTurn ? 5e3 : 15e3);
+          entry.timer = setTimeout(tick, entry.isArena || base.arenaTurn ? 3e3 : 15e3);
           try { entry.timer.unref?.(); } catch {}
         }
       });
     };
-    entry.timer = setTimeout(tick, 5e3);
+    entry.timer = setTimeout(tick, entry.isArena || base.arenaTurn ? 3e3 : 5e3);
     try { entry.timer.unref?.(); } catch {}
   });
   return entry;
@@ -3716,28 +3822,51 @@ function ocCostFinish(key, stats) {
     set.delete(entry);
     if (!set.size) ocCostActive.delete(entry.accountKey);
   }
+  if (entry.isArena || entry.base?.arenaTurn || entry.gatewayQuota) entry.longWait = true;
   const persist = () => {
     if (ocTurnCosts.get(key) !== entry) return;
+    if (entry.isArena) ocSyncArenaEntryReceipt(entry);
     entry.final = true;
     entry.runtime = void 0;
-    try {
-      const ctx = ocTurnCostContext;
-      if (!ctx?.globalState || !entry.key || String(entry.key).startsWith("turn-")) return;
-      const view = ocCostView(entry);
-      const all = { ...ctx.globalState.get(OC_TURN_COST_STATE_KEY) ?? {} };
-      delete all[entry.key];
-      all[entry.key] = { cost: view, at: Date.now() };
-      const keys = Object.keys(all);
-      for (const k of keys.slice(0, Math.max(0, keys.length - 200))) delete all[k];
-      void Promise.resolve(ctx.globalState.update(OC_TURN_COST_STATE_KEY, all)).catch(() => {});
-    } catch {
-    }
+    const view = ocCostView(entry);
+    const isFinal = !view?.pending;
+    entry.lastSavedSig = view ? `${view.text}|${view.pending ? 1 : 0}` : "";
+    ocSaveTurnCostState(entry.key, {
+      cost: view, at: Date.now(), final: isFinal, pending: !!view?.pending,
+      turnKey: entry.arenaTurnKey || "", tpDir: entry.arenaTpDir || "",
+      providerName: entry.providerName || "", startedAt: entry.startedAt || 0
+    });
   };
   const probe = globalThis.__alldeCostProbe;
-  // 等待模型助手统计落盘以及 WorkBuddy / 反重力等延迟刷新。没有可比读数则仅展示响应回报。
+  // 等待模型助手统计落盘、异步渠道 15s/45s 延迟复核以及反重力刷新。确认后立即定稿同步。
   const finalRead = () => {
-    Promise.resolve(probe(entry.runtime, { force: true, requestId: key, sessionResource: entry.sessionResource, startedAt: entry.startedAt, final: true })).catch(() => null).then((snap) => {
-      if (snap && snap.accountKey === entry.accountKey && (!entry.base?.arenaTurn || snap.arenaTurn === entry.base.arenaTurn)) {
+    const step = entry.agRetries || 0;
+    if (entry.isArena) {
+      const gw = ocSyncArenaEntryReceipt(entry);
+      if (gw && gw.pending === 0 && (gw.measured > 0 || gw.free > 0)) {
+        void Promise.resolve(vscode19.commands.executeCommand("allde.quotaChip.invalidate")).catch(() => {});
+        return persist();
+      }
+      // 网关明确标记 pending（待复核）时，中间轮次直接轻量读取 gateway-stats，减少不必要的远端额度探测。
+      if (gw && gw.pending > 0 && step > 0 && step % 3 !== 0) {
+        if (step < OC_COST_AG_RETRY_STEPS.length && entry.runtime) {
+          entry.agRetries = step + 1;
+          entry.retried = true;
+          entry.longWait = true;
+          const tFast = setTimeout(finalRead, OC_COST_AG_RETRY_STEPS[step]);
+          try { tFast.unref?.(); } catch {}
+          return;
+        }
+        return persist();
+      }
+    }
+    const probeTask = typeof probe === "function" && entry.runtime
+      ? Promise.resolve(probe(entry.runtime, { force: true, requestId: key, sessionResource: entry.sessionResource, startedAt: entry.startedAt, final: true })).catch(() => null)
+      : Promise.resolve(null);
+    probeTask.then((snap) => {
+      if (snap && (!entry.accountKey || snap.accountKey === entry.accountKey) && (!entry.base?.arenaTurn || snap.arenaTurn === entry.base.arenaTurn)) {
+        if (!entry.accountKey && snap.accountKey) entry.accountKey = snap.accountKey;
+        if (!entry.providerName && snap.providerName) entry.providerName = snap.providerName;
         // 同一实例的可信回执可能晚于余额落盘。一次缓存未命中不能抹掉已知回执。
         if (snap.arenaTurn && entry.now?.arenaTurn === snap.arenaTurn) {
           snap.instances = [...new Set([...entry.now.instances, ...snap.instances])];
@@ -3745,12 +3874,23 @@ function ocCostFinish(key, stats) {
           if (!snap.metrics.length) snap.metrics = entry.now.metrics;
         }
         entry.now = snap;
+        if (snap.turnQuota) entry.gatewayQuota = snap.turnQuota;
       }
-      if (entry.now?.arenaTurn) void Promise.resolve(vscode19.commands.executeCommand("allde.quotaChip.invalidate")).catch(() => {});
+      if (entry.isArena) ocSyncArenaEntryReceipt(entry);
+      if (entry.now?.arenaTurn || entry.isArena) void Promise.resolve(vscode19.commands.executeCommand("allde.quotaChip.invalidate")).catch(() => {});
     }).finally(() => {
       let wait = false;
-      const step = entry.agRetries || 0;
-      try { wait = step < OC_COST_AG_RETRY_STEPS.length && !!entry.base && (entry.now ? costAwaitsQuotaRefresh(entry.base, entry.now, { startedAt: entry.startedAt, retry: step }) : !!entry.base.arenaTurn && step < 2); } catch { wait = false; }
+      try {
+        if (step < OC_COST_AG_RETRY_STEPS.length) {
+          if (entry.gatewayQuota) {
+            wait = entry.gatewayQuota.pending > 0;
+          } else if (entry.base && entry.now) {
+            wait = costAwaitsQuotaRefresh(entry.base, entry.now, { startedAt: entry.startedAt, retry: step });
+          } else if (entry.isArena || entry.base?.arenaTurn) {
+            wait = step < 4;
+          }
+        }
+      } catch { wait = false; }
       if (!wait || !entry.runtime) return persist();
       entry.agRetries = step + 1;
       entry.retried = true;
@@ -3759,22 +3899,22 @@ function ocCostFinish(key, stats) {
       try { t2.unref?.(); } catch {}
     });
   };
-  if (!entry.base || typeof probe !== "function" || !entry.runtime) {
-    // 没有基线（读不到额度或开始时读取失败）：只剩响应回报的花费；基线还在路上时等它几秒
+  if (!entry.base && !entry.isArena) {
+    // 没有基线且非本地模型助手：基线还在路上时等几秒
     const wait = setTimeout(() => {
-      if (entry.base && typeof probe === "function" && entry.runtime) finalRead();
+      if ((entry.base || entry.isArena) && typeof probe === "function" && entry.runtime) finalRead();
       else persist();
-    }, entry.base ? 0 : 10e3);
+    }, 10e3);
     try { wait.unref?.(); } catch {}
     return;
   }
-  const t = setTimeout(finalRead, 4e3);
+  const t = setTimeout(finalRead, 3e3);
   try { t.unref?.(); } catch {}
 }
-function ocCostAttach(usage, key, stats) {
+function ocCostAttach(usage, key, stats, liveSummary) {
   const entry = ocTurnCosts.get(key);
   if (!entry || !usage) return usage;
-  const view = ocCostView(entry, stats);
+  const view = ocCostView(entry, stats, liveSummary);
   if (view) usage.cost = view;
   usage.costTracked = true;
   return usage;

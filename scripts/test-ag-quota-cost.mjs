@@ -1,8 +1,11 @@
 // allde-quota-patch-20261215 / allde-ag-real-quota-20261216 / gemini-prefix-quota: 离线回归——Gemini 前缀模型与反重力共用额度 / 本轮消耗；反重力按「[反重力] 选中」的号求 5 小时 / 每周窗口差；读数没刷新时显示未知；GPT / Codex 不受影响。
 // 用法：node --test scripts/test-ag-quota-cost.mjs（只用构造的数据，不读本机文件、不调接口）
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildQuotaChipView, buildCostMetrics, diffCostMetrics, costAwaitsQuotaRefresh } from "../recovered/shared/provider-insights.mjs";
+import { buildQuotaChipView, buildCostMetrics, diffCostMetrics, costAwaitsQuotaRefresh, readArenaTurnReceipt, arenaGatewayQuotaView, quotaTurnKey } from "../recovered/shared/provider-insights.mjs";
 
 const NOW = Date.now();
 const START = NOW - 120e3;
@@ -233,4 +236,74 @@ test("Gemini 前缀 API：真实百分比（0.4 已用=剩余 60%，0.02 已用=
   assert.equal(v.rows.find((r) => r.label === "5 小时")?.value, "剩余 60%");
   assert.equal(v.rows.find((r) => r.label === "每日")?.value, "剩余 75%");
   assert.equal(v.rows.find((r) => r.label === "每周")?.value, "剩余 98%");
+});
+
+test("网关实测消耗同步：非 GX 延迟复核（待复核 -> 确认 3.46 积分）、进行中多步累加、GX 0% 省额", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "allde-gw-quota-sync-"));
+  try {
+    const statsDir = path.join(tmpDir, "gateway-stats");
+    fs.mkdirSync(statsDir, { recursive: true });
+    const now = new Date();
+    const dayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    const timeStr = `${dayKey} ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}:${String(now.getSeconds()).padStart(2, "0")}.000`;
+    const fp = path.join(statsDir, `${dayKey}.jsonl`);
+    const turnKey = quotaTurnKey("req-wb-1", "WorkBuddy：glm-5.4");
+    const gxTurnKey = quotaTurnKey("req-gx-1", "GPT：gx/gpt-6.3-astra");
+
+    // 1) 首步 pending 待复核 -> 必须返回 pending 视图且 costAwaitsQuotaRefresh=true
+    const recPending = {
+      id: "r1", time: timeStr, status: 200, mode: "workbuddy", model: "WorkBuddy：glm-5.4",
+      totalMs: 1200, inputTokens: 1500, outputTokens: 300, quotaTurn: turnKey,
+      servedAccount: "wb***1", quotaState: "pending", quotaText: "0 积分 · 待复核",
+      quotaDetail: "WorkBuddy · wb***1 · 该渠道异步结算，已排程延迟复核真实扣费",
+      quotaUnit: "积分", quotaAmount: 0, quotaApprox: false, quotaSaved: false
+    };
+    fs.writeFileSync(fp, JSON.stringify(recPending) + "\n", "utf8");
+    const r1 = readArenaTurnReceipt(tmpDir, turnKey);
+    assert.ok(r1?.turnQuota && r1.turnQuota.pending === 1);
+    const v1 = arenaGatewayQuotaView(r1.turnQuota, "WorkBuddy");
+    assert.equal(v1.text, "待复核…");
+    assert.equal(v1.pending, true);
+    assert.equal(costAwaitsQuotaRefresh({ arenaTurn: turnKey, metrics: [] }, { arenaTurn: turnKey, turnQuota: r1.turnQuota, metrics: [], instances: [] }, { retry: 2 }), true);
+
+    // 2) 进行中多步：第 1 步确认 1.5 积分 + 第 2 步 pending 待复核 -> 显示「1.5 积分 · 待复核」
+    const recStep1Done = { ...recPending, quotaState: "measured", quotaText: "1.5 积分", quotaAmount: 1.5, quotaDetail: "WorkBuddy · wb***1 · 消耗 1.5 积分 · 延迟结算复核" };
+    const recStep2Pending = { ...recPending, id: "r2", quotaText: "0 积分 · 待复核" };
+    fs.writeFileSync(fp, JSON.stringify(recStep1Done) + "\n" + JSON.stringify(recStep2Pending) + "\n", "utf8");
+    const r2 = readArenaTurnReceipt(tmpDir, turnKey);
+    const v2 = arenaGatewayQuotaView(r2.turnQuota, "WorkBuddy");
+    assert.equal(v2.text, "1.5 积分 · 待复核");
+    assert.equal(v2.pending, true);
+    assert.equal(costAwaitsQuotaRefresh({ arenaTurn: turnKey, metrics: [] }, { arenaTurn: turnKey, turnQuota: r2.turnQuota, metrics: [], instances: [] }, { retry: 4 }), true);
+
+    // 3) 两步全部确认（1.5 + 1.96 = 3.46 积分）-> 定稿同步「3.46 积分」，不再等待刷新
+    const recStep2Done = { ...recStep2Pending, quotaState: "measured", quotaText: "1.96 积分", quotaAmount: 1.96, quotaDetail: "WorkBuddy · wb***1 · 消耗 1.96 积分 · 延迟结算复核" };
+    const recGxSaved = {
+      id: "r3", time: timeStr, status: 200, mode: "chatgpt2api", model: "GPT：gx/gpt-6.3-astra",
+      totalMs: 2500, inputTokens: 8000, outputTokens: 200, quotaTurn: gxTurnKey,
+      servedAccount: "al***@x.com", quotaState: "measured", quotaText: "0% · 省额",
+      quotaDetail: "GPT · al***@x.com · 5 小时已用 40% → 40% · GX 省额生效",
+      quotaUnit: "%", quotaAmount: 0, quotaApprox: false, quotaSaved: true
+    };
+    fs.writeFileSync(fp, [recStep1Done, recStep2Done, recGxSaved].map((x) => JSON.stringify(x)).join("\n") + "\n", "utf8");
+    const r3 = readArenaTurnReceipt(tmpDir, turnKey);
+    const v3 = arenaGatewayQuotaView(r3.turnQuota, "WorkBuddy");
+    assert.equal(v3.text, "3.46 积分");
+    assert.equal(v3.pending, false);
+    assert.equal(v3.confirmed, true);
+    assert.equal(costAwaitsQuotaRefresh({ arenaTurn: turnKey, metrics: [] }, { arenaTurn: turnKey, turnQuota: r3.turnQuota, metrics: [], instances: [] }, { retry: 0 }), false);
+    // diffCostMetrics 走 arenaTurnDiff 优先采用网关确认值
+    const d3 = diffCostMetrics({ arenaTurn: turnKey, arenaKind: "workbuddy", metrics: [] }, { arenaTurn: turnKey, arenaKind: "workbuddy", providerName: "WorkBuddy", turnQuota: r3.turnQuota, metrics: [], instances: [] });
+    assert.equal(d3?.text, "3.46 积分");
+    assert.equal(d3?.pending, false);
+
+    // 4) GX 0% · 省额直接确认显示
+    const rGx = readArenaTurnReceipt(tmpDir, gxTurnKey);
+    const vGx = arenaGatewayQuotaView(rGx.turnQuota, "GPT");
+    assert.equal(vGx.text, "0% · 省额");
+    assert.equal(vGx.pending, false);
+    assert.equal(vGx.savedZero, true);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });
