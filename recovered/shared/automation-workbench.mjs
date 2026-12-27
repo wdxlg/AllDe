@@ -86,12 +86,22 @@ export function registerAutomationWorkbench(context,bridge,output){
   const collabResourceByKey=new Map(),collabNativePendingByKey=new Map();
   function extractCollabFollowUpQuestion(rawText){
     const s=String(rawText||'').trim();if(!s)return '';
-    const lines=s.split(/\r?\n/).map(l=>l.trim()).filter(Boolean);if(!lines.length)return '';
-    const cleaned=lines.slice(-4).join(' ').replace(/[`*_#>]+/g,'').replace(/\s+/g,' ').trim();
-    if(!cleaned||!/[?？]["”’'）)\]]*$/.test(cleaned))return '';
-    const sentences=cleaned.split(/(?<=[。！？!?])\s*/).map(x=>x.trim()).filter(Boolean);
-    const lastQ=[...sentences].reverse().find(x=>/[?？]["”’'）)\]]*$/.test(x))||cleaned;
-    return lastQ.slice(0,200);
+    const withoutCode=s.replace(/```[\s\S]*?```/g,'\n');
+    const lines=withoutCode.split(/\r?\n/).map(l=>l.trim()).filter(Boolean);if(!lines.length)return '';
+    const candidates=[];
+    for(const rawLine of lines.slice(-8)){
+      const line=rawLine.replace(/[`*_#>]+/g,'').replace(/\s+/g,' ').trim();
+      if(!line)continue;
+      const parts=line.split(/(?<=[。！？!?])\s*/).map(x=>x.trim()).filter(Boolean);
+      for(const part of parts){
+        if(/https?:\/\/\S*\?/.test(part)&&!/[？]$/.test(part))continue;
+        if(/[?？]["”’'）)\]]*$/.test(part)||/^(?:反问|询问|请问|请确认|需要确认)[:：]/.test(part)){
+          candidates.push(part.replace(/^(?:反问|询问)[:：]\s*/,'').trim()||part);
+        }
+      }
+    }
+    if(!candidates.length)return '';
+    return candidates[candidates.length-1].slice(0,200);
   }
   function resolveCollabResource(tid,ch,hintRes){
     const mk=tid+'|'+ch;

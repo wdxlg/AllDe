@@ -22,8 +22,8 @@ window.mountBlueprint = function (api) {
   const canvas = ui('canvas');
   const MAX_NODES = 48;
   const status = {
-    ready: '待执行', running: '进行中', stopping: '暂停中', done: '已完成', paused: '已暂停', error: '失败',
-    wait: '等待前置', ask: '待回答', confirm: '待审批', review: '待确认分工', proposed: '待确认', skipped: '已跳过',
+    ready: '待执行', running: '进行中', stopping: '暂停中', done: '已完成', paused: '已暂停', error: '阻塞',
+    wait: '等待前置', ask: '询问', confirm: '待授权', review: '待授权', proposed: '待授权', skipped: '已跳过',
     storage: '存储异常', unavailable: '目录不可用'
   };
   const summaryState = el('span', 'bp-run-state'), summaryInfo = el('span');
@@ -95,14 +95,16 @@ window.mountBlueprint = function (api) {
     if (n.currentActivity) text = n.currentActivity;
     else if (runningTool) text = `正在 ${runningTool.detail || runningTool.name}`;
     else if (isRunning) text = '正在执行任务…';
-    else if (s === 'error') text = fmt(n.error) || '执行失败';
-    else if (s === 'ask' || s === 'confirm') text = '等待你的确认';
+    else if (s === 'paused') text = '已暂停 · 点击继续从当前进度恢复';
+    else if (s === 'error') text = fmt(n.error) || '已阻塞';
+    else if (s === 'ask') text = '正在询问，等待回复';
+    else if (s === 'confirm' || s === 'review' || s === 'proposed') text = '等待授权确认';
     else if (s === 'done') text = viz.length ? `已完成 · ${viz.length} 个可视化产物` : (n.files?.length ? `已完成 · 产出 ${n.files.length} 个文件` : '已完成');
     else text = status[s] || '待命中';
     return {
       text,
       active: isRunning,
-      error: s === 'error',
+      error: s === 'error' || s === 'paused',
       artifactCount: viz.length,
       tip: `${displayNameOf(n)}：${text}`,
       onOpenVisual: () => {
@@ -148,6 +150,10 @@ window.mountBlueprint = function (api) {
         });
       },
       onConfirm: async ({ allow, option }) => {
+        if (item.proposalId) {
+          await send(allow !== false ? 'proposalConfirm' : 'proposalReject', { proposalId: item.proposalId });
+          return;
+        }
         if (!item.interactionId) {
           inspect(n.id, 'chat');
           return;
@@ -167,28 +173,66 @@ window.mountBlueprint = function (api) {
     });
   }
 
+  function buildProposalAskBanner(n, prop) {
+    if (!prop) return null;
+    const addCount = (prop.nodes || []).filter(it => !it.delete && !it.editId).length;
+    const pText = addCount ? `待授权分工方案（${addCount} 个节点）` : '待授权分工方案，点击确认执行';
+    const pDetail = (prop.nodes || [])
+      .filter(it => !it.delete)
+      .slice(0, 6)
+      .map(it => `${it.number || ''} ${it.name || ''}${it.task ? '：' + fmt(it.task) : ''}`.trim())
+      .join('\n');
+    const item = {
+      kind: 'confirm',
+      proposalId: prop.id,
+      title: pText,
+      message: pDetail || '授权后将按此分工方案继续执行。',
+      customOptions: true,
+      options: [
+        { id: 'reject', label: '退回调整', kind: 'deny' },
+        { id: 'confirm', label: '授权并执行', kind: 'allow' }
+      ]
+    };
+    return {
+      kind: 'confirm',
+      badge: '授权',
+      text: pText,
+      tip: `${displayNameOf(n)} · 待授权\n${pText}\n点击直接在此授权`,
+      onOpen: anchor => openBlueprintNodeAsk(n, item, anchor)
+    };
+  }
+
   function askBannerOf(n) {
-    if (!n || n.skipped || n.proposed) return null;
+    if (!n || n.skipped) return null;
     const req = pending(n);
     if (req) {
       const isConfirm = req.kind === 'confirm';
-      const qText = fmt(req.questions?.[0]?.title || req.title || (isConfirm ? '等待你的审批确认' : '等待你的回答'));
+      const qText = fmt(req.questions?.[0]?.title || req.questions?.[0]?.question || req.message || req.title || (isConfirm ? '等待你的授权确认' : '等待你的回复'));
       return {
         kind: isConfirm ? 'confirm' : 'question',
-        badge: isConfirm ? '审批' : '回答',
+        badge: isConfirm ? '授权' : '询问',
         text: qText,
-        tip: `${displayNameOf(n)} · ${isConfirm ? '待审批' : '待回答'}\n${qText}\n点击直接在此回答`,
+        tip: `${displayNameOf(n)} · ${isConfirm ? '待授权' : '询问'}\n${qText}\n点击直接在此${isConfirm ? '授权' : '回复'}`,
         onOpen: anchor => openBlueprintNodeAsk(n, req, anchor)
       };
     }
+    const propFromNode = project?.proposals?.find(pr => pr.fromNodeId === n.id);
+    if (propFromNode && n.state === 'done') {
+      return buildProposalAskBanner(n, propFromNode);
+    }
+    if (n.proposed && n.state === 'ready') {
+      const prop = project?.proposals?.find(pr => pr.id === n.proposalId) || project?.proposals?.[0];
+      if (prop) return buildProposalAskBanner(n, prop);
+    }
+    if (n.proposed) return null;
     if (!busy(n) && n.state === 'done' && n.followUpQuestion) {
       const qText = fmt(n.followUpQuestion);
       const item = { kind: 'followup', text: qText, fullText: n.followUpFull || qText };
       return {
         kind: 'followup',
-        badge: '回答',
+        badge: '询问',
         text: qText,
-        tip: `${displayNameOf(n)} · 反问\n${qText}\n点击直接在此回答`,
+        tip: `${displayNameOf(n)} · 询问\n${qText}\n点击直接在此回复`,
         onOpen: anchor => openBlueprintNodeAsk(n, item, anchor)
       };
     }
@@ -210,7 +254,7 @@ window.mountBlueprint = function (api) {
     if (s === 'running' || s === 'stopping') return 'running';
     if (s === 'ask' || s === 'confirm' || s === 'review' || s === 'proposed') return 'ask';
     if (s === 'done') return 'done';
-    if (s === 'error') return 'error';
+    if (s === 'error' || s === 'paused') return 'error';
     return 'idle';
   }
 
@@ -557,10 +601,10 @@ window.mountBlueprint = function (api) {
   const nodeHeaderState = s => {
     if (s === 'running') return '工作中';
     if (s === 'stopping') return '暂停中';
-    if (s === 'ask') return '待回答';
-    if (s === 'confirm') return '待审批';
-    if (s === 'review' || s === 'proposed') return '待确认';
-    if (s === 'error') return '失败';
+    if (s === 'paused') return '已暂停';
+    if (s === 'ask') return '询问';
+    if (s === 'confirm' || s === 'review' || s === 'proposed') return '待授权';
+    if (s === 'error') return '阻塞';
     if (s === 'done') return '已完成';
     return '';
   };
@@ -988,7 +1032,7 @@ window.mountBlueprint = function (api) {
           liveActivity: liveActivityOf(n, s),
           askBanner,
           tone: askBanner ? 'ask' : toneOf(s),
-          statusText: askBanner ? (askBanner.kind === 'confirm' ? '待审批' : askBanner.kind === 'followup' ? '反问' : '待回答') : nodeHeaderState(s),
+          statusText: askBanner ? (askBanner.kind === 'confirm' ? '待授权' : '询问') : nodeHeaderState(s),
           statusTip: [
             `${displayNameOf(n)} · ${status[s] || ''}`,
             n.collabMemberName ? `协作成员：${n.collabMemberName}` : '',
@@ -1031,8 +1075,9 @@ window.mountBlueprint = function (api) {
             primaryLabel: '岗位',
             primaryValue: fmt(it.task) || '待确认节点',
             tone: 'ask',
-            statusText: '待确认',
-            cardTip: `待确认节点 · ${it.number} ${it.name}\n${it.task || ''}\n点击调整任务 · 右上角「确认分工并执行」生效`,
+            askBanner: buildProposalAskBanner({ id: pid, number: it.number, name: it.name }, prop),
+            statusText: '待授权',
+            cardTip: `待授权节点 · ${it.number} ${it.name}\n${it.task || ''}\n点击调整任务或直接授权执行`,
             inDisabled: true,
             outDisabled: true,
             peerDisabled: true,
@@ -1464,7 +1509,10 @@ window.mountBlueprint = function (api) {
       }
     };
   }
-  ui('stop-all').onclick = () => void send('pause');
+  ui('stop-all').onclick = () => {
+    if (running()) void send('pause');
+    else void send('resume');
+  };
   ui('run').onclick = () => {
     if (project?.proposals?.length) {
       void send('proposalConfirm', { proposalId: project.proposals[0].id });
@@ -2098,7 +2146,20 @@ window.mountBlueprint = function (api) {
     ].filter(Boolean).join('\n');
 
     ui('prop-reject').hidden = !hasProposals;
-    ui('stop-all').hidden = !isRun;
+    const hasPaused = !isRun && nodes().some(n => !n.skipped && n.state === 'paused');
+    const stopBtn = ui('stop-all');
+    stopBtn.hidden = !isRun && !hasPaused;
+    if (isRun) {
+      const ico = stopBtn.querySelector('.codicon');
+      if (ico) ico.className = 'codicon codicon-debug-pause';
+      stopBtn.title = '从当前进度暂停';
+      stopBtn.replaceChildren(ico || el('span', 'codicon codicon-debug-pause'), document.createTextNode('暂停'));
+    } else if (hasPaused) {
+      const ico = stopBtn.querySelector('.codicon');
+      if (ico) ico.className = 'codicon codicon-debug-continue';
+      stopBtn.title = '从当前进度继续';
+      stopBtn.replaceChildren(ico || el('span', 'codicon codicon-debug-continue'), document.createTextNode('继续'));
+    }
     if (ui('save-skill')) ui('save-skill').hidden = nodes().length === 0;
 
     const selfNode = isStandaloneNode && standalone?.nodeId ? find(standalone.nodeId) : null;
@@ -2114,10 +2175,10 @@ window.mountBlueprint = function (api) {
     ui('hint').hidden = !hint;
 
     ui('add').disabled = nodes().length >= MAX_NODES;
-    const complete = nodes().length > 0 && (done + skipped === nodes().length) && !hasProposals && !project.review;
-    ui('run').disabled = !data.rootAvailable || (!hasProposals && !project.review && (nodes().length === 0 || complete));
-    ui('run').hidden = complete;
-    set('run', hasProposals || project.review ? '确认分工并执行' : '全部启动');
+    const showConfirmBtn = hasProposals || Boolean(project.review);
+    ui('run').disabled = !data.rootAvailable || !showConfirmBtn;
+    ui('run').hidden = !showConfirmBtn;
+    if (showConfirmBtn) set('run', '确认分工并执行');
 
     detail();
     syncStandaloneHeaderTitle();

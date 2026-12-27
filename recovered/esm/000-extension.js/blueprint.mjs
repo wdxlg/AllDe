@@ -1267,14 +1267,24 @@ export function createBlueprint({
   function extractFollowUpQuestion(rawText) {
     const s = String(rawText || '').trim();
     if (!s) return '';
-    const lines = s.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    const withoutCode = s.replace(/```[\s\S]*?```/g, '\n');
+    const lines = withoutCode.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
     if (!lines.length) return '';
-    const tail = lines.slice(-4).join(' ');
-    const cleaned = tail.replace(/[`*_#>]+/g, '').replace(/\s+/g, ' ').trim();
-    if (!cleaned || !/[?？]["”’'）)\]]*$/.test(cleaned)) return '';
-    const sentences = cleaned.split(/(?<=[。！？!?])\s*/).map(x => x.trim()).filter(Boolean);
-    const lastQ = [...sentences].reverse().find(x => /[?？]["”’'）)\]]*$/.test(x)) || cleaned;
-    return lastQ.slice(0, 200);
+    const tailLines = lines.slice(-8);
+    const candidates = [];
+    for (const rawLine of tailLines) {
+      const line = rawLine.replace(/[`*_#>]+/g, '').replace(/\s+/g, ' ').trim();
+      if (!line) continue;
+      const parts = line.split(/(?<=[。！？!?])\s*/).map(x => x.trim()).filter(Boolean);
+      for (const part of parts) {
+        if (/https?:\/\/\S*\?/.test(part) && !/[？]$/.test(part)) continue;
+        if (/[?？]["”’'）)\]]*$/.test(part) || /^(?:反问|询问|请问|请确认|需要确认)[:：]/.test(part)) {
+          candidates.push(part.replace(/^(?:反问|询问)[:：]\s*/, '').trim() || part);
+        }
+      }
+    }
+    if (!candidates.length) return '';
+    return candidates[candidates.length - 1].slice(0, 200);
   }
   function resolveNodeResource(p, n, hintResource) {
     if (typeof hintResource === 'string' && hintResource) {
@@ -3566,6 +3576,29 @@ export function createBlueprint({
         model: effectiveModelForNode(current, n),
         serializedData: readNodeSessionData(current, n)
       });
+      return snapshot();
+    }
+    if (op === 'resume') {
+      checkRoot(current.root);
+      for (const n of current.nodes) {
+        if (n.skipped || n.proposed || isNodeBusy(n.id)) continue;
+        if (n.state === 'paused') {
+          if ((Number(n.requestCount) || 0) > 0 || n.messages?.length) {
+            void startNodeViaChat(current, n, { prompt: '继续' }).catch(err => {
+              if (!active.has(n.id)) {
+                n.state = 'error';
+                n.error = text(String(err?.message || err), 1400);
+                publish(true);
+              }
+            });
+          } else {
+            n.state = 'ready';
+          }
+        }
+      }
+      auto = true;
+      scheduleAutoNodes(current);
+      publish(true);
       return snapshot();
     }
     if (op === 'run' || op === 'startAll') {

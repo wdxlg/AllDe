@@ -17,10 +17,10 @@
   --uc-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0, 0, 0, .36));
   --uc-pop-shadow: 0 6px 20px var(--vscode-widget-shadow, rgba(0, 0, 0, .4));
   /* 与团队协作完全同源的语义色与 Codicon 矢量掩码 */
-  --uc-run: var(--vscode-charts-blue, #3794ff);
-  --uc-ok: var(--vscode-testing-iconPassed, #73c991);
-  --uc-fail: var(--vscode-errorForeground, #f14c4c);
-  --uc-ask: var(--vscode-charts-orange, #d18616);
+  --uc-run: #e2b93d;
+  --uc-ok: #3fb950;
+  --uc-fail: #f14c4c;
+  --uc-ask: #e68214;
   --uc-ci-zoom-out: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300"><path d="M159 112Q163 112 166.0 115.0Q169 118 169.0 122.0Q169 126 166.0 128.5Q163 131 159 131H84Q80 131 77.5 128.5Q75 126 75.0 122.0Q75 118 77.5 115.0Q80 112 84 112ZM122 19Q150 19 173.5 32.5Q197 46 211.0 70.0Q225 94 225 122Q225 140 219.0 157.0Q213 174 201 188L260 246Q262 249 262.0 253.0Q262 257 259.5 259.5Q257 262 253.0 262.0Q249 262 246 260L188 201Q174 213 157.0 219.0Q140 225 122 225Q94 225 70.0 211.0Q46 197 32.5 173.5Q19 150 19.0 122.0Q19 94 32.5 70.0Q46 46 70.0 32.5Q94 19 122 19ZM122 37Q99 37 79.5 48.5Q60 60 48.5 79.5Q37 99 37.5 122.0Q38 145 49.0 164.5Q60 184 79.5 195.0Q99 206 122.0 206.0Q145 206 164.5 195.0Q184 184 195.0 164.5Q206 145 206.0 122.0Q206 99 195.0 79.5Q184 60 164.5 49.0Q145 38 122 38Z"/></svg>');
   --uc-ci-zoom-in: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300"><path d="M122 75Q126 75 128.5 77.5Q131 80 131 84V112H159Q163 112 166.0 115.0Q169 118 169.0 122.0Q169 126 166.0 128.5Q163 131 159 131H131V159Q131 163 128.5 166.0Q126 169 122.0 169.0Q118 169 115.0 166.0Q112 163 112 159V131H84Q80 131 77.5 128.5Q75 126 75.0 122.0Q75 118 77.5 115.0Q80 112 84 112H113V84Q113 80 115.5 77.5Q118 75 122 75ZM122 19Q150 19 173.5 32.5Q197 46 211.0 70.0Q225 94 225 122Q225 140 219.0 157.0Q213 174 201 188L260 246Q262 249 262.0 253.0Q262 257 259.5 259.5Q257 262 253.0 262.0Q249 262 246 260L188 201Q174 213 157.0 219.0Q140 225 122 225Q94 225 70.0 211.0Q46 197 32.5 173.5Q19 150 19.0 122.0Q19 94 32.5 70.0Q46 46 70.0 32.5Q94 19 122 19ZM122 37Q99 37 79.5 48.5Q60 60 48.5 79.5Q37 99 37.5 122.0Q38 145 49.0 164.5Q60 184 79.5 195.0Q99 206 122.0 206.0Q145 206 164.5 195.0Q184 184 195.0 164.5Q206 145 206.0 122.0Q206 99 195.0 79.5Q184 60 164.5 49.0Q145 38 122 38Z"/></svg>');
   --uc-ci-screen-full: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300"><path d="M70 56Q64 56 60.0 60.0Q56 64 56 70V103Q56 107 53.5 109.5Q51 112 47.0 112.0Q43 112 40.5 109.5Q38 107 37 103V70Q38 57 47.5 47.0Q57 37 70 37H103Q107 37 110.0 40.0Q113 43 113.0 47.0Q113 51 110.0 53.5Q107 56 103 56ZM188 47Q188 43 190.5 40.0Q193 37 197 37H230Q243 37 253.0 47.0Q263 57 263 70V103Q263 107 260.0 109.5Q257 112 253.0 112.5Q249 113 246.5 110.0Q244 107 244 103V70Q244 64 240.0 60.0Q236 56 230 56H197Q193 56 190.5 53.5Q188 51 188 47ZM47 187Q51 187 53.5 190.0Q56 193 56 197V230Q56 236 60.0 240.0Q64 244 70 244H103Q107 244 110.0 246.5Q113 249 112.5 253.0Q112 257 109.5 259.5Q107 262 103 262H70Q57 262 47.5 252.5Q38 243 38 230V197Q38 193 40.5 190.0Q43 187 47 187ZM253 187Q257 188 260.0 190.5Q263 193 263 197V230Q263 243 253.0 252.5Q243 262 230 262H197Q193 262 190.5 259.5Q188 257 188.0 253.0Q188 249 190.5 246.5Q193 244 197 244H230Q236 244 240.0 240.0Q244 236 244 230V197Q244 193 246.5 190.5Q249 188 253 187Z"/></svg>');
@@ -29,10 +29,10 @@
 }
 
 body:is(.vscode-light, .vscode-high-contrast-light) {
-  --uc-run: var(--vscode-charts-blue, #0969da);
-  --uc-ok: var(--vscode-testing-iconPassed, #1a7f37);
-  --uc-fail: var(--vscode-errorForeground, #cf222e);
-  --uc-ask: var(--vscode-charts-orange, #bc4c00);
+  --uc-run: #b88b00;
+  --uc-ok: #1a7f37;
+  --uc-fail: #cf222e;
+  --uc-ask: #bc4c00;
 }
 
 /* =====================================================================
@@ -185,10 +185,10 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   fill: var(--uc-muted);
   stroke: none;
 }
-:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node:is([data-tone="running"], .working) .tc-node-dot {
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node:is([data-tone="running"], .speaking, .working) .tc-node-dot {
   fill: var(--uc-run);
 }
-:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node:is([data-tone="done"], .speaking) .tc-node-dot {
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node[data-tone="done"] .tc-node-dot {
   fill: var(--uc-ok);
 }
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-node[data-tone="ask"] .tc-node-dot {
@@ -240,14 +240,23 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
 }
 
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-state {
-  fill: var(--vscode-textLink-foreground, var(--uc-run));
-  font: 400 11px var(--vscode-font-family);
+  fill: var(--uc-muted);
+  font: 500 11px var(--vscode-font-family);
   stroke: none !important;
   pointer-events: none;
 }
 
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node:is([data-tone="running"], .speaking, .working) .tc-node-state {
+  fill: var(--uc-run);
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node[data-tone="done"] .tc-node-state {
+  fill: var(--uc-ok);
+}
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-node[data-tone="ask"] .tc-node-state {
   fill: var(--uc-ask);
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node[data-tone="error"] .tc-node-state {
+  fill: var(--uc-fail);
 }
 
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-node[data-tone="error"] .tc-node-state {
@@ -1709,9 +1718,24 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   fill: color-mix(in srgb, var(--uc-run) 10%, var(--uc-input-bg));
   stroke: color-mix(in srgb, var(--uc-run) 48%, var(--uc-input-border));
 }
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-live.is-done .tc-node-live-box {
+  fill: color-mix(in srgb, var(--uc-ok) 8%, var(--uc-input-bg));
+  stroke: color-mix(in srgb, var(--uc-ok) 36%, var(--uc-input-border));
+}
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-live.is-error .tc-node-live-box {
   fill: color-mix(in srgb, var(--uc-fail) 10%, var(--uc-input-bg));
   stroke: color-mix(in srgb, var(--uc-fail) 52%, var(--uc-input-border));
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-live.is-ask {
+  cursor: pointer;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-live.is-ask .tc-node-live-box {
+  fill: color-mix(in srgb, var(--uc-ask) 15%, var(--uc-card));
+  stroke: color-mix(in srgb, var(--uc-ask) 62%, var(--uc-line));
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-live.is-ask:hover .tc-node-live-box {
+  fill: color-mix(in srgb, var(--uc-ask) 22%, var(--uc-card));
+  stroke: var(--uc-ask);
 }
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-live-dot {
   fill: var(--uc-muted);
@@ -1726,6 +1750,9 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
 }
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-live.is-error .tc-node-live-dot {
   fill: var(--uc-fail);
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-live.is-ask .tc-node-live-dot {
+  fill: var(--uc-ask);
 }
 @keyframes tc-live-pulse {
   0%, 100% { opacity: 1; }
@@ -1743,6 +1770,37 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
 }
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-live.is-error .tc-node-live-text {
   fill: var(--uc-fail);
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-live.is-ask .tc-node-live-text {
+  fill: var(--uc-fg);
+  font-weight: 500;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node.has-ask:not(.selected) .tc-node-box {
+  stroke: color-mix(in srgb, var(--uc-ask) 78%, var(--uc-line));
+  stroke-width: 1.5;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-askpill,
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-ask-mini {
+  cursor: pointer;
+  stroke: none;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-askpill-box {
+  fill: color-mix(in srgb, var(--uc-ask) 24%, var(--uc-card));
+  stroke: color-mix(in srgb, var(--uc-ask) 68%, transparent);
+  stroke-width: 1;
+  transition: fill 100ms ease-out, stroke 100ms ease-out;
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-askpill:hover .tc-node-askpill-box,
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-ask-mini:hover .tc-node-askpill-box {
+  fill: color-mix(in srgb, var(--uc-ask) 38%, var(--uc-card));
+  stroke: var(--uc-ask);
+}
+:is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-askpill-text {
+  fill: var(--uc-fg);
+  font: 600 9.5px var(--vscode-font-family);
+  stroke: none !important;
+  pointer-events: none;
+  user-select: none;
 }
 :is(html body.tc-body #page-canvas, #bp-canvas) .tc-node-vizpill {
   cursor: pointer;

@@ -297,25 +297,29 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
       const askBanner=askItem?(()=>{
         const isConfirm=askItem.kind==='confirm'||askItem.kind==='tool'||askItem.kind==='elicitation';
         const isFollow=askItem.kind==='followup';
-        const qTxt=String(askItem.questions?.[0]?.title||askItem.questions?.[0]?.question||askItem.text||askItem.title||(isConfirm?'等待你的审批确认':'等待你的回答')).replace(/\s+/g,' ').trim();
+        const qTxt=String(askItem.questions?.[0]?.title||askItem.questions?.[0]?.question||askItem.message||askItem.text||askItem.title||(isConfirm?'等待你的授权确认':'等待你的回复')).replace(/\s+/g,' ').trim();
         return {
           kind:isFollow?'followup':(isConfirm?'confirm':'question'),
-          badge:isConfirm?'审批':'回答',
+          badge:isConfirm?'授权':'询问',
           text:qTxt,
-          tip:`${m.name} · ${isConfirm?'待审批':isFollow?'反问':'待回答'}\n${qTxt}\n点击直接在此回答`,
+          tip:`${m.name} · ${isConfirm?'待授权':'询问'}\n${qTxt}\n点击直接在此${isConfirm?'授权':'回复'}`,
           onOpen:anchor=>openMemberAsk(m,askItem,anchor)
         };
       })():null;
-      const stTxt=!m.enabled?'已停用':(askBanner?(askBanner.kind==='confirm'?'待审批':askBanner.kind==='followup'?'反问':'待回答'):speaking?'发言中':working?'执行任务':queued?'排队中':ro?'只读':'');
-      const tone=!m.enabled?'idle':askBanner?'ask':speaking?'done':working?'running':queued?'queued':'idle';
-      const rows=portRows(m.id);
+      const convSt=(team().convStates||{})['dm:'+m.memberId]||null;
+      const failedTask=(data.tasks||[]).some(t=>(t.status==='failed'||t.status==='error'||t.status==='blocked'||t.status==='paused')&&taskOwnedBy(t.id,m));
       const liveMeta=window.__ocLiveMeta?.get?.(m.id,m.name)||window.__ocLiveMeta?.get?.(m.memberId,m.name)||null;
+      const isErr=Boolean(failedTask||liveMeta?.error||convSt?.color==='red');
+      const isDone=Boolean(!speaking&&!working&&!askBanner&&!isErr&&convSt?.color==='green');
+      const stTxt=!m.enabled?'已停用':(askBanner?(askBanner.kind==='confirm'?'待授权':'询问'):speaking?'发言中':working?'执行任务':isErr?'阻塞':isDone?'已完成':queued?'排队中':ro?'只读':'');
+      const tone=!m.enabled?'idle':askBanner?'ask':(speaking||working)?'running':isErr?'error':isDone?'done':queued?'queued':'idle';
+      const rows=portRows(m.id);
       const runTask=(data.tasks||[]).find(t=>t.status==='running'&&taskOwnedBy(t.id,m));
       const liveText=liveMeta?.text||(speaking?'正在群聊中发言…':runTask?.title?`执行：${runTask.title}`:working?'正在执行任务…':queued?'任务排队中':!m.enabled?'已停用':'待命中');
       const liveActivity={
         text:liveText,
         active:Boolean(speaking||working||liveMeta?.active),
-        error:Boolean(liveMeta?.error),
+        error:isErr,
         artifactCount:liveMeta?.artifacts?.length||0,
         tip:`${m.name}：${liveText}`,
         onOpenVisual:()=>window.__ocLiveMeta?.openVisual?.(m.id,m.name)

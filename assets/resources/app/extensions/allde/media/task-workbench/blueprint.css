@@ -206,7 +206,7 @@ body[data-bp-opening] #rg-replay,
 #bp-canvas { flex:1; min-width:0; position:relative; overflow:clip; background-color:var(--wk-bg); container-type:inline-size; }
 :is(#bp-project [data-state],#bp-actions [data-state]):is([data-state=running],[data-state=stopping]) { --status:var(--bp-run); }
 :is(#bp-project [data-state],#bp-actions [data-state])[data-state=done] { --status:var(--bp-ok); }
-:is(#bp-project [data-state],#bp-actions [data-state]):is([data-state=error],[data-state=storage],[data-state=unavailable]) { --status:var(--bp-fail); }
+:is(#bp-project [data-state],#bp-actions [data-state]):is([data-state=error],[data-state=paused],[data-state=storage],[data-state=unavailable]) { --status:var(--bp-fail); }
 :is(#bp-project [data-state],#bp-actions [data-state]):is([data-state=ask],[data-state=confirm],[data-state=review]) { --status:var(--bp-ask); }
 .bp-run-state, #bp-alert { font-weight:500; }
 .bp-run-state::before, #bp-name::before {

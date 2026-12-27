@@ -443,8 +443,9 @@
     setSvgTip(titleHit, '双击改名 · 拖动移动');
     g.append(titleHit);
 
+    if (askBanner) ensureNodeAskStyles();
     if (collapsed && askBanner) {
-      const miniLabel = askBanner.badge || (askBanner.kind === 'confirm' ? '待审批' : '回答');
+      const miniLabel = askBanner.badge || (askBanner.kind === 'confirm' ? '授权' : '询问');
       const miniW = Math.min(60, Math.max(38, Math.round(miniLabel.length * 10 + 14)));
       const miniG = svg('g', {
         class: 'tc-node-ask-mini',
@@ -456,7 +457,7 @@
       const mt = svg('text', { x: miniW / 2, y: 12.5, 'text-anchor': 'middle', class: 'tc-node-askpill-text' });
       mt.textContent = miniLabel;
       miniG.append(mt);
-      setSvgTip(miniG, askBanner.tip || askBanner.text || '点击直接在此回答');
+      setSvgTip(miniG, askBanner.tip || askBanner.text || (askBanner.kind === 'confirm' ? '点击直接在此授权' : '点击直接在此回复'));
       miniG.addEventListener('pointerdown', ev => { if (ev.button === 0 && !spaceDown()) ev.stopPropagation(); });
       miniG.addEventListener('click', ev => { ev.stopPropagation(); askBanner.onOpen?.(miniG, ev); });
       miniG.addEventListener('dblclick', ev => ev.stopPropagation());
@@ -505,13 +506,14 @@
       const liveW = NODE_W - 20;
       const hasAsk = Boolean(askBanner);
       const liveText = hasAsk
-        ? String(askBanner.text || '等待你的回答…').trim()
+        ? String(askBanner.text || (askBanner.kind === 'confirm' ? '等待你的授权…' : '等待你的回复…')).trim()
         : String(liveActivity?.text || statusText || '待命中').trim();
       const liveActive = Boolean(liveActivity?.active ?? (tone === 'running' || working));
       const liveErr = Boolean(liveActivity?.error ?? (tone === 'error'));
+      const liveDone = !hasAsk && !liveActive && !liveErr && tone === 'done';
       const vizCount = Number(liveActivity?.artifactCount) || 0;
       const liveG = svg('g', {
-        class: 'tc-node-live' + (hasAsk ? ' is-ask' : '') + (liveActive ? ' is-active' : '') + (liveErr ? ' is-error' : ''),
+        class: 'tc-node-live' + (hasAsk ? ' is-ask' : '') + (liveActive ? ' is-active' : '') + (liveErr ? ' is-error' : '') + (liveDone ? ' is-done' : ''),
         transform: 'translate(10,88)'
       });
       liveG.append(
@@ -520,7 +522,7 @@
       );
       let pillW = 0;
       if (hasAsk) {
-        const askLabel = askBanner.badge || (askBanner.kind === 'confirm' ? '审批' : '回答');
+        const askLabel = askBanner.badge || (askBanner.kind === 'confirm' ? '授权' : '询问');
         pillW = Math.min(68, Math.max(40, Math.round(askLabel.length * 10 + 14)));
         const askG = svg('g', {
           class: 'tc-node-askpill',
@@ -558,7 +560,7 @@
       const lt = svg('text', { x: 17, y: 14.5, class: 'tc-node-live-text' });
       lt.textContent = fitText(liveText, Math.max(48, liveW - 22 - (pillW ? pillW + 6 : 0)), 10.5);
       liveG.append(lt);
-      setSvgTip(liveG, hasAsk ? (askBanner.tip || `${liveText}\n点击直接在此回答`) : (liveActivity?.tip || liveText));
+      setSvgTip(liveG, hasAsk ? (askBanner.tip || `${liveText}\n点击直接在此${askBanner.kind === 'confirm' ? '授权' : '回复'}`) : (liveActivity?.tip || liveText));
       g.append(liveG);
     }
 
@@ -7119,20 +7121,20 @@
     const nonce = document.querySelector('style[nonce]')?.nonce || document.querySelector('script[nonce]')?.nonce || '';
     if (nonce) style.setAttribute('nonce', nonce);
     style.textContent = `
-      .tc-node.has-ask .tc-node-box { stroke: var(--vscode-charts-yellow, #e2a336); stroke-width: 1.6; }
+      .tc-node.has-ask .tc-node-box { stroke: var(--uc-ask, #e68214); stroke-width: 1.6; }
       .tc-node-live.is-ask { cursor: pointer; }
-      .tc-node-live.is-ask .tc-node-live-box { fill: color-mix(in srgb, var(--vscode-charts-yellow, #e2a336) 14%, var(--vscode-editorWidget-background, #252526)); stroke: color-mix(in srgb, var(--vscode-charts-yellow, #e2a336) 52%, transparent); stroke-width: 1; }
-      .tc-node-live.is-ask:hover .tc-node-live-box { fill: color-mix(in srgb, var(--vscode-charts-yellow, #e2a336) 22%, var(--vscode-editorWidget-background, #252526)); }
-      .tc-node-live.is-ask .tc-node-live-dot { fill: var(--vscode-charts-yellow, #e2a336); }
+      .tc-node-live.is-ask .tc-node-live-box { fill: color-mix(in srgb, var(--uc-ask, #e68214) 15%, var(--vscode-editorWidget-background, #252526)); stroke: color-mix(in srgb, var(--uc-ask, #e68214) 55%, transparent); stroke-width: 1; }
+      .tc-node-live.is-ask:hover .tc-node-live-box { fill: color-mix(in srgb, var(--uc-ask, #e68214) 24%, var(--vscode-editorWidget-background, #252526)); }
+      .tc-node-live.is-ask .tc-node-live-dot { fill: var(--uc-ask, #e68214); }
       .tc-node-live.is-ask .tc-node-live-text { fill: var(--vscode-foreground, #e5e5e5); font-weight: 500; }
       .tc-node-askpill, .tc-node-ask-mini { cursor: pointer; }
-      .tc-node-askpill-box { fill: var(--vscode-button-background, #0e639c); }
-      .tc-node-askpill:hover .tc-node-askpill-box, .tc-node-ask-mini:hover .tc-node-askpill-box { fill: var(--vscode-button-hoverBackground, #1177bb); }
-      .tc-node-askpill-text { fill: var(--vscode-button-foreground, #ffffff); font-size: 9.5px; font-weight: 600; pointer-events: none; }
-      .uc-ask-pop { position: fixed; z-index: 1200; width: 356px; max-width: calc(100vw - 24px); max-height: min(76vh, 520px); display: flex; flex-direction: column; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--vscode-charts-yellow, #e2a336) 45%, var(--vscode-widget-border, rgba(128,128,128,.35))); background: var(--vscode-editorWidget-background, var(--vscode-sideBar-background, #1e1e1e)); color: var(--vscode-foreground, #e5e5e5); box-shadow: 0 12px 32px rgba(0,0,0,.38); overflow: hidden; font-size: 12.5px; line-height: 1.5; }
-      .uc-ask-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--vscode-widget-border, rgba(128,128,128,.22)); background: color-mix(in srgb, var(--vscode-charts-yellow, #e2a336) 10%, transparent); }
+      .tc-node-askpill-box { fill: var(--uc-ask, #e68214); }
+      .tc-node-askpill:hover .tc-node-askpill-box, .tc-node-ask-mini:hover .tc-node-askpill-box { fill: color-mix(in srgb, var(--uc-ask, #e68214) 85%, #ffffff); }
+      .tc-node-askpill-text { fill: #ffffff; font-size: 9.5px; font-weight: 600; pointer-events: none; }
+      .uc-ask-pop { position: fixed; z-index: 1200; width: 356px; max-width: calc(100vw - 24px); max-height: min(76vh, 520px); display: flex; flex-direction: column; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--uc-ask, #e68214) 48%, var(--vscode-widget-border, rgba(128,128,128,.35))); background: var(--vscode-editorWidget-background, var(--vscode-sideBar-background, #1e1e1e)); color: var(--vscode-foreground, #e5e5e5); box-shadow: 0 12px 32px rgba(0,0,0,.38); overflow: hidden; font-size: 12.5px; line-height: 1.5; }
+      .uc-ask-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--vscode-widget-border, rgba(128,128,128,.22)); background: color-mix(in srgb, var(--uc-ask, #e68214) 11%, transparent); }
       .uc-ask-title { font-weight: 600; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .uc-ask-badge { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; background: color-mix(in srgb, var(--vscode-charts-yellow, #e2a336) 22%, transparent); color: var(--vscode-charts-yellow, #e2a336); flex-shrink: 0; }
+      .uc-ask-badge { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; background: color-mix(in srgb, var(--uc-ask, #e68214) 22%, transparent); color: var(--uc-ask, #e68214); flex-shrink: 0; }
       .uc-ask-close { border: 0; background: transparent; color: var(--vscode-descriptionForeground, #999); cursor: pointer; font-size: 15px; line-height: 1; padding: 2px 5px; border-radius: 4px; }
       .uc-ask-close:hover { background: var(--vscode-toolbar-hoverBackground, rgba(128,128,128,.2)); color: var(--vscode-foreground, #fff); }
       .uc-ask-body { padding: 11px 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 9px; }
@@ -7190,7 +7192,7 @@
     pop.setAttribute('aria-label', `${nodeName} 提问`);
 
     const kind = item.kind === 'followup' ? 'followup' : (item.kind === 'question' ? 'question' : 'confirm');
-    const badgeLabel = kind === 'followup' ? '反问' : (kind === 'question' ? '待回答' : '待审批');
+    const badgeLabel = kind === 'confirm' ? '待授权' : '询问';
 
     const head = document.createElement('div');
     head.className = 'uc-ask-head';

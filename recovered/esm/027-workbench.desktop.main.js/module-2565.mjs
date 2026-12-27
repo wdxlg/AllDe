@@ -54,6 +54,7 @@ function createEditorChat(owner, parent, options) {
   const widget = owner._register(services.createInstance(ChatWidget, "panel", void 0, {
     autoScroll: mode => mode !== "ask",
     readOnlyBannerAtTop: true, renderFollowups: true, supportsFileReferences: true, enableFind: true,
+    persistentContentHeight: 20,
     rendererOptions: {
       renderTextEditsAsSummary: () => true,
       referencesExpandedWhenEmptyResponse: false,
@@ -137,13 +138,14 @@ function ensureBlueprintChatStyles(doc) {
 }
 .monaco-workbench .allde-blueprint-input[data-slot="node"] .interactive-session > .interactive-list {
   display: block !important;
-  flex: 1 1 auto !important;
+  flex: 1 1 0 !important;
   min-height: 0 !important;
   position: relative !important;
+  overflow: hidden !important;
 }
 .monaco-workbench .allde-blueprint-input[data-slot="node"] .interactive-session > .interactive-input-part {
   flex: none !important;
-  margin: auto 10px 0 !important;
+  margin: 0 10px !important;
   padding: 4px 0 8px !important;
 }
 .monaco-workbench .allde-collab-chat-host .allde-quota-chip {
@@ -559,6 +561,12 @@ function mountBlueprintEditor(accessor, webview, mountOpts) {
     const resize = new ResizeObserver(scheduleFit);
     resize.observe(host);
     if (webview.container) resize.observe(webview.container);
+    const inputResize = new ResizeObserver(() => {
+      if (!visible || store.isDisposed || host.dataset.slot !== "node") return;
+      lastFitH = 0;
+      scheduleFit();
+    });
+    if (widget.inputPart?.element) inputResize.observe(widget.inputPart.element);
     const syncHostVisibility = () => {
       if (store.isDisposed) return;
       const show = wantVisible && isWebviewVisible();
@@ -579,6 +587,7 @@ function mountBlueprintEditor(accessor, webview, mountOpts) {
     store.add(editorService.onDidActiveEditorChange(syncHostVisibility));
     store.add(toDisposable(() => {
       resize.disconnect();
+      inputResize.disconnect();
       if (fitFrame !== undefined) win.cancelAnimationFrame(fitFrame);
     }));
     const hide = () => {
@@ -731,7 +740,7 @@ function mountBlueprintEditor(accessor, webview, mountOpts) {
       widget.container.style.height = isNode ? "100%" : "";
       widget.container.style.minHeight = isNode ? "100%" : "";
       if (isNode) {
-        widget.inputPart.element.style.setProperty("margin-top", "auto", "important");
+        widget.inputPart.element.style.setProperty("margin-top", "0", "important");
       } else {
         widget.inputPart.element.style.setProperty("margin-top", "0", "important");
         widget.inputPart.element.style.setProperty("margin-bottom", "0", "important");
