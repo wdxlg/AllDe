@@ -1448,17 +1448,13 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     const items=Object.entries(pos),provs=Object.entries(providerPos()),cGroups=(groupsOf()||[]).filter(g=>g&&g.w>0&&g.h>0),extra=aiRects();
     const hasAny=items.length||provs.length||cGroups.length||extra.length;$('tc-minimap').hidden=!hasAny;if(!hasAny)return;
     const provMap=providersOf()||{},all=[...items.map(([,p])=>({x:p.x,y:p.y,w:NODE_W,h:p.h})),...provs.map(([,p])=>({x:p.x,y:p.y,w:p.w||190,h:p.h||64})),...cGroups.map(g=>({x:g.x,y:g.y,w:g.w,h:g.h})),...extra];
-    let x1,y1,k,ox,oy;
-    if(miniFrozen){({x1,y1,k,ox,oy}=miniFrozen);}
-    else{
-      const cx1=Math.min(...all.map(p=>p.x)),cy1=Math.min(...all.map(p=>p.y)),cx2=Math.max(...all.map(p=>p.x+p.w)),cy2=Math.max(...all.map(p=>p.y+p.h));
-      const ccx=(cx1+cx2)/2,ccy=(cy1+cy2)/2,cw=Math.max(240,cx2-cx1),ch=Math.max(160,cy2-cy1);
-      const baseW=Math.max(cw+Math.max(180,cw*0.3)*2,(r.width||800)*1.8),baseH=Math.max(ch+Math.max(140,ch*0.3)*2,(r.height||500)*1.8);
-      const spanW=Math.max(baseW,vw.w*1.65),spanH=Math.max(baseH,vw.h*1.65);
-      x1=ccx-spanW/2;y1=ccy-spanH/2;let x2=ccx+spanW/2,y2=ccy+spanH/2;
-      if(vw.x+vw.w<x1+40||vw.x>x2-40||vw.y+vw.h<y1+40||vw.y>y2-40){x1=Math.min(x1,vw.x-60);y1=Math.min(y1,vw.y-60);x2=Math.max(x2,vw.x+vw.w+60);y2=Math.max(y2,vw.y+vw.h+60);}
-      k=Math.min(MINI_W/Math.max(1,x2-x1),MINI_H/Math.max(1,y2-y1));ox=(MINI_W-(x2-x1)*k)/2;oy=(MINI_H-(y2-y1)*k)/2;miniMap={x1,y1,k,ox,oy};
-    }
+    const cx1=Math.min(...all.map(p=>p.x)),cy1=Math.min(...all.map(p=>p.y)),cx2=Math.max(...all.map(p=>p.x+p.w)),cy2=Math.max(...all.map(p=>p.y+p.h));
+    const ccx=(cx1+cx2)/2,ccy=(cy1+cy2)/2,cw=Math.max(240,cx2-cx1),ch=Math.max(160,cy2-cy1);
+    const spanW=Math.max(cw+Math.max(180,cw*0.3)*2,(r.width||800)*1.8,vw.w*1.8);
+    const spanH=Math.max(ch+Math.max(140,ch*0.3)*2,(r.height||500)*1.8,vw.h*1.8);
+    const x1=ccx-spanW/2,y1=ccy-spanH/2;
+    const k=Math.min(MINI_W/Math.max(1,spanW),MINI_H/Math.max(1,spanH)),ox=(MINI_W-spanW*k)/2,oy=(MINI_H-spanH*k)/2;
+    miniMap={x1,y1,k,ox,oy};
     const g=$('tc-mini-nodes'),existing=g.children;let ri=0;const acq=()=>{if(ri<existing.length)return existing[ri++];const created=svg('rect',{rx:1.5});g.append(created);ri++;return created;};
     const reset=(n,rx)=>{n.setAttribute('rx',rx);n.removeAttribute('data-tone');n.removeAttribute('data-kind');n.style.fill='';n.style.stroke='';n.style.removeProperty('--mini-c');};
     for(const gr of cGroups){const n=acq();reset(n,2);n.setAttribute('x',ox+(gr.x-x1)*k);n.setAttribute('y',oy+(gr.y-y1)*k);n.setAttribute('width',Math.max(4,gr.w*k));n.setAttribute('height',Math.max(3,gr.h*k));n.setAttribute('class','tc-mini-group');if(gr.color)n.style.setProperty('--mini-c',gr.color);}

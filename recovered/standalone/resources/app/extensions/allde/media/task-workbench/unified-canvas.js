@@ -1446,40 +1446,23 @@
         ...cGroups.map(g => ({ x: g.x, y: g.y, w: g.w, h: g.h })),
         ...visGroups.map(g => ({ x: g.x, y: g.y, w: g.w, h: g.h }))
       ];
-      let x1, y1, k, ox, oy;
-      if (miniFrozen) {
-        ({ x1, y1, k, ox, oy } = miniFrozen);
-      } else {
-        // 锚定画布内容中心，并保证小地图世界跨度始终明显大于当前视口 vw，
-        // 避免单节点/缩小时蓝框超出 180×116 被四边裁掉导致“中间移动不动”的死区
-        const cx1 = Math.min(...all.map(p => p.x));
-        const cy1 = Math.min(...all.map(p => p.y));
-        const cx2 = Math.max(...all.map(p => p.x + p.w));
-        const cy2 = Math.max(...all.map(p => p.y + p.h));
-        const ccx = (cx1 + cx2) / 2;
-        const ccy = (cy1 + cy2) / 2;
-        const cw = Math.max(240, cx2 - cx1);
-        const ch = Math.max(160, cy2 - cy1);
-        const baseW = Math.max(cw + Math.max(180, cw * 0.3) * 2, (r.width || 800) * 1.8);
-        const baseH = Math.max(ch + Math.max(140, ch * 0.3) * 2, (r.height || 500) * 1.8);
-        const spanW = Math.max(baseW, vw.w * 1.65);
-        const spanH = Math.max(baseH, vw.h * 1.65);
-        x1 = ccx - spanW / 2;
-        y1 = ccy - spanH / 2;
-        let x2 = ccx + spanW / 2;
-        let y2 = ccy + spanH / 2;
-        // 仅当视口几乎完全拖出小地图视野时才适度扩展，确保不丢失当前位置
-        if (vw.x + vw.w < x1 + 40 || vw.x > x2 - 40 || vw.y + vw.h < y1 + 40 || vw.y > y2 - 40) {
-          x1 = Math.min(x1, vw.x - 60);
-          y1 = Math.min(y1, vw.y - 60);
-          x2 = Math.max(x2, vw.x + vw.w + 60);
-          y2 = Math.max(y2, vw.y + vw.h + 60);
-        }
-        k = Math.min(MINI_W / Math.max(1, x2 - x1), MINI_H / Math.max(1, y2 - y1));
-        ox = (MINI_W - (x2 - x1) * k) / 2;
-        oy = (MINI_H - (y2 - y1) * k) / 2;
-        miniMap = { x1, y1, k, ox, oy };
-      }
+      // 始终使用同一套内容中心坐标系，不随平移位置 (view.x, view.y) 切换算法或重算比例
+      const cx1 = Math.min(...all.map(p => p.x));
+      const cy1 = Math.min(...all.map(p => p.y));
+      const cx2 = Math.max(...all.map(p => p.x + p.w));
+      const cy2 = Math.max(...all.map(p => p.y + p.h));
+      const ccx = (cx1 + cx2) / 2;
+      const ccy = (cy1 + cy2) / 2;
+      const cw = Math.max(240, cx2 - cx1);
+      const ch = Math.max(160, cy2 - cy1);
+      const spanW = Math.max(cw + Math.max(180, cw * 0.3) * 2, (r.width || 800) * 1.8, vw.w * 1.8);
+      const spanH = Math.max(ch + Math.max(140, ch * 0.3) * 2, (r.height || 500) * 1.8, vw.h * 1.8);
+      const x1 = ccx - spanW / 2;
+      const y1 = ccy - spanH / 2;
+      const k = Math.min(MINI_W / Math.max(1, spanW), MINI_H / Math.max(1, spanH));
+      const ox = (MINI_W - spanW * k) / 2;
+      const oy = (MINI_H - spanH * k) / 2;
+      miniMap = { x1, y1, k, ox, oy };
       const existingRects = miniNodesG.children;
       let rectIdx = 0;
       const acquireRect = () => {
