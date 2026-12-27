@@ -30,6 +30,20 @@
       </div>
       <div id="st-preset-panel" hidden></div>
       <textarea id="persona-text" class="rv-code" rows="26" spellcheck="false" aria-label="人设正文（系统提示词）"></textarea>
+      <div id="persona-inject-bar" style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:8px 0 4px;font-size:12px;">
+        <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;" title="开启后直接把人设正文原样放入 system 顶部，不套 &lt;persona&gt; 包装标签"><input id="persona-raw-system" type="checkbox"><span>裸 System 注入（不套 &lt;persona&gt; 包装）</span></label>
+      </div>
+      <details id="persona-wrap-details" style="margin:4px 0 8px;padding:8px 10px;border:1px solid var(--ad-line-rest, rgba(128,128,128,.22));border-radius:8px;background:var(--ad-bg-input, rgba(128,128,128,.04));font-size:12px;">
+        <summary style="cursor:pointer;user-select:none;font-weight:500;">用户消息前后缀槽位（可选，发送时紧贴用户正文）</summary>
+        <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px;">
+          <label style="display:flex;flex-direction:column;gap:4px;"><span>用户消息前缀（紧贴每轮用户消息开头，例如 Execute the following ticket...）</span>
+            <textarea id="persona-user-prefix" class="rv-code" rows="2" spellcheck="false" placeholder="留空表示不加前缀；发送时原样前置到用户消息正文前，不改聊天显示"></textarea>
+          </label>
+          <label style="display:flex;flex-direction:column;gap:4px;"><span>用户消息后缀（紧贴每轮用户消息末尾）</span>
+            <textarea id="persona-user-suffix" class="rv-code" rows="2" spellcheck="false" placeholder="留空表示不加后缀；发送时原样追加到用户消息正文后，不改聊天显示"></textarea>
+          </label>
+        </div>
+      </details>
       <p class="hint">人设就是完整的系统提示词；工具说明会自动接在后面。在 Chat 标题行、Bridge 页和协作成员设置里选择使用哪个人设。</p>
     </div>
   </section>

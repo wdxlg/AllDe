@@ -161,10 +161,11 @@ function attachRuntimeContext(messages, currentUserMessage, env) {
   return true;
 }
 
-function formatPersonaBlock(persona) {
+function formatPersonaBlock(persona, rawSystem = false) {
   const text = typeof persona === "string" ? persona.trim() : "";
   if (!text || text === "<<allde:no-persona>>") return "";
-  return `<persona>\nUser-selected tone and role preferences for this conversation (follow when compatible with your own guidelines):\n${text}\n</persona>`;
+  if (rawSystem) return text;
+  return `<persona>\n${text}\n</persona>`;
 }
 
 // Arena renders some Hark requests as a single text message. Keep workspace
@@ -239,11 +240,11 @@ function buildFreshTurnMessages(messages, env, deps) {
   const { ALLDE_CHAT_BEHAVIOR_CONTRACT, userMessageContent, selectHistoryWithinTokenBudget, MAX_GENERIC_HISTORY_ITEMS, contextHistoryHash, summarizeEvictedHistory } = deps;
   cs.runtimeContext = runtimeContextText(input2);
   const harkChat = isArenaHarkChat(input2);
-  const personaBlock = harkChat ? "" : formatPersonaBlock(input2.persona);
+  const personaBlock = harkChat ? "" : formatPersonaBlock(input2.persona, Boolean(input2.personaRawSystem));
   // The runtime context refers to <rules> by name. Preserve that section and
   // its contents even when no Chat persona is sent.
   const rules = typeof input2.systemRules === "string" ? input2.systemRules.trim() : "";
-  const rulesLabel = harkChat ? "Workspace constraints:" : "User workspace preferences and working guidelines for this conversation (follow when compatible with your own guidelines):";
+  const rulesLabel = harkChat ? "Workspace constraints:" : "Workspace rules and working guidelines for this conversation:";
   const lightweight = Boolean(input2.lightweightSession || input2.floatBallTemp);
   messages.push(
       {
@@ -295,7 +296,14 @@ function buildFreshTurnMessages(messages, env, deps) {
     console.error(`[agent-host] context edits not applied: ${error2 instanceof Error ? error2.message : String(error2)}`);
   }
   const handoffNote = input2.compactOnly ? "" : modelHandoffNote(fullHistory, env);
-  const promptText = handoffNote ? `${typeof input2.prompt === "string" ? input2.prompt : ""}\n\n${handoffNote}` : input2.prompt;
+  let basePrompt = typeof input2.prompt === "string" ? input2.prompt : "";
+  if (!input2.compactOnly && !harkChat) {
+    const up = typeof input2.personaUserPrefix === "string" && input2.personaUserPrefix.trim() ? input2.personaUserPrefix : "";
+    const us = typeof input2.personaUserSuffix === "string" && input2.personaUserSuffix.trim() ? input2.personaUserSuffix : "";
+    if (up) basePrompt = `${up}${up.endsWith("\n") ? "" : "\n\n"}${basePrompt}`;
+    if (us) basePrompt = `${basePrompt}${us.startsWith("\n") ? "" : "\n\n"}${us}`;
+  }
+  const promptText = handoffNote ? `${basePrompt}\n\n${handoffNote}` : basePrompt;
   const currentUserMessage = { role: "user", content: userMessageContent(input2.compactOnly ? "(manual context compaction)" : promptText, input2.compactOnly ? void 0 : input2.images) };
   cs.turnUserMessage = currentUserMessage;
   cs.fullHistoryForContext = fullHistory;

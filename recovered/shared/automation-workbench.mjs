@@ -687,8 +687,9 @@ export function registerAutomationWorkbench(context,bridge,output){
   }
   /* rules-ws-persona: 协作对话成员的人设完全遵从各成员自身设置（员工指定 > 规则中心给「协作」选的默认人设），不再被会话级按钮覆盖 */
   function collabPersonaBlock(member){try{const p=service.personaFor('collab',member?.personaId);
-      return p.text&&p.text!=='<<allde:no-persona>>'?'===== 人设（'+p.from+'）=====\n'+p.text+'\n===== 人设结束 =====\n\n':'';}catch{return '';}}
-  function collabPersonaSt(member){try{return service.personaFor('collab',member?.personaId)?.stPreset||null;}catch{return null;}}
+      if(!p.text||p.text==='<<allde:no-persona>>')return '';
+      return p.rawSystem?p.text:'===== 人设（'+p.from+'）=====\n'+p.text+'\n===== 人设结束 =====\n\n';}catch{return '';}}
+  function collabPersonaOpts(member){try{const p=service.personaFor('collab',member?.personaId);return {stPreset:p?.stPreset||null,personaUserPrefix:p?.userPrefix||'',personaUserSuffix:p?.userSuffix||'',personaRawSystem:p?.rawSystem===true};}catch{return {stPreset:null,personaUserPrefix:'',personaUserSuffix:'',personaRawSystem:false};}}
   // 协作聊天流式输出：成员回复过程中按 50ms 合并推给协作页面（子代理在自己的对话里另有 subLive 实时输出）
   function ocTeamStreamer(teamId,memberId,channel,quiet){let last=0,timer=null,latest='',latestTrace=[],latestCard=null;/* dsh-timing-ui: 带上回复开始时间，协作页面显示实时用时；一开始就推一条空的，状态行立即出现 */const startedAt=Date.now(),liveKey=`${teamId||''}|${memberId}`;const L=globalThis.__ocTeamStreamListeners||(globalThis.__ocTeamStreamListeners=new Set());const send=(done)=>{try{const LM=globalThis.__ocTeamLive||(globalThis.__ocTeamLive=new Map());if(done){LM.delete(liveKey);LM.delete(memberId);}else LM.set(liveKey,{teamId,memberId,text:latest,trace:latestTrace,taskCard:latestCard,at:startedAt,channel});}catch{}for(const fn of L){try{fn({teamId,memberId,channel,text:latest,done:!!done,quiet:!!quiet});}catch{}}postCollabScoped(teamId,channel,{type:'stream',teamId,memberId,channel,startedAt,text:done?'':latest,trace:done?[]:latestTrace,taskCard:done?null:latestCard,done:!!done});};postCollabScoped(teamId,channel,{type:'stream',teamId,memberId,channel,startedAt,text:'',trace:[],taskCard:null,done:false});return {part(t,tr,card){latest=t;latestTrace=Array.isArray(tr)?tr:[];if(card!==undefined)latestCard=card;/* collab-stream: 50ms 合并一次（原 120ms），和 Chat 的逐段渲染一样跟手 */const now=Date.now();if(now-last>=50){last=now;send(false);}else if(!timer){timer=setTimeout(()=>{timer=null;last=Date.now();send(false);},50-(now-last));}},done(){if(timer){clearTimeout(timer);timer=null;}send(true);}};}
   // Group chat is visible to ALL employees by default; @mention targets who replies, never hiding messages unless explicitly privateTo.
@@ -2101,7 +2102,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
         context,bridge,service,output,
         teamId:tid,team,channel,member,
         personaText:collabPersonaBlock(member),
-        stPreset:collabPersonaSt(member),
+        ...collabPersonaOpts(member),
         systemPrompt,
         /* chat-collab-20261210: 以前这几项名字对不上被丢掉了（成员身份/团队花名册、成员模型、成员个人设定、子代理工具） */
         modelRef:member.model,systemRules:systemPrompt,memberLayer:memberPromptLayer(member),extraLocalTools:localTools,
@@ -2273,7 +2274,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
         context,bridge,service,output,
         teamId:tid,team,channel:ch,member:{...parent,name:`${parent.name}/${sub.name}`},
         personaText:collabPersonaBlock(parent),
-        stPreset:collabPersonaSt(parent),
+        ...collabPersonaOpts(parent),
         systemPrompt,
         modelRef:parent.model,systemRules:systemPrompt,memberLayer:memberPromptLayer(parent),/* chat-collab-20261210 */
         userPrompt,

@@ -231,6 +231,9 @@ export function createCollabAgentEngine(deps) {
         // 所有工具都走协作执行器，agent-host 不再用自己的工作区工具绕过租约、写入范围和对话权限。
         externalToolsOnly: true,
         persona: options.persona || '',
+        ...(options.personaUserPrefix ? { personaUserPrefix: options.personaUserPrefix } : {}),
+        ...(options.personaUserSuffix ? { personaUserSuffix: options.personaUserSuffix } : {}),
+        ...(options.personaRawSystem === true ? { personaRawSystem: true } : {}),
         ...(options.stPreset ? { stPreset: options.stPreset } : {}),
         memberPersona: options.memberPersona || '',
         systemRules: options.systemRules || '',
