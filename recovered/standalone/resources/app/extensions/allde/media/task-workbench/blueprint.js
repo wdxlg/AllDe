@@ -90,10 +90,10 @@ window.mountBlueprint = function (api) {
   function liveActivityOf(n, s) {
     const viz = visualFilesOf(n);
     const isRunning = busy(n);
-    const runningTool = Array.isArray(n.tools) ? [...n.tools].reverse().find(t => t.status === 'running') : null;
+    const runningTool = Array.isArray(n.tools) ? [...n.tools].reverse().find(t => t.running || t.status === 'running') : null;
     let text = '';
     if (n.currentActivity) text = n.currentActivity;
-    else if (runningTool) text = `正在 ${runningTool.detail || runningTool.name}`;
+    else if (runningTool) text = runningTool.detail || `正在调用 ${runningTool.name}`;
     else if (isRunning) text = '正在执行任务…';
     else if (s === 'paused') text = '已暂停 · 点击继续从当前进度恢复';
     else if (s === 'error') text = fmt(n.error) || '已阻塞';
@@ -1699,13 +1699,28 @@ window.mountBlueprint = function (api) {
         fileSec.append(fileHd);
         if (n.files.length) {
           for (const f of n.files) {
-            const row = button('', () => openFile(f.path), 'bp-list-row');
+            const isVisual = Boolean(f.action !== '删除' && UC?.detectVisualKind?.(f.path));
+            const row = isVisual ? el('div', 'bp-list-row') : button('', () => openFile(f.path), 'bp-list-row');
             row.title = f.path;
+            if (isVisual) {
+              row.style.cursor = 'pointer';
+              row.onclick = () => openFile(f.path);
+            }
             const ic = el('span', 'bp-row-ic');
             ic.append(icon(fileIconName(f.relPath || f.path)));
             const { name, dir } = splitRelPath(f.relPath || f.path);
             row.append(ic, el('span', 'bp-row-label', name));
             if (dir) row.append(el('span', 'bp-row-desc', dir));
+            if (isVisual) {
+              const prevBtn = button('', e => {
+                e.stopPropagation();
+                const focused = stage?.focusVisualArtifact?.(`${n.id}::${f.path}`);
+                if (!focused && richHost?.preview) richHost.preview(f.path);
+              }, 'bp-act-link');
+              prevBtn.title = '预览此产物';
+              prevBtn.append(icon('eye'), el('span', '', '预览'));
+              row.append(prevBtn);
+            }
             if (f.action) {
               const tone = fileBadgeTone(f.action);
               row.append(el('span', `bp-row-tag${tone ? ' ' + tone : ''}`, fileActionText(f.action)));
@@ -1756,6 +1771,19 @@ window.mountBlueprint = function (api) {
         }
         const fmtDur = api.dur || (ms => (ms ? `${ms}ms` : ''));
         const toolItems = n.tools || [];
+        const activeRunningTool = [...toolItems].reverse().find(t => t.running || t.status === 'running');
+        const liveDesc = isBusy ? (n.currentActivity || activeRunningTool?.detail || (activeRunningTool ? `正在调用 ${activeRunningTool.name}` : '正在执行任务…')) : '';
+        if (liveDesc) {
+          const liveSec = el('section', 'bp-group');
+          const liveRow = el('div', 'bp-act-row is-run');
+          const liveIcWrap = el('span', 'bp-row-ic');
+          const liveIc = icon('loading');
+          liveIc.classList.add('codicon-modifier-spin');
+          liveIcWrap.append(liveIc);
+          liveRow.append(liveIcWrap, el('span', 'bp-act-name', liveDesc), el('span', 'bp-act-state', '进行中'));
+          liveSec.append(liveRow);
+          content.append(liveSec);
+        }
         if (toolItems.length) {
           const toolSec = el('section', 'bp-group');
           const toolHd = el('div', 'bp-group-hd');
@@ -1770,11 +1798,12 @@ window.mountBlueprint = function (api) {
           for (const t of toolItems) {
             const stateCls = t.error ? ' is-err' : t.running ? ' is-run' : '';
             const row = el('div', `bp-act-row${stateCls}`);
+            row.title = t.detail ? `${t.detail} (${t.name || 'tool'})` : (t.name || 'tool');
             const icWrap = el('span', 'bp-row-ic');
             const icEl = icon(t.error ? 'error' : t.running ? 'loading' : 'pass-filled');
             if (t.running && !t.error) icEl.classList.add('codicon-modifier-spin');
             icWrap.append(icEl);
-            row.append(icWrap, el('span', 'bp-act-name', t.name || 'tool'));
+            row.append(icWrap, el('span', 'bp-act-name', t.detail || t.name || 'tool'));
             if (t.error) row.append(el('span', 'bp-act-state', '异常'));
             else if (t.running) row.append(el('span', 'bp-act-state', '执行中'));
             const durStr = fmtDur(t.ms);

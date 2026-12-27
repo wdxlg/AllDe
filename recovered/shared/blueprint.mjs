@@ -578,6 +578,7 @@ function buildNodeInstructions(p, n, { readOnly, collabMember, role, structChang
     lines.push('规划准则：当前为只读节点，禁止写文件或执行写命令。简单咨询/澄清直接答复；需要多步实现时调研现状后调 propose_nodes 给出清晰正交的节点方案。');
   } else {
     lines.push('执行准则：严格聚焦本卡任务与文件范围（不越界修改其他进行中节点负责的文件），完成后按风险验证并简明汇报改动与结论。');
+    lines.push('预览与静音：产出可运行的 HTML/游戏/可视化文件后，务必用 present_files 交付入口文件以便画布立即展示预览；若需在后台启动无头浏览器（Edge/Chrome/Chromium/Playwright/Puppeteer）做自动化验收，必须始终附带 --mute-audio 参数，禁止后台测试外放声音。');
   }
   lines.push('</blueprint_context>');
   return lines.join('\n');
@@ -2467,19 +2468,27 @@ export function createBlueprint({
             n.pendingKind = 'question';
           }
           const args = d.arguments && typeof d.arguments === 'object' ? d.arguments : d.raw_input && typeof d.raw_input === 'object' ? d.raw_input : {};
+          const pendingFiles = [];
           if (name === 'apply_patch' && typeof args.patch === 'string') {
-            for (const target of patchTargets(args.patch)) recordFile(target.path, target.action || '修改');
+            for (const target of patchTargets(args.patch)) pendingFiles.push({ path: target.path, action: target.action || '修改' });
           } else if (name === 'write_files' && Array.isArray(args.files)) {
-            for (const f of args.files) recordFile(typeof f === 'string' ? f : f?.path, '写入');
+            for (const f of args.files) pendingFiles.push({ path: typeof f === 'string' ? f : f?.path, action: '写入' });
           } else if (/^(write_file|create_file|edit_file|replace_file_content|multi_replace_file_content)$/i.test(name)) {
             const fp = args.path || args.TargetFile || args.file_path || args.filePath;
-            if (fp) recordFile(fp, name === 'create_file' ? '新增' : '写入');
+            if (fp) pendingFiles.push({ path: fp, action: name === 'create_file' ? '新增' : '写入' });
           } else if (name === 'present_files' && Array.isArray(args.files)) {
-            for (const f of args.files) recordFile(typeof f === 'string' ? f : f?.path, '交付');
+            for (const f of args.files) pendingFiles.push({ path: typeof f === 'string' ? f : f?.path, action: '交付' });
+          }
+          // 仅对磁盘上已存在的文件在 tool_call 阶段提前登记；新建文件等 tool_result 落盘后再登记，避免预览卡过早解析 ENOENT 被永久标为无效
+          for (const pf of pendingFiles) {
+            if (!pf.path || typeof pf.path !== 'string') continue;
+            try {
+              if (fs.existsSync(path.resolve(p.root, pf.path))) recordFile(pf.path, pf.action);
+            } catch {}
           }
           const detail = describeToolActivity(name, args);
           n.currentActivity = detail;
-          liveTools.set(id, { id, name, detail, running: true, error: false, startedAt: Date.now() });
+          liveTools.set(id, { id, name, detail, running: true, error: false, startedAt: Date.now(), pendingFiles });
           n.tools = [...liveTools.values()].slice(-24).map(({ name: nm, detail: dt, running, error, errorMessage, ms }) => ({ name: nm, ...(dt ? { detail: dt } : {}), running, error, ...(errorMessage ? { errorMessage } : {}), ms }));
           publish();
           return;
@@ -2499,8 +2508,13 @@ export function createBlueprint({
             liveTools.set(id || randomUUID(), { id, name: text(d.name, 90), running: false, error: isErr, errorMessage: errMsg, ms });
           }
           const finishedToolName = String(prev?.name || d.name || '').trim();
-          if (!isErr && !readOnly && CAN_PRODUCE_DISK_FILES_RE.test(finishedToolName)) {
-            scanOutputVisualFiles(d.text || d.output || '');
+          if (!isErr && !readOnly) {
+            if (Array.isArray(prev?.pendingFiles) && prev.pendingFiles.length) {
+              for (const pf of prev.pendingFiles) recordFile(pf.path, pf.action);
+            }
+            if (CAN_PRODUCE_DISK_FILES_RE.test(finishedToolName)) {
+              scanOutputVisualFiles(d.text || d.output || '');
+            }
           }
           const activeTool = [...liveTools.values()].reverse().find(t => t.running);
           n.currentActivity = activeTool ? (activeTool.detail || `调用 ${activeTool.name}`) : (prev?.detail ? `刚完成：${prev.detail}` : '');
@@ -2542,6 +2556,13 @@ export function createBlueprint({
         if (!readOnly) {
           if (typeof answer === 'string' && answer) scanOutputVisualFiles(answer);
           discoverHtmlAndSiblingAssets();
+          const finishTs = Date.now();
+          for (const entry of roundFiles.values()) {
+            try {
+              const st = fs.statSync(entry.path);
+              if (st.isFile()) entry.updatedAt = Math.max(Number(entry.updatedAt) || 0, Math.floor(st.mtimeMs) || finishTs);
+            } catch {}
+          }
         }
         syncLiveFiles();
         delete n.currentActivity;

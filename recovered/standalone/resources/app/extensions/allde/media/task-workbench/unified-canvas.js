@@ -5370,11 +5370,13 @@
       return /^[a-zA-Z]:[\\/]/.test(s) || /^\/[^/]/.test(s) || /^https?:\/\//i.test(s) || /^data:/i.test(s);
     };
     let invalidSyncTimer = 0;
+    const INVALID_TTL_MS = 5000;
     const markInvalidArtifact = (key, rev) => {
       if (!key) return;
       const nextRev = rev || 1;
-      if (invalidKeys.get(key) === nextRev) return;
-      invalidKeys.set(key, nextRev);
+      const prev = invalidKeys.get(key);
+      if (prev && prev.rev === nextRev && (Date.now() - prev.at) < INVALID_TTL_MS) return;
+      invalidKeys.set(key, { rev: nextRev, at: Date.now() });
       if (!invalidSyncTimer) invalidSyncTimer = setTimeout(() => { invalidSyncTimer = 0; sync(lastSyncItems, lastNodePos); }, 0);
     };
     const selectVisualCard = (key) => {
@@ -6561,7 +6563,11 @@
         const normKey = String(item.path || '').trim().replace(/\\/g, '/').toLowerCase();
         if (!normKey) continue;
         const itemRev = item.updatedAt || 1;
-        if (!item.isUserAsset && invalidKeys.has(normKey) && invalidKeys.get(normKey) >= itemRev) continue;
+        if (!item.isUserAsset && invalidKeys.has(normKey)) {
+          const inv = invalidKeys.get(normKey);
+          if (inv && inv.rev >= itemRev && (Date.now() - inv.at) < INVALID_TTL_MS) continue;
+          invalidKeys.delete(normKey);
+        }
         const existing = byPath.get(normKey);
         const itemNodeIds = Array.isArray(item.nodeIds) && item.nodeIds.length ? item.nodeIds : (item.nodeId ? [item.nodeId] : []);
         const itemNodeNames = Array.isArray(item.nodeNames) && item.nodeNames.length ? item.nodeNames : (item.nodeName ? [item.nodeName] : []);
@@ -7110,7 +7116,13 @@
       const normKey = String(key || '').includes('::')
         ? String(key).split('::').slice(1).join('::').replace(/\\/g, '/').toLowerCase()
         : String(key || '').replace(/\\/g, '/').toLowerCase();
-      const entry = entries.get(normKey) || entries.get(key);
+      let entry = entries.get(normKey) || entries.get(key);
+      if (!entry && (invalidKeys.has(normKey) || invalidKeys.has(key))) {
+        invalidKeys.delete(normKey);
+        invalidKeys.delete(key);
+        sync(lastSyncItems, lastNodePos);
+        entry = entries.get(normKey) || entries.get(key);
+      }
       if (!entry) return null;
       hiddenKeys.delete(entry.key);
       collapsedKeys.delete(entry.key);
