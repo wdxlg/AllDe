@@ -232,6 +232,7 @@ function historyForReplay(history, startIndex, budget, env) {
 }
 
 import { historyAnchor } from './agent-history-read.mjs';
+import { compileSillyTavernMessages, extractSPresetConfig } from './sillytavern-preset.mjs';
 
 function buildFreshTurnMessages(messages, env, deps) {
   const { input2, cs, contextSettings, deepSeek, contextWindow, maxOutputTokens, tools, toolDefinitionTokens, availableToolNames, editingInstructions, toolInstructions, calibrated, usableContextWindow, historyBudgetTokens, applyContextCheckpoint } = env;
@@ -381,6 +382,29 @@ function buildFreshTurnMessages(messages, env, deps) {
   }
   attachRuntimeContext(messages, currentUserMessage, env);
   messages.push(currentUserMessage);
+  }
+  // SillyTavern full preset prompt compilation (prompts[] + prompt_order[] + markers + depth injection + promptOnly regex)
+  if (!harkChat && !input2.compactOnly && input2.stPreset?.format === "sillytavern_preset" && input2.stPreset?.presetData) {
+    try {
+      const stData = input2.stPreset.presetData;
+      const stCfg = input2.stPreset.stConfig || {};
+      const sp = extractSPresetConfig(stData);
+      const keepDirectives = Boolean(sp?.FinalRequestProcessing?.enabled && stCfg.enableSPreset !== false && stCfg.enableScripts !== false);
+      const baseSys = typeof messages[0]?.content === "string" ? messages[0].content : "";
+      const tailSys = personaBlock && baseSys.startsWith(personaBlock) ? baseSys.slice(personaBlock.length).trim() : baseSys;
+      const histSlice = messages.slice(1);
+      const compiled = compileSillyTavernMessages(stData, stCfg, {
+        historyMessages: histSlice,
+        alldeSystemTail: tailSys,
+        model: input2.model || "",
+        keepPresetDirectives: keepDirectives
+      });
+      if (Array.isArray(compiled?.messages) && compiled.messages.length) {
+        messages.splice(0, messages.length, ...compiled.messages);
+      }
+    } catch (err) {
+      console.error(`[agent-host] SillyTavern preset compile failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
 }
 

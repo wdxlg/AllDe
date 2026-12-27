@@ -25,6 +25,7 @@ import { OC_GLOB_RULE_TOOLS, ocLoadGlobRules, ocLoadedRuleKeys, ocGlobRuleAttach
 import { createOcToolPitfalls } from "./oc-tool-pitfalls.mjs"; // tool-pitfalls-20261210
 import { ocTokenOptSettings, ocReadDedupPlan, ocBatchReadDedupPlan, ocReadDedupNote, ocChangedFiles, ocChangedFilesBlock, ocDropStaleToolResults, ocDigestMessages } from "./oc-token-opt.mjs";
 import { OC_CHARS_PER_TOKEN, OC_BLOCK_OVERHEAD, ocCharTokenWeight, estimatedTokens, OC_PRIOR_TOOL_CONTEXT_OPEN, OC_PRIOR_TOOL_CONTEXT_CLOSE, OC_PRIOR_TOOL_CONTEXT_TRIMMED, shrinkPriorToolContextBlocks, CONTEXT_IMAGE_TOKENS, CLEARED_TOOL_RESULT_PREFIX, CONTEXT_FALLBACK_WINDOW, isDutyModelInput, contextCompactionSettings, contextTextOf, contextContentTokens, contextMessageTokens, contextMessagesTokens, contextBreakdownOf, contextHistoryItemTokens, contextClip, isContextOverflowError, serializeForCompaction, CONTEXT_COMPACTION_SYSTEM, contextCompactionPrompt, COMPACTION_TOOL_RESULT_MAX_CHARS, COMPACTION_TOOL_RESULT_HEAD_CHARS, COMPACTION_TOOL_RESULT_TAIL_CHARS, trimToolTextForCompaction, trimContextToolResultsForCompaction, clearOldContextToolResults, isContextImagePart, contextMaxImages, offloadOldContextImages, isSyntheticUserMessage, permanentPrefixEnd, WORKSPACE_INSTRUCTIONS_PATH_RE } from "./agent-context.mjs";
+import { extractSamplingOverrides, extractSPresetConfig, extractAllRegexScripts, applySPresetChatSquash, extractSPresetToolBindings, runSPresetFinalRequest, runSPresetOutputPreprocessing, applyStRegexScripts } from "./sillytavern-preset.mjs";
 // AllDe context-compaction-dsh PART B: dsh-compaction-basic 默认值（lib/index.js :15/:17/:63/:82）与「每个模型只警告一次」的配置错误记录（:843-850）
 var DSH_COMPACTION_THRESHOLD_RATIO = 0.8;
 var DSH_COMPACTION_RETAIN_RATIO = 0.16;
@@ -2073,6 +2074,17 @@ function ocWithModelExtras(input2, codex, body) {
 async function runOpenAICompatibleAgent(input2, dependencies = {}) {
   const fetchImpl = dependencies.fetch ?? globalThis.fetch;
   const isDutyModel = isDutyModelInput(input2);
+  // SillyTavern full preset runtime state (sampling, SPreset hooks, dual-channel regex, virtual tools)
+  const stActive = Boolean(input2.stPreset?.format === "sillytavern_preset" && input2.stPreset?.presetData);
+  const stPresetData = stActive ? input2.stPreset.presetData : null;
+  const stConfig = stActive ? (input2.stPreset.stConfig || {}) : {};
+  const stSPreset = stActive && stConfig.enableSPreset !== false ? extractSPresetConfig(stPresetData) : null;
+  const stRegexScripts = stActive && stConfig.enableRegex !== false ? extractAllRegexScripts(stPresetData) : [];
+  const stVirtualTools = stSPreset ? extractSPresetToolBindings(stSPreset) : { tools: [], virtualToolNames: new Set() };
+  const stHasDisplayTransform = Boolean(
+    stActive && (stRegexScripts.some((r) => !r.disabled && r.markdownOnly === true) || (stSPreset?.OutputPreprocessing?.enabled === true))
+  );
+  const stSessionState = { chatId: String(input2.promptCacheKey || "allde-st"), userName: stConfig.userName || "User", charName: stConfig.charName || input2.stPreset?.name || "Assistant", chatMetadata: {}, localStorage: {}, chat: [] };
   const codex = input2.protocol === "codex-responses";
   if (codex && input2.reasoningEffort === "ultra") {
     throw new Error("Codex does not support Ultra reasoning; choose a supported effort or Account Default.");
@@ -2692,9 +2704,35 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         toolsStopped: ocCardStopped() || !!sessionGoal?.terminal,
         routeTool: routeToolPending && !promptToolMode && !ocCardStopped() && !sessionGoal?.terminal ? routeTool : void 0,
         ...ocCardStopped() || sessionGoal?.terminal ? { tools: [], anthropicTools: [], codexTools: [], availableTools: [], promptToolMode: false } : {} });
-      const chatBody = (includeUsage = false, includeCacheKey = false) => ocWithModelExtras(input2, codex, buildChatRequestBody(requestParams(), includeUsage, includeCacheKey));
-      const responsesBody = (includeCacheKey = true) => ocWithModelExtras(input2, codex, buildResponsesRequestBody(requestParams(), includeCacheKey));
-      const requestBody = anthropic ? ocWithModelExtras(input2, codex, buildAnthropicRequestBody(requestParams())) : responses ? responsesBody(true) : chatBody();
+      const applyStSamplingAndTools = (body, proto) => {
+        if (!stActive || !body || typeof body !== "object") return body;
+        const out = { ...body };
+        const sampling = extractSamplingOverrides(stPresetData, stConfig, proto);
+        for (const [k, v] of Object.entries(sampling)) {
+          if (!(input2.extraBody && Object.prototype.hasOwnProperty.call(input2.extraBody, k))) out[k] = v;
+        }
+        if (proto === "chat-completions" && stSPreset) {
+          if (Array.isArray(out.messages)) out.messages = applySPresetChatSquash(out.messages, stSPreset, { userName: stSessionState.userName, charName: stSessionState.charName });
+          if (stVirtualTools.tools.length) {
+            const existing = Array.isArray(out.tools) ? out.tools : [];
+            const names = new Set(existing.map((t) => t?.function?.name).filter(Boolean));
+            const added = stVirtualTools.tools.filter((t) => !names.has(t?.function?.name));
+            if (added.length) out.tools = [...existing, ...added];
+          }
+        }
+        return out;
+      };
+      const chatBody = (includeUsage = false, includeCacheKey = false) => applyStSamplingAndTools(ocWithModelExtras(input2, codex, buildChatRequestBody(requestParams(), includeUsage, includeCacheKey)), "chat-completions");
+      const responsesBody = (includeCacheKey = true) => applyStSamplingAndTools(ocWithModelExtras(input2, codex, buildResponsesRequestBody(requestParams(), includeCacheKey)), codex ? "codex-responses" : "openai-responses");
+      let requestBody = anthropic ? applyStSamplingAndTools(ocWithModelExtras(input2, codex, buildAnthropicRequestBody(requestParams())), "anthropic-messages") : responses ? responsesBody(true) : chatBody();
+      if (stActive && stSPreset && stConfig.enableScripts !== false && !anthropic && !responses) {
+        try {
+          stSessionState.chat = Array.isArray(requestBody.messages) ? requestBody.messages : [];
+          const frpRes = await runSPresetFinalRequest(requestBody, stSPreset, stSessionState);
+          if (frpRes?.request) requestBody = frpRes.request;
+          if (frpRes?.error) console.error(`[agent-host] SPreset FinalRequestProcessing error: ${frpRes.error}`);
+        } catch {}
+      }
       let completion;
       let streamedOutput = false;
       const stepStartedAt = Date.now();
@@ -2723,7 +2761,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           ocReopenFence = "";
         }
         ocShownThisAttempt += text;
-        emitTrace({ type: "model_delta", step, data: { content: text } });
+        if (!stHasDisplayTransform) emitTrace({ type: "model_delta", step, data: { content: text } });
       };
       const onContentDelta = (rawText) => {
         streamedOutput = true;
@@ -3192,6 +3230,17 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           finish_reason: completion.finishReason
         }
       });
+      if (stActive && stSPreset && (stVirtualTools.virtualToolNames.size > 0 || stSPreset.OutputPreprocessing?.enabled)) {
+        try {
+          const opRes = await runSPresetOutputPreprocessing(message.content ?? "", message.tool_calls ?? [], stSPreset, stVirtualTools.virtualToolNames, stSessionState);
+          if (opRes.consumedVirtualTools || opRes.content !== String(message.content ?? "")) {
+            message.content = opRes.content;
+            message.tool_calls = opRes.remainingToolCalls;
+          }
+        } catch (err) {
+          console.error(`[agent-host] SPreset OutputPreprocessing error: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
       const toolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
       if (toolCalls.length === 0) {
         const ocVisibleContent = String(message.content ?? "").trim();
@@ -3360,9 +3409,17 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           continue;
         }
         sessionGoal?.acceptFinal(step);
+        const rawFinalAnswer = message.content == null ? "" : typeof message.content === "string" ? message.content : JSON.stringify(message.content);
+        const displayFinalAnswer = stActive && stConfig.enableRegex !== false && stRegexScripts.length
+          ? applyStRegexScripts(rawFinalAnswer, stRegexScripts, { mode: "display", placement: 2, depth: 0, macroCtx: { userName: stSessionState.userName, charName: stSessionState.charName }, wrapHtmlWidgets: stConfig.enableFrontendWidgets !== false })
+          : rawFinalAnswer;
+        if (stHasDisplayTransform && displayFinalAnswer && input2.onTrace) {
+          emitTrace({ type: "model_delta", step, data: { content: displayFinalAnswer } });
+          completion.emittedContent = true;
+        }
         return {
           status: "completed",
-          answer: message.content == null ? "" : typeof message.content === "string" ? message.content : JSON.stringify(message.content),
+          answer: displayFinalAnswer,
           trace,
           toolNames,
           answerStreamed: Boolean(completion.emittedContent && input2.onTrace),

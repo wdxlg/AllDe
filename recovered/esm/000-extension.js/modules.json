@@ -9250,6 +9250,10 @@
     {
       "file": "team-tools.mjs",
       "modulePath": "maintained/shared/team-tools.mjs"
+    },
+    {
+      "file": "sillytavern-preset.mjs",
+      "modulePath": "maintained/shared/sillytavern-preset.mjs"
     }
   ],
   "publicExports": [],

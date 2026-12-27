@@ -17,7 +17,7 @@
 <main class="rv-main">
   <section class="rv-view" data-view="groups">
     <aside class="rv-side" aria-label="人设">
-      <div class="rv-side-head"><span>人设</span><button id="new-persona" class="rv-icon" data-icon="add" title="新建人设" aria-label="新建人设"></button></div>
+      <div class="rv-side-head"><span>人设</span><span class="rv-grow"></span><button id="import-persona" class="rv-icon" data-icon="import" title="导入文件为人设（支持 SillyTavern 预设 / 角色卡 / PNG / MD / TXT）" aria-label="导入文件为人设"></button><button id="new-persona" class="rv-icon" data-icon="add" title="新建人设" aria-label="新建人设"></button></div>
       <div id="persona-list" class="rv-list"></div>
     </aside>
     <div class="rv-editor">
@@ -28,6 +28,7 @@
         <button id="copy-persona" class="rv-icon" data-icon="copy" title="复制为新人设" aria-label="复制为新人设"></button>
         <button id="delete-persona" class="rv-icon" data-icon="trash" title="删除人设" aria-label="删除人设"></button>
       </div>
+      <div id="st-preset-panel" hidden></div>
       <textarea id="persona-text" class="rv-code" rows="26" spellcheck="false" aria-label="人设正文（系统提示词）"></textarea>
       <p class="hint">人设就是完整的系统提示词；工具说明会自动接在后面。在 Chat 标题行、Bridge 页和协作成员设置里选择使用哪个人设。</p>
     </div>

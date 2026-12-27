@@ -17,6 +17,7 @@ import { CollaborationRuntime, initializeCollaborationState, validateCollaborati
 import { StaffService } from './collaboration-staff.mjs';
 import { CollaborationPolicy } from './collaboration-policy.mjs';
 import { STAFF_TOOL_DEFINITIONS, STAFF_TOOL_NAMES, STAFF_READ_TOOLS, STAFF_MANAGER_TOOLS, isStaffTask } from './collaboration-staff-contracts.mjs';
+import { parseImportedFile, buildPresetSummaryMeta, buildPersonaPreviewText, defaultStConfig, writeStPresetAsset, readStPresetAsset, deleteStPresetAsset } from './sillytavern-preset.mjs';
 
 const FORMAT = 'allde.rules-and-collaboration';
 // Stores written before the OpenCode → AllDe rename carry the old format name; same schema, read them as the new name.
@@ -1272,8 +1273,9 @@ export class AutomationService {
   surfaceOf(owner){return typeof owner==='string'&&owner.startsWith('native-chat:')?'chat':'mcp';}
   /* session-cfg-20261127: 每个 Chat 对话自己的人设快照（工作台 allde.chat.sessionConfig 保存；扩展每轮请求前写进来）。owner → 人设 id（'' = AllDe 默认）。没有快照的 owner 跟随外部（personaSelection.chat）。 */
   setOwnerPersona(owner,personaId){if(!this.ownerPersona)this.ownerPersona=new Map();if(typeof owner!=='string'||!owner)return;if(typeof personaId==='string')this.ownerPersona.set(owner,personaId);else this.ownerPersona.delete(owner);if(this.ownerPersona.size>500){const first=this.ownerPersona.keys().next().value;this.ownerPersona.delete(first);}}
-  ownerPersonaPick(owner,state=this.read()){const id=this.ownerPersona?.get(owner);if(typeof id!=='string')return null;if(!id||id===PERSONA_NONE)return {id:'',name:'无',text:'',from:''};const lib=Array.isArray(state.personaLibrary)?state.personaLibrary:[];const hit=lib.find(item=>item.id===id);return hit?{id:hit.id,name:hit.name,text:hit.text.trim(),from:'本对话「'+hit.name+'」'}:{id:'',name:'无',text:'',from:''};}
-  personaFor(surface,overrideId,state=this.read(),tunnelArg){if(overrideId===PERSONA_NONE)return {id:'',name:'无',text:'',from:''};const lib=Array.isArray(state.personaLibrary)?state.personaLibrary:[];const pick=id=>typeof id==='string'&&id&&id!==PERSONA_NONE?lib.find(item=>item.id===id):null;const own=pick(overrideId);if(own)return {id:own.id,name:own.name,text:own.text.trim(),from:'员工指定「'+own.name+'」'};const sel=state.personaSelection&&typeof state.personaSelection==='object'?state.personaSelection:{};let hit,label=PERSONA_SURFACE_NAMES[surface]||surface;if(surface==='mcp'){const t=MCP_TUNNELS.includes(tunnelArg)?tunnelArg:this.mcpTunnel();hit=pick(sel.mcpTunnels?.[t]);label='外部 MCP（'+(MCP_TUNNEL_NAMES[t]||t)+'）';}else hit=pick(sel[surface]);return hit?{id:hit.id,name:hit.name,text:hit.text.trim(),from:label+'「'+hit.name+'」'}:{id:'',name:'无',text:'',from:''};}
+  personaStRuntime(item){if(!item||(item.format!=='sillytavern_preset'&&item.format!=='sillytavern_card'))return null;const presetData=readStPresetAsset(path.dirname(this.file),item.assetRef||item.id);if(!presetData)return null;return {id:item.id,name:item.name,format:item.format,stConfig:item.stConfig&&typeof item.stConfig==='object'?clone(item.stConfig):defaultStConfig(presetData),presetData};}
+  ownerPersonaPick(owner,state=this.read()){const id=this.ownerPersona?.get(owner);if(typeof id!=='string')return null;if(!id||id===PERSONA_NONE)return {id:'',name:'无',text:'',from:'',stPreset:null};const lib=Array.isArray(state.personaLibrary)?state.personaLibrary:[];const hit=lib.find(item=>item.id===id);return hit?{id:hit.id,name:hit.name,text:hit.text.trim(),from:'本对话「'+hit.name+'」',format:hit.format||'plain',stPreset:this.personaStRuntime(hit)}:{id:'',name:'无',text:'',from:'',stPreset:null};}
+  personaFor(surface,overrideId,state=this.read(),tunnelArg){if(overrideId===PERSONA_NONE)return {id:'',name:'无',text:'',from:'',stPreset:null};const lib=Array.isArray(state.personaLibrary)?state.personaLibrary:[];const pick=id=>typeof id==='string'&&id&&id!==PERSONA_NONE?lib.find(item=>item.id===id):null;const own=pick(overrideId);if(own)return {id:own.id,name:own.name,text:own.text.trim(),from:'员工指定「'+own.name+'」',format:own.format||'plain',stPreset:this.personaStRuntime(own)};const sel=state.personaSelection&&typeof state.personaSelection==='object'?state.personaSelection:{};let hit,label=PERSONA_SURFACE_NAMES[surface]||surface;if(surface==='mcp'){const t=MCP_TUNNELS.includes(tunnelArg)?tunnelArg:this.mcpTunnel();hit=pick(sel.mcpTunnels?.[t]);label='外部 MCP（'+(MCP_TUNNEL_NAMES[t]||t)+'）';}else hit=pick(sel[surface]);return hit?{id:hit.id,name:hit.name,text:hit.text.trim(),from:label+'「'+hit.name+'」',format:hit.format||'plain',stPreset:this.personaStRuntime(hit)}:{id:'',name:'无',text:'',from:'',stPreset:null};}
   mcpTunnel(){try{const t=typeof this.tunnelProviderReader==='function'?String(this.tunnelProviderReader()||''):'';return MCP_TUNNELS.includes(t)?t:'cloudflare';}catch{return 'cloudflare';}}
   effective(id=this.currentWorkspaceId(),owner,state=this.read(),ctxOverride){
     const workspace=this.workspace(id,state),binding=state.bindings[id];
@@ -1297,7 +1299,7 @@ export class AutomationService {
       groupName=stack.map(item=>item.label+'「'+item.preset.name+'」').join(' + ');
     }
     const preset=extraPreset||general;
-    const payload={workspace_id:workspace.id,workspace,preset_id:preset.id,preset_name:groupName,preset_version:preset.version,mode:extraPreset?'preset':'global',group_id:preset.id,group_name:groupName,active_rules:activeRules,total_rules:general.rules.length+(extraPreset?extraPreset.rules.length:0)+(chatPreset?chatPreset.rules.length:0),text,persona,persona_from:personaFrom,persona_surface:surface,collaboration_version:state.collaborationVersion||0,source_identity:owner?this.sourceIdentityFor(owner):null,role:role?{id:role.id,name:role.name,instructions:role.instructions,allowedTools:role.allowedTools,readOnly:role.readOnly===true,version:role.version}:null};
+    const payload={workspace_id:workspace.id,workspace,preset_id:preset.id,preset_name:groupName,preset_version:preset.version,mode:extraPreset?'preset':'global',group_id:preset.id,group_name:groupName,active_rules:activeRules,total_rules:general.rules.length+(extraPreset?extraPreset.rules.length:0)+(chatPreset?chatPreset.rules.length:0),text,persona,persona_id:personaPick.id||'',persona_format:personaPick.format||'plain',st_preset:personaPick.stPreset||null,persona_from:personaFrom,persona_surface:surface,collaboration_version:state.collaborationVersion||0,source_identity:owner?this.sourceIdentityFor(owner):null,role:role?{id:role.id,name:role.name,instructions:role.instructions,allowedTools:role.allowedTools,readOnly:role.readOnly===true,version:role.version}:null};
     if(layers)payload.layers=layers;
     const rules_hash=digest({workspace_id:id,preset_id:preset.id,preset_version:preset.version,general_version:general.version,active_rules:activeRules,text,...(persona?{persona}:{}),collaboration_version:payload.collaboration_version,role:payload.role,...(layers?{layers}:{})});
     /* hark-persona-task-20261129: 协作任务的规则围栏不含人设——改人设只让外部连接重新读取确认，不中止正在跑的协作任务 */
@@ -1470,14 +1472,73 @@ export class AutomationService {
     if(lib.some(item=>item.name===name&&item.id!==existing?.id))fail('PERSONA_LIBRARY_NAME_EXISTS','人设预设名称必须唯一。');
     if(!existing&&lib.length>=MAX_PERSONA_LIBRARY)fail('PERSONA_LIBRARY_LIMIT','人设库最多 '+MAX_PERSONA_LIBRARY+' 条。');
     const text=personaText(input.text??'');if(!text)fail('INVALID_PERSONA','人设预设正文不能为空。');
-    const at=now(),item={...(existing||{}),id:existing?.id||'persona_'+crypto.randomUUID(),name,text,version:(existing?.version||0)+1,updatedAt:at};
+    const id=existing?.id||'persona_'+crypto.randomUUID();
+    const at=now();
+    const item={...(existing||{}),id,name,text,version:(existing?.version||0)+1,updatedAt:at};
+    if(input.format!==undefined)item.format=input.format;
+    if(input.stConfig&&typeof input.stConfig==='object')item.stConfig=clone(input.stConfig);
+    if(input.stMeta&&typeof input.stMeta==='object')item.stMeta=clone(input.stMeta);
+    if(input.rawJson&&typeof input.rawJson==='object'){
+      writeStPresetAsset(path.dirname(this.file),id,input.rawJson);
+      item.assetRef=id;
+    }
     if(existing)Object.assign(existing,item);else lib.push(item);
     checkState(state);return item;
   });}
+  async importFileAsPersona(fileName,rawContent,opts={}){
+    const parsed=parseImportedFile(fileName,rawContent);
+    const stateNow=this.read();
+    const lib=Array.isArray(stateNow.personaLibrary)?stateNow.personaLibrary:[];
+    const desired=String(opts.name||parsed.name||'导入人设').trim().slice(0,80)||'导入人设';
+    let name=desired,n=2;
+    while(lib.some(x=>x.name===name))name=`${desired} (${n++})`;
+    const payload={
+      name,
+      text:parsed.text,
+      format:parsed.kind==='sillytavern_preset'?'sillytavern_preset':parsed.kind==='sillytavern_card'?'sillytavern_card':'plain',
+      ...(parsed.rawJson?{rawJson:parsed.rawJson}:{}),
+      ...(parsed.stConfig?{stConfig:parsed.stConfig}:{}),
+      ...(parsed.meta?{stMeta:parsed.meta}:{})
+    };
+    const saved=await this.savePersonaPreset(payload);
+    return {saved,parsedKind:parsed.kind,meta:parsed.meta};
+  }
+  async importFileAsRulePreset(fileName,rawContent,opts={}){
+    const parsed=parseImportedFile(fileName,rawContent);
+    const stateNow=this.read();
+    const desired=String(opts.name||parsed.name||'导入规则组').trim().slice(0,80)||'导入规则组';
+    let name=desired,n=2;
+    while(stateNow.presets.some(p=>p.name===name))name=`${desired} (${n++})`;
+    const rules=(Array.isArray(parsed.rules)&&parsed.rules.length?parsed.rules:[{name,text:parsed.text,enabled:true,scope:'all'}]).slice(0,128);
+    const saved=await this.savePreset({name,rules});
+    return {saved,parsedKind:parsed.kind,ruleCount:rules.length};
+  }
+  async updatePersonaStConfig(id,patch,expectedVersion){
+    return this.mutate('rules',state=>{
+      const lib=Array.isArray(state.personaLibrary)?state.personaLibrary:[];
+      const existing=lib.find(item=>item.id===id);
+      if(!existing)fail('PERSONA_LIBRARY_UNKNOWN','人设预设不存在，先重新读取。');
+      if(expectedVersion!==undefined&&existing.version!==expectedVersion)fail('PERSONA_LIBRARY_VERSION_CONFLICT','人设预设已变化，先重新读取。');
+      const prev=existing.stConfig&&typeof existing.stConfig==='object'?existing.stConfig:{};
+      const next={...prev,...(patch&&typeof patch==='object'?patch:{})};
+      if(patch?.promptOverrides&&typeof patch.promptOverrides==='object'){
+        next.promptOverrides={...(prev.promptOverrides||{}),...patch.promptOverrides};
+      }
+      existing.stConfig=next;
+      if(existing.format==='sillytavern_preset'){
+        const raw=readStPresetAsset(path.dirname(this.file),existing.assetRef||existing.id);
+        if(raw){existing.stMeta=buildPresetSummaryMeta(raw);existing.text=buildPersonaPreviewText(raw,existing.name);}
+      }
+      existing.version=(existing.version||0)+1;
+      existing.updatedAt=now();
+      checkState(state);return clone(existing);
+    });
+  }
   async deletePersonaPreset(id,version){return this.mutate('rules',state=>{
     const lib=Array.isArray(state.personaLibrary)?state.personaLibrary:[],item=lib.find(entry=>entry.id===id);if(!item||item.version!==version)fail('PERSONA_LIBRARY_VERSION_CONFLICT','人设预设版本已变化。');
     for(const key of PERSONA_SURFACES)if(state.personaSelection?.[key]===id){state.personaSelection[key]='';state.personaSelectionVersion=(state.personaSelectionVersion||0)+1;}
     for(const t of MCP_TUNNELS)if(state.personaSelection?.mcpTunnels?.[t]===id){state.personaSelection.mcpTunnels[t]='';state.personaSelectionVersion=(state.personaSelectionVersion||0)+1;}
+    if(item.assetRef)deleteStPresetAsset(path.dirname(this.file),item.assetRef);
     state.personaLibrary=lib.filter(entry=>entry.id!==id);
   });}
   async deleteLibraryRule(id,version){return this.mutate('rules',state=>{

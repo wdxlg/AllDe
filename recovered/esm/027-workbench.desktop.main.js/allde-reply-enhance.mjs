@@ -174,7 +174,9 @@ const OC_WIDGET_LANGS = new Set([
   "oc-widget",
   "widget",
   "interactive",
-  "html-widget"
+  "html-widget",
+  "st-widget",
+  "sillytavern-widget"
 ]);
 
 const OC_HEX_COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
@@ -370,8 +372,52 @@ button,input,select,textarea{font:inherit;color:inherit;}
     },
     copy: function(text){
       post({ type: "oc-widget-copy", text: String(text ?? "") });
+    },
+    send: function(text, autoSubmit){
+      post({ type: "oc-widget-st-send", text: String(text ?? ""), autoSubmit: autoSubmit !== false });
     }
   };
+  // SillyTavern HTML widget bridge shim (resizeIframe, triggerSlash, #send_textarea/#send_but, window.SillyTavern)
+  window.addEventListener("message", function(ev){
+    var d = ev && ev.data;
+    if (!d || typeof d !== "object") return;
+    if (d.type === "resizeIframe" && Number.isFinite(Number(d.height))) {
+      window.alldeWidget.resize(Number(d.height));
+    }
+  });
+  var _origParentPost = window.parent && window.parent !== window ? window.parent.postMessage.bind(window.parent) : null;
+  if (_origParentPost) {
+    try {
+      Object.defineProperty(window, "__alldeParentPost", { value: _origParentPost });
+    } catch (_) {}
+  }
+  if (typeof window.triggerSlash !== "function") {
+    window.triggerSlash = function(cmd){
+      var s = String(cmd ?? "").trim();
+      var m = s.match(/^\/(?:send|sendas|sys|echo)\s+([\s\S]+)$/i);
+      var payload = m ? m[1].trim() : s;
+      if (payload) post({ type: "oc-widget-st-send", text: payload, autoSubmit: true });
+      return Promise.resolve(payload);
+    };
+  }
+  if (!window.SillyTavern) {
+    var _stCtx = {
+      chat: [],
+      chatMetadata: {},
+      name1: "User",
+      name2: "Assistant",
+      saveMetadata: function(){ return Promise.resolve(); },
+      saveMetadataDebounced: function(){},
+      executeSlashCommandsWithOptions: function(cmd){ return window.triggerSlash(cmd); }
+    };
+    window.SillyTavern = { getContext: function(){ return _stCtx; } };
+  }
+  document.addEventListener("click", function(ev){
+    var btn = ev.target && ev.target.closest ? ev.target.closest("[data-st-send],[data-send-text]") : null;
+    if (!btn) return;
+    var txt = btn.getAttribute("data-st-send") || btn.getAttribute("data-send-text") || btn.textContent || "";
+    if (txt.trim()) post({ type: "oc-widget-st-send", text: txt.trim(), autoSubmit: true });
+  });
   if (typeof ResizeObserver === "function") {
     var ro = new ResizeObserver(schedule);
     window.addEventListener("DOMContentLoaded", function(){
@@ -769,6 +815,21 @@ export class OcInlineWidgetPart {
             }
           } else if (m.type === "oc-widget-copy" && typeof m.text === "string") {
             try { void this.win?.navigator?.clipboard?.writeText?.(m.text); } catch {}
+          } else if (m.type === "oc-widget-st-send" && typeof m.text === "string" && m.text.trim()) {
+            const sendText = m.text.trim();
+            try {
+              // Dispatch to active AllDe chat input (Monaco / textarea) or fall back to clipboard
+              const doc = this.doc;
+              const ta = doc?.querySelector?.(".interactive-input-part textarea.inputarea, .chat-input-container textarea");
+              if (ta && typeof doc.execCommand === "function") {
+                ta.focus();
+                doc.execCommand("insertText", false, sendText);
+              } else {
+                void this.win?.navigator?.clipboard?.writeText?.(sendText);
+              }
+            } catch {
+              try { void this.win?.navigator?.clipboard?.writeText?.(sendText); } catch {}
+            }
           }
         });
 

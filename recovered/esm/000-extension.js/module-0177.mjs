@@ -5514,7 +5514,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       if (ocIsFloatBallTemp) {
         const fbPersonaPick = runtime.automation?.ownerPersonaPick?.(chatTaskOwnerId) || runtime.automation?.personaFor?.("chat");
         const fbPersonaText = typeof fbPersonaPick?.text === "string" && fbPersonaPick.text.trim() && fbPersonaPick.text.trim() !== "<<allde:no-persona>>" ? fbPersonaPick.text.trim() : "";
-        nativeAutomationContext = { persona: fbPersonaText, text: "", instructions: "", memoryDelta: "", active_rules: [] };
+        nativeAutomationContext = { persona: fbPersonaText, st_preset: fbPersonaPick?.stPreset || null, text: "", instructions: "", memoryDelta: "", active_rules: [] };
       } else {
         // AllDe: 把当前模型与模型分组交给规则中心，用于叠加「模式 / 模型分类 / 模型分组 / 模型」规则
         nativeAutomationContext = await runtime.automation?.prepareNative(chatTaskOwnerId, activeMemoryRoot, effectiveAutomationMode, void 0, {
@@ -6190,6 +6190,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         checkpoint: ocRoundHistory ? void 0 : resumedCheckpoint?.checkpoint,
         // persona-step01: 规则中心生效的人设放进系统提示词（合并模式不带；蓝图节点与协作成员支持单人设覆盖）
         persona: !textMerge ? (typeof surfaceTurn?.personaOverride === "string" ? surfaceTurn.personaOverride : (typeof nativeAutomationContext?.persona === "string" ? nativeAutomationContext.persona : "")) : "",
+        stPreset: !textMerge && !surfaceTurn?.personaOverride && nativeAutomationContext?.st_preset ? nativeAutomationContext.st_preset : void 0,
         // rules-sys-step01: 规则正文只在编辑后才变，放进系统提示词（已按 scope 过滤仅内部/全部；蓝图与协作过滤掉 Chat 专属「参考工作区任务卡」）
         systemRules: (() => {
           if (textMerge) return "";
