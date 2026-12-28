@@ -23,7 +23,7 @@ window.mountBlueprint = function (api) {
   const MAX_NODES = 48;
   const status = {
     ready: '待执行', running: '进行中', stopping: '暂停中', done: '已完成', paused: '已暂停', error: '阻塞',
-    wait: '等待前置', ask: '询问', confirm: '待授权', review: '待授权', proposed: '待授权', skipped: '已跳过',
+    wait: '等待前置', ask: '询问', confirm: '待授权', review: '待授权', proposed: '待确认', skipped: '已跳过',
     storage: '存储异常', unavailable: '目录不可用'
   };
   const summaryState = el('span', 'bp-run-state'), summaryInfo = el('span');
@@ -257,7 +257,8 @@ window.mountBlueprint = function (api) {
     else if (s === 'paused') text = '已暂停 · 点击继续从当前进度恢复';
     else if (s === 'error') text = fmt(n.error) || '已阻塞';
     else if (s === 'ask') text = '正在询问，等待回复';
-    else if (s === 'confirm' || s === 'review' || s === 'proposed') text = '等待授权确认';
+    else if (s === 'confirm' || s === 'review') text = '等待授权确认';
+    else if (s === 'proposed') text = '待确认分工节点';
     else if (s === 'done') text = ownViz.length ? `已完成 · ${ownViz.length} 个可视化产物` : (n.files?.length ? `已完成 · 产出 ${n.files.length} 个文件` : '已完成');
     else text = status[s] || '待命中';
     return {
@@ -390,10 +391,6 @@ window.mountBlueprint = function (api) {
     if (propFromNode && n.state === 'done') {
       return buildProposalAskBanner(n, propFromNode);
     }
-    if (n.proposed && n.state === 'ready') {
-      const prop = project?.proposals?.find(pr => pr.id === n.proposalId) || project?.proposals?.[0];
-      if (prop) return buildProposalAskBanner(n, prop);
-    }
     if (n.proposed) return null;
     if (!busy(n) && n.state === 'done' && n.followUpQuestion) {
       const qText = fmt(n.followUpQuestion);
@@ -423,7 +420,7 @@ window.mountBlueprint = function (api) {
 
   function toneOf(s) {
     if (s === 'running' || s === 'stopping') return 'running';
-    if (s === 'ask' || s === 'confirm' || s === 'review' || s === 'proposed') return 'ask';
+    if (s === 'ask' || s === 'confirm' || s === 'review') return 'ask';
     if (s === 'done') return 'done';
     if (s === 'error' || s === 'paused') return 'error';
     return 'idle';
@@ -774,7 +771,8 @@ window.mountBlueprint = function (api) {
     if (s === 'stopping') return '暂停中';
     if (s === 'paused') return '已暂停';
     if (s === 'ask') return '询问';
-    if (s === 'confirm' || s === 'review' || s === 'proposed') return '待授权';
+    if (s === 'confirm' || s === 'review') return '待授权';
+    if (s === 'proposed') return '待确认';
     if (s === 'error') return '阻塞';
     if (s === 'done') return '已完成';
     return '';
@@ -1232,10 +1230,9 @@ window.mountBlueprint = function (api) {
             enabled: true,
             primaryLabel: '岗位',
             primaryValue: fmt(it.task) || '待确认节点',
-            tone: 'ask',
-            askBanner: buildProposalAskBanner({ id: pid, number: it.number, name: it.name }, prop),
-            statusText: '待授权',
-            cardTip: `待授权节点 · ${it.number} ${it.name}\n${it.task || ''}\n点击调整任务或直接授权执行`,
+            tone: 'idle',
+            statusText: '待确认',
+            cardTip: `待确认节点 · ${it.number} ${it.name}\n${it.task || ''}\n点击调整任务，在提出分工的节点或右上角确认执行`,
             inDisabled: true,
             outDisabled: true,
             peerDisabled: true,
