@@ -62286,9 +62286,7 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
   min-height: 32px;
   height: 32px;
   padding: 0 12px 0 36px;
-  background: color-mix(in srgb, var(--vscode-notifications-background, var(--vscode-editorWidget-background, #1f2432)) 92%, transparent);
-  backdrop-filter: blur(22px) saturate(150%);
-  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  background: color-mix(in srgb, var(--vscode-notifications-background, var(--vscode-editorWidget-background, #1f2432)) 97%, transparent);
   color: var(--vscode-notifications-foreground, var(--vscode-foreground));
   border: 1px solid var(--vscode-notificationToast-border, var(--vscode-notifications-border, var(--ad-card-border, color-mix(in srgb, var(--vscode-foreground) 12%, transparent))));
   border-radius: 10px;
@@ -62603,9 +62601,9 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
 }
 .monaco-workbench > .notifications-center.arena-notifications-center,
 .modern-ui-notifications-dialogs.monaco-workbench > .notifications-center.arena-notifications-center {
-  background: color-mix(in srgb, var(--vscode-notifications-background, var(--vscode-editorWidget-background, #1f2432)) 92%, transparent) !important;
-  backdrop-filter: blur(22px) saturate(150%);
-  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  background: color-mix(in srgb, var(--vscode-notifications-background, var(--vscode-editorWidget-background, #1f2432)) 95%, transparent) !important;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border: 1px solid var(--vscode-notificationCenter-border, var(--vscode-notifications-border, var(--ad-card-border, color-mix(in srgb, var(--vscode-foreground) 12%, transparent)))) !important;
   border-radius: 10px !important;
   box-shadow: var(--ad-shadow-flyout, 0 12px 32px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.28))) !important;
@@ -64082,9 +64080,9 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
 .monaco-workbench:not(.hc-black):not(.hc-light) .quick-input-widget:not(.quick-input-widget-overlay) {
   border-radius: 12px !important;
   overflow: hidden;
-  background-color: color-mix(in srgb, var(--vscode-quickInput-background, #1E2330) 80%, transparent) !important;
-  backdrop-filter: blur(24px) saturate(150%);
-  -webkit-backdrop-filter: blur(24px) saturate(150%);
+  background-color: color-mix(in srgb, var(--vscode-quickInput-background, #1E2330) 92%, transparent) !important;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   box-shadow: var(--ad-shadow-flyout) !important;
 }
 .monaco-workbench:not(.hc-black):not(.hc-light) .quick-input-titlebar {
@@ -64122,9 +64120,9 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
 }
 .monaco-workbench:not(.hc-black):not(.hc-light) .monaco-hover {
   border-radius: 10px !important;
-  background-color: color-mix(in srgb, var(--vscode-editorHoverWidget-background, #1F2432) 82%, transparent) !important;
-  backdrop-filter: blur(20px) saturate(145%);
-  -webkit-backdrop-filter: blur(20px) saturate(145%);
+  background-color: color-mix(in srgb, var(--vscode-editorHoverWidget-background, #1F2432) 95%, transparent) !important;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   box-shadow: var(--ad-shadow-flyout) !important;
 }
 .monaco-workbench:not(.monaco-reduce-motion) .monaco-hover.fade-in {
@@ -64133,9 +64131,9 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
 .monaco-workbench:not(.hc-black):not(.hc-light) .monaco-editor .suggest-widget {
   border-radius: 10px !important;
   overflow: hidden;
-  background-color: color-mix(in srgb, var(--vscode-editorSuggestWidget-background, #1F2432) 84%, transparent) !important;
-  backdrop-filter: blur(20px) saturate(145%);
-  -webkit-backdrop-filter: blur(20px) saturate(145%);
+  background-color: color-mix(in srgb, var(--vscode-editorSuggestWidget-background, #1F2432) 95%, transparent) !important;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   box-shadow: var(--ad-shadow-flyout) !important;
 }
 .monaco-workbench .monaco-editor .suggest-widget .monaco-list .monaco-list-row {
@@ -64143,17 +64141,17 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
 }
 .monaco-workbench:not(.hc-black):not(.hc-light) :is(.context-view .monaco-menu-container > .monaco-scrollable-element, .action-widget, .oc-mp, .oc-cx) {
   border-radius: 10px !important;
-  background-color: color-mix(in srgb, var(--vscode-menu-background, #1E2330) 82%, transparent) !important;
-  backdrop-filter: blur(22px) saturate(150%);
-  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  background-color: color-mix(in srgb, var(--vscode-menu-background, #1E2330) 93%, transparent) !important;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   box-shadow: var(--ad-shadow-flyout) !important;
 }
 .monaco-workbench:not(.hc-black):not(.hc-light) .notifications-toasts .notification-toast {
   border-radius: 11px !important;
   overflow: hidden;
-  background-color: color-mix(in srgb, var(--vscode-notifications-background, #1F2432) 84%, transparent) !important;
-  backdrop-filter: blur(22px) saturate(150%);
-  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  background-color: color-mix(in srgb, var(--vscode-notifications-background, #1F2432) 95%, transparent) !important;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   box-shadow: var(--ad-shadow-flyout) !important;
 }
 .monaco-workbench:not(.monaco-reduce-motion) .notifications-toasts .notification-toast-container {
@@ -64215,9 +64213,7 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
 }
 .monaco-workbench:not(.hc-black):not(.hc-light) .interactive-session .chat-scroll-down {
   border-radius: 999px !important;
-  background-color: color-mix(in srgb, var(--vscode-editorWidget-background, #1E2330) 86%, transparent) !important;
-  backdrop-filter: blur(16px) saturate(140%);
-  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  background-color: var(--vscode-editorWidget-background, #1E2330) !important;
   border: 1px solid var(--ad-card-border) !important;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
   outline: none !important;

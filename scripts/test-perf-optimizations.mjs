@@ -498,3 +498,111 @@ test("Extension Host freeze guardrails: BridgeTaskStore O(N+M) snapshot & dirty 
   assert.match(fs.readFileSync(path.join(ROOT, "recovered/esm/000-extension.js/module-0114.mjs"), "utf8"), /getConnectionSummary\(\)/);
   assert.doesNotMatch(fs.readFileSync(path.join(ROOT, "recovered/esm/000-extension.js/module-0177.mjs"), "utf8"), /inputGeneration\+\+/);
 });
+
+test("Holistic P0/P1/P2 performance guardrails: stat-cached stores, gated web-remote buffer, zero-childList tooltip observers, native reaper/DPAPI, lightweight GPU & bundles", async () => {
+  const ROOT = path.resolve(import.meta.dirname, "..");
+
+  // 1. AutomationService & StaffStore: mtimeNs:size:ino read cache hits on repeated readPeek()/read() and invalidates on write
+  const { AutomationService } = await import("../recovered/shared/automation-store.mjs");
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "allde-auto-cache-"));
+  try {
+    const svc = new AutomationService({ directory: tmp, leaseSweep: false });
+    await svc.initialize();
+    const origReadFileSync = fs.readFileSync;
+    let storeReads = 0;
+    let staffReads = 0;
+    const storeFile = svc.file;
+    const staffFile = svc.staff.store.file;
+    fs.readFileSync = function (p, ...rest) {
+      if (String(p) === storeFile) storeReads++;
+      if (String(p) === staffFile) staffReads++;
+      return origReadFileSync.call(this, p, ...rest);
+    };
+    try {
+      svc._readCache = null;
+      const p1 = svc.readPeek();
+      const p2 = svc.readPeek();
+      const r1 = svc.read();
+      assert.equal(p1, p2, "repeated readPeek() must return cached object without re-reading disk");
+      assert.notEqual(r1, p1, "read() must return isolated structuredClone copy");
+      assert.equal(storeReads, 1, `expected exactly 1 disk read across 3 reads, got ${storeReads}`);
+      const revBefore = p1.revision;
+      await svc.mutate("bump", () => {});
+      const p3 = svc.readPeek();
+      assert.equal(p3.revision, revBefore + 1, "cache must invalidate after atomic write");
+
+      await svc.staff.store.mutate("staff-init", () => {});
+      staffReads = 0;
+      const s1 = svc.staff.store.readPeek();
+      const s2 = svc.staff.store.readPeek();
+      const s3 = svc.staff.store.read();
+      assert.equal(s1, s2, "StaffStore.readPeek() must hit stat cache");
+      assert.notEqual(s3, s1, "StaffStore.read() must return structuredClone copy");
+      assert.equal(staffReads, 1, `expected 1 StaffStore disk read across 3 reads, got ${staffReads}`);
+      const staffRevBefore = s1.revision;
+      await svc.staff.store.mutate("staff-bump", () => {});
+      assert.equal(svc.staff.store.readPeek().revision, staffRevBefore + 1, "StaffStore cache must invalidate after mutate");
+    } finally {
+      fs.readFileSync = origReadFileSync;
+    }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+
+  // 2. Web Remote webview push ring-buffer gated when no remote client is active
+  const wrSrc = fs.readFileSync(path.join(ROOT, "recovered/esm/000-extension.js/web-remote.mjs"), "utf8");
+  assert.match(wrSrc, /activeUntil:\s*0/, "web-remote.mjs must gate ocWrWvPush with activeUntil");
+  assert.match(wrSrc, /OC_WR_WV\.clearBuffers/, "web-remote.mjs must clear buffered webview events on idle/stop");
+
+  // 3. Root tooltip MutationObservers must NOT observe childList: true (prevents per-frame querySelectorAll storms)
+  for (const rel of [
+    "recovered/shared/allde-workbench-bridge.mjs",
+    "assets/resources/app/out/vs/workbench/contrib/webview/browser/pre/index.html",
+    "recovered/web-remote-ui/app.js",
+    "recovered/standalone/resources/app/extensions/allde/media/floatball/panel.js"
+  ]) {
+    const src = fs.readFileSync(path.join(ROOT, rel), "utf8");
+    assert.doesNotMatch(src, /obs\.observe\(\s*root\s*,\s*\{[^}]*childList:\s*true/, `${rel} root tooltip observer must not enable childList: true`);
+  }
+
+  // 4. Incremental MutationObserver in collaboration.js and OC_VEC_JS (no full fix(document.body) on every mutation)
+  const collabJs = fs.readFileSync(path.join(ROOT, "recovered/standalone/resources/app/extensions/allde/media/task-workbench/collaboration.js"), "utf8");
+  assert.doesNotMatch(collabJs, /new MutationObserver\(\(\) => \{\s*if \(t\) return;[\s\S]{0,120}fix\(document\.body\)/, "collaboration.js must use incremental dirty-node observer instead of full fix(document.body)");
+  const m161 = fs.readFileSync(path.join(ROOT, "recovered/esm/000-extension.js/module-0161.mjs"), "utf8");
+  assert.match(m161, /ocDetectArenaAsync/, "module-0161.mjs must provide async DPAPI detection for background arena sync");
+  assert.match(m161, /pollArenaPoolChangesAsync/, "module-0161.mjs must use async pool change polling");
+
+  // 5. Native helper ext-reaper & DPAPI unprotect + async pool polling + task summary IPC
+  const helperSrc = fs.readFileSync(path.join(ROOT, "recovered/shared/native-helper.mjs"), "utf8");
+  assert.match(helperSrc, /case "ext-reaper":/, "native-helper.mjs must implement ext-reaper command");
+  const m114 = fs.readFileSync(path.join(ROOT, "recovered/esm/000-extension.js/module-0114.mjs"), "utf8");
+  assert.match(m114, /import\s*\{[^}]*ensureNativeHelper[^}]*\}\s*from\s*"\.\/native-helper\.mjs"/, "module-0114.mjs must import ensureNativeHelper");
+  assert.match(m114, /"ext-reaper"/, "module-0114.mjs must prefer native ext-reaper over PowerShell");
+  assert.match(m114, /getTaskSummary\(lastRevision\)/, "BridgeManager must expose lightweight getTaskSummary(lastRevision)");
+  const piSrc = fs.readFileSync(path.join(ROOT, "recovered/shared/provider-insights.mjs"), "utf8");
+  assert.match(piSrc, /dpapi-unprotect/, "provider-insights.mjs must prefer native dpapi-unprotect helper before PowerShell fallback");
+  const badgeSrc = fs.readFileSync(path.join(ROOT, "recovered/esm/027-workbench.desktop.main.js/allde-chat-taskbar-badge.mjs"), "utf8");
+  assert.match(badgeSrc, /allde\.bridge\.getTaskSummary/, "taskbar badge must poll lightweight allde.bridge.getTaskSummary");
+
+  // 6. Hidden-panel visibility gating & hookTimer cleanup
+  const awSrc = fs.readFileSync(path.join(ROOT, "recovered/shared/automation-workbench.mjs"), "utf8");
+  assert.match(awSrc, /dirtyPages/, "automation-workbench.mjs must defer updates for hidden panels");
+  assert.match(awSrc, /clearInterval\(hookTimer\)/, "automation-workbench.mjs must stop hookTimer once hooks install");
+  const waSrc = fs.readFileSync(path.join(ROOT, "recovered/shared/work-automation.mjs"), "utf8");
+  assert.match(waSrc, /dirtyPages/, "work-automation.mjs must defer updates for hidden panels");
+
+  // 7. Main process zero-shell PID check & workbench on-demand drop watchdog
+  const m393 = fs.readFileSync(path.join(ROOT, "recovered/esm/006-main.js/module-0393.mjs"), "utf8");
+  assert.match(m393, /process\.kill\(n,\s*0\)/, "ocIsPidAliveFast must use native process.kill(n, 0) instead of tasklist.exe");
+  const m1476 = fs.readFileSync(path.join(ROOT, "recovered/esm/027-workbench.desktop.main.js/module-1476.mjs"), "utf8");
+  assert.doesNotMatch(m1476, /setInterval\(\(\) => \{\s*const age = Date\.now\(\) - lastDragAt/, "drop overlay watchdog must be armed on demand, not a permanent 250ms setInterval");
+
+  // 8. GPU backdrop-filter hygiene & production bundle minification/no-sourcemap
+  const wbCss = fs.readFileSync(path.join(ROOT, "assets/resources/app/out/vs/workbench/workbench.desktop.main.css"), "utf8");
+  assert.doesNotMatch(wbCss, /\.chat-scroll-down\s*\{[^}]*backdrop-filter:\s*blur/, ".chat-scroll-down over streaming chat must not trigger GPU backdrop-filter blur");
+  const bridgeSrc = fs.readFileSync(path.join(ROOT, "recovered/shared/allde-workbench-bridge.mjs"), "utf8");
+  assert.doesNotMatch(bridgeSrc, /\.ad-fluent-tooltip\s*\{[^}]*backdrop-filter:\s*blur/, ".ad-fluent-tooltip must not trigger heavy GPU backdrop-filter blur on every hover");
+  const brSrc = fs.readFileSync(path.join(ROOT, "scripts/build-recovered.cjs"), "utf8");
+  assert.match(brSrc, /minifyWhitespace:true/, "build-recovered.cjs must minify whitespace for faster V8 parse/load");
+  assert.match(brSrc, /sourcemap:false/, "build-recovered.cjs must not ship 200MB+ source maps to runtime");
+});

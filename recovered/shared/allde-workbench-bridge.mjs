@@ -276,9 +276,7 @@ const BRIDGE_CSS = `
   max-height: min(340px, calc(100vh - 24px));
   overflow: hidden;
   color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground, #E6EDF6));
-  background: color-mix(in srgb, var(--vscode-editorHoverWidget-background, #1E2330) 90%, transparent);
-  backdrop-filter: blur(20px) saturate(145%);
-  -webkit-backdrop-filter: blur(20px) saturate(145%);
+  background: color-mix(in srgb, var(--vscode-editorHoverWidget-background, #1E2330) 97%, transparent);
   border: 1px solid rgba(255, 255, 255, 0.11);
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42), 0 2px 6px rgba(0, 0, 0, 0.22);
   opacity: 0;

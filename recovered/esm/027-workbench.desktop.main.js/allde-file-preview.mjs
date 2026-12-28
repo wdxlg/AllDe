@@ -769,7 +769,7 @@ function ocFpEnsureStyle(doc) {
   const st = doc.createElement("style");
   st.id = "oc-fp-style";
   st.textContent = `
-.oc-fp-backdrop{position:fixed;inset:0;z-index:2540;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.44);backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px);animation:oc-fp-in .14s ease-out;user-select:none}
+.oc-fp-backdrop{position:fixed;inset:0;z-index:2540;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.46);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);animation:oc-fp-in .14s ease-out;user-select:none}
 .oc-fp-panel{position:relative;display:flex;flex-direction:column;width:min(1140px,86vw);height:min(840px,86vh);border-radius:12px;overflow:hidden;background:var(--vscode-editor-background,#1e1e1e);border:1px solid var(--vscode-widget-border,rgba(255,255,255,.14));box-shadow:0 22px 68px rgba(0,0,0,.6),0 2px 12px rgba(0,0,0,.35);user-select:text}
 .oc-fp-panel.oc-fp-media{width:min(1120px,86vw);height:min(820px,85vh);min-width:340px}
 .oc-fp-panel.oc-fp-fit{width:min(1080px,86vw);height:auto;min-width:440px;max-height:85vh}
@@ -787,7 +787,7 @@ function ocFpEnsureStyle(doc) {
 .oc-fp-nav-btn:hover,.oc-fp-icon-btn:hover,.oc-fp-close:hover{background:var(--vscode-toolbar-hoverBackground,rgba(90,93,94,.35))}
 .oc-fp-counter{font-size:11.5px;font-weight:600;font-variant-numeric:tabular-nums;padding:0 6px;color:var(--vscode-foreground)}
 .oc-fp-hint{flex:none;color:var(--vscode-descriptionForeground);font-size:11px}
-.oc-fp-side-nav{position:fixed;top:50%;transform:translateY(-50%);z-index:2542;width:44px;height:44px;border-radius:50%;border:1px solid var(--vscode-widget-border,color-mix(in srgb,var(--vscode-foreground) 18%,transparent));background:color-mix(in srgb,var(--vscode-editorWidget-background,#18181c) 84%,transparent);color:var(--vscode-foreground,#fff);font-size:22px;line-height:1;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 4px 18px var(--vscode-widget-shadow,rgba(0,0,0,.35));backdrop-filter:blur(10px);transition:background .12s ease,color .12s ease,transform .12s ease}
+.oc-fp-side-nav{position:fixed;top:50%;transform:translateY(-50%);z-index:2542;width:44px;height:44px;border-radius:50%;border:1px solid var(--vscode-widget-border,color-mix(in srgb,var(--vscode-foreground) 18%,transparent));background:color-mix(in srgb,var(--vscode-editorWidget-background,#18181c) 94%,transparent);color:var(--vscode-foreground,#fff);font-size:22px;line-height:1;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 4px 18px var(--vscode-widget-shadow,rgba(0,0,0,.35));transition:background .12s ease,color .12s ease,transform .12s ease}
 .oc-fp-side-nav:hover{background:var(--vscode-button-background,#0078d4);color:var(--vscode-button-foreground,#fff);border-color:transparent;transform:translateY(-50%) scale(1.06)}
 .oc-fp-side-nav.prev{left:18px}
 .oc-fp-side-nav.next{right:18px}
