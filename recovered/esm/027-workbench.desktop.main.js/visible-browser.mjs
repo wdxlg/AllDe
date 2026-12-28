@@ -436,6 +436,42 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
       const opened = [];
       const failed = [];
       const settled = await Promise.allSettled(items.map(async item => {
+        if (typeof item.reuse_page_id === 'string' && item.reuse_page_id) {
+          const rec = pages.get(item.reuse_page_id);
+          if (!rec || rec.session !== session || rec.chat !== chat || rec.input.model?.sharingState !== 'shared') {
+            throw new Error('复用的标签页已关闭或不再共享，请重试。');
+          }
+          const url = checkedUrl(item.url, filter);
+          rec.idle?.begin(minutes !== undefined ? minutes : undefined);
+          if (minutes !== undefined) rec.companion?.updateIdleHint();
+          try {
+            if (openInEditor && !editors.visibleEditors.includes(rec.input)) {
+              await editors.openEditor(rec.input, { pinned: true, preserveFocus: true, revealIfOpened: true });
+            } else if (!openInEditor) {
+              ensureCompanionShown(rec);
+            }
+            if (!item.already_at_url) {
+              await rec.input.model.loadURL(url.href);
+              check();
+              await driver.waitForPageAndGetSummary(rec.sid, rec.input.id, url.href, 3500).catch(() => {});
+              rec.origin = checkedUrl(rec.input.url || url.href, filter).origin;
+              if (rec.isInstanceSession) {
+                void views.exportSessionCookies?.(rec.input.id).then(list => { if (Array.isArray(list) && list.length) rec.cachedCookies = list; }).catch(() => {});
+              }
+            }
+            return {
+              page_id: rec.input.id,
+              url: rec.input.model?.url || rec.input.url || url.href,
+              title: rec.input.model?.title || rec.input.title || '',
+              openedInEditor: rec.openedInEditor,
+              reused: true,
+              instance: rec.instanceLabel || undefined,
+              idle_minutes: rec.idle?.minutes ?? defaultIdleMinutes
+            };
+          } finally {
+            rec.idle?.end();
+          }
+        }
         const { rec, pageFinish } = await createManagedPage(item, { openInEditor, envKey, waitMs: 3500, trackActiveJob: false });
         try {
           if (rec.isInstanceSession) {
@@ -446,6 +482,7 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
             url: rec.input.model?.url || rec.input.url || item.url,
             title: rec.input.model?.title || rec.input.title || '',
             openedInEditor: rec.openedInEditor,
+            reused: false,
             instance: rec.instanceLabel || undefined,
             idle_minutes: rec.idle?.minutes ?? defaultIdleMinutes,
             proxyLease: rec.proxyLease
@@ -461,10 +498,17 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
         else failed.push({ url: items[i]?.url || '', error: String(s.reason?.message || s.reason || '打开失败') });
       }
       const where = openInEditor ? '主编辑区' : '侧栏';
+      const reusedCount = opened.filter(p => p.reused).length;
+      const createdCount = opened.length - reusedCount;
+      const summary = reusedCount > 0 && createdCount > 0
+        ? `已在 AllDe ${where}批量处理 ${opened.length} 个标签页（新开 ${createdCount} 个，复用 ${reusedCount} 个${failed.length ? `，失败 ${failed.length} 个` : ''}；闲置 ${minutes ?? defaultIdleMinutes} 分钟后自动关闭）。`
+        : reusedCount > 0
+          ? `已在 AllDe ${where}复用 ${reusedCount} 个已有标签页${failed.length ? `，失败 ${failed.length} 个` : ''}（闲置 ${minutes ?? defaultIdleMinutes} 分钟后自动关闭）。`
+          : `已在 AllDe ${where}批量打开 ${opened.length} 个标签页${failed.length ? `，失败 ${failed.length} 个` : ''}（闲置 ${minutes ?? defaultIdleMinutes} 分钟后自动关闭）。`;
       return {
         pages: opened,
         failed,
-        status: `已在 AllDe ${where}批量打开 ${opened.length} 个标签页${failed.length ? `，失败 ${failed.length} 个` : ''}（闲置 ${minutes ?? defaultIdleMinutes} 分钟后自动关闭）。`
+        status: summary
       };
     }
     if (action === 'close_all') {

@@ -5,19 +5,19 @@ import { backend } from './arena-client.mjs';
 
 export const visibleBrowserTool = {
   name: 'visible_browser',
-  description: 'AllDe 内置可视浏览器（人与 AI 可随时协同操作，闲置 10 分钟自动关闭，可用 idle_minutes / set_idle_timeout 调整）。open(url 或 urls) 默认在侧栏复用当前对话同环境标签页跳转；传 new_tab=true 新建独立标签页，传 open_in_editor=true 直接在 AllDe 主编辑区以独立网页标签页打开（不塞进侧栏），传 urls=[...] 可一次批量并发打开多个独立标签页（可配合 open_in_editor=true 与 mode/instance）。新建页可选 mode：default 默认、instance 复用模型助手实例登录态与代理、instance_node 借用实例节点、node 指定节点、isolated 无痕。支持 navigate / list_pages / read(page_id, ref?) / hover / click / fill（禁填密码或银行卡） / scroll / back / forward / reload / close / close_all；单页时 page_id 可省略，操作失败先 read 核实最新 ref。',
+  description: 'AllDe 内置可视浏览器（人与 AI 可随时协同操作，闲置 10 分钟自动关闭，可用 idle_minutes / set_idle_timeout 调整）。open(url 或 urls) 默认去重复用当前对话同环境已有标签页（单页复用跳转；批量 urls=[...] 默认对重复网址去重并复用已开的同网址/同站点标签页，避免重复弹出一堆页面）；若需关闭去重强制新开独立标签页，显式传 new_tab=true；传 open_in_editor=true 直接在 AllDe 主编辑区以独立网页标签页打开（不塞进侧栏），可配合 mode/instance。新建页可选 mode：default 默认、instance 复用模型助手实例登录态与代理、instance_node 借用实例节点、node 指定节点、isolated 无痕。支持 navigate / list_pages / read(page_id, ref?) / hover / click / fill（禁填密码或银行卡） / scroll / back / forward / reload / close / close_all；单页时 page_id 可省略，操作失败先 read 核实最新 ref。',
   inputSchema: {
     type:'object', additionalProperties:false, required:['action'],
     properties: {
       action:{type:'string',enum:['open','navigate','list_pages','read','hover','click','fill','scroll','set_idle_timeout','back','forward','reload','close','close_all']},
       idle_minutes:{type:'integer',minimum:1,maximum:1440,description:'open/navigate 可选，set_idle_timeout 必填。按最后一次操作重计，10 恢复默认。'},
-      new_tab:{type:'boolean',description:'仅 open 可选：默认 false 时优先在当前对话已打开的同环境标签页内直接跳转新网址；设为 true 时强制新建独立标签页。'},
+      new_tab:{type:'boolean',description:'仅 open 可选：默认 false（开启去重复用）——单页时复用当前对话同环境标签页跳转，批量 urls 时自动去重并复用已开的同网址/同站点标签页；设为 true 时关闭去重，强制每个网址都新建独立标签页。'},
       open_in_editor:{type:'boolean',description:'仅 open 可选：设为 true 时直接在 AllDe 主编辑区以独立网页标签页打开（不塞进侧栏）；默认 false 保持在侧栏伴随面板打开。'},
       mode:{type:'string',enum:['default','instance','instance_node','node','isolated'],description:'仅 open 新建页面。isolated 可选用明确授权的节点或实例绑定节点，不继承登录。'},
       instance:{type:'string',maxLength:160,description:'open 或 close_all 时指定实例 ID 或唯一名称；instance_node 只借节点。'},
       node:{type:'string',maxLength:160,description:'指定节点 ID 或唯一名称，与 instance 互斥。'},
       url:{type:'string',maxLength:4096,description:'open（单页时必填，与 urls 二选一）/ navigate 必填，完整 HTTP(S) 网址'},
-      urls:{type:'array',items:{type:'string',maxLength:4096},minItems:1,maxItems:12,description:'仅 open 可选：批量并发打开多个完整 HTTP(S) 网址（每个新建独立标签页，与 url 二选一，可配合 open_in_editor=true 与 mode/instance）。'},
+      urls:{type:'array',items:{type:'string',maxLength:4096},minItems:1,maxItems:12,description:'仅 open 可选：批量并发打开多个完整 HTTP(S) 网址（与 url 二选一，可配合 open_in_editor=true 与 mode/instance）。默认去重复用当前对话同环境已开同网址/同站点标签页并对重复网址去重；如需关闭去重强制全部新开，请传 new_tab=true。'},
       page_id:{type:'string',maxLength:100,description:'open 返回的页面 ID（单页时可省略自动绑定；open 带 page_id 等同在该页 navigate）'},
       ref:{type:'string',maxLength:48,description:'hover/click/fill 必填，read 检查具体元素时传入，如 e1_0 或 e12'},
       text:{type:'string',maxLength:2000,description:'仅 fill 使用，支持填写普通文本、邮箱或验证码/2FA 动态码，禁止填写密码或银行卡'},
@@ -126,6 +126,17 @@ async function acquireProxyLease(selected, call, resolvedInstance, instance, nod
   return undefined;
 }
 
+function parseUrlForDedup(raw) {
+  const trimmed = String(raw || '').trim();
+  try {
+    const u = new URL(trimmed);
+    const pathname = u.pathname === '/' ? '' : u.pathname.replace(/\/+$/, '');
+    return { raw: trimmed, origin: u.origin.toLowerCase(), exact: `${u.origin.toLowerCase()}${pathname}${u.search}` };
+  } catch {
+    return { raw: trimmed, origin: '', exact: trimmed.toLowerCase() };
+  }
+}
+
 export async function runVisibleBrowser(args, actor, owner, signal, resource, turnId) {
   if (!vscode.workspace.isTrusted) throw new Error('可视浏览器需要受信任的工作区。');
   if (signal?.aborted) throw new Error('网页操作已取消。');
@@ -176,18 +187,57 @@ export async function runVisibleBrowser(args, actor, owner, signal, resource, tu
     }
     if(Array.isArray(batchUrls)){
       const idle=requestArgs.idle_minutes??10;
+      const dedupe=!forceNewTab&&selected!=='isolated';
       const acquiredLeases=[];
       const items=[];
       try{
+        const effectiveEntries=[];
+        const seenExact=new Set();
+        let skippedDupes=0;
         for(const rawUrl of batchUrls){
-          const info=await acquireProxyLease(selected,call,resolvedInstance,instance,node,idle,targetEnvKey,signal);
-          if(info)acquiredLeases.push(info.lease);
-          items.push({
-            url:rawUrl.trim(),
-            ...(info?.proxy?{proxyUrl:info.proxy}:{}),
-            ...(info?.lease?{proxyLease:info.lease}:{}),
-            ...(info?.arenaProfile?{arenaProfile:info.arenaProfile}:{})
-          });
+          const parsed=parseUrlForDedup(rawUrl);
+          if(dedupe&&seenExact.has(parsed.exact)){
+            skippedDupes++;
+            continue;
+          }
+          seenExact.add(parsed.exact);
+          effectiveEntries.push(parsed);
+        }
+        let candidatePages=[];
+        if(dedupe){
+          try{
+            const existingRes=await vscode.commands.executeCommand(command,session,randomUUID(),{action:'list_pages'},chat,'',actor.browserOperator);
+            const existingPages=Array.isArray(existingRes?.pages)?existingRes.pages:[];
+            candidatePages=[...existingPages]
+              .reverse()
+              .filter(p=>p?.page_id&&(p.envKey||'default')===targetEnvKey&&(!openInEditor||p.openedInEditor))
+              .map(p=>({page:p,parsed:parseUrlForDedup(p.url)}));
+          }catch{}
+        }
+        const claimedPageIds=new Set();
+        for(const entry of effectiveEntries){
+          let matched, isExact=false;
+          if(dedupe&&candidatePages.length){
+            matched=candidatePages.find(c=>!claimedPageIds.has(c.page.page_id)&&c.parsed.exact===entry.exact);
+            if(matched){
+              isExact=true;
+            }else if(entry.origin){
+              matched=candidatePages.find(c=>!claimedPageIds.has(c.page.page_id)&&c.parsed.origin===entry.origin);
+            }
+          }
+          if(matched){
+            claimedPageIds.add(matched.page.page_id);
+            items.push({url:entry.raw,reuse_page_id:matched.page.page_id,already_at_url:isExact});
+          }else{
+            const info=await acquireProxyLease(selected,call,resolvedInstance,instance,node,idle,targetEnvKey,signal);
+            if(info)acquiredLeases.push(info.lease);
+            items.push({
+              url:entry.raw,
+              ...(info?.proxy?{proxyUrl:info.proxy}:{}),
+              ...(info?.lease?{proxyLease:info.lease}:{}),
+              ...(info?.arenaProfile?{arenaProfile:info.arenaProfile}:{})
+            });
+          }
         }
         const batchArgs={
           action:'open_batch',
@@ -208,16 +258,23 @@ export async function runVisibleBrowser(args, actor, owner, signal, resource, tu
             if(p.proxyLease&&p.page_id){
               const entry=proxyLeases.get(p.proxyLease);
               if(entry){entry.pageId=p.page_id;proxyByPage.set(p.page_id,p.proxyLease);boundLeases.add(p.proxyLease);}
+            }else if(p.reused&&Number.isInteger(requestArgs.idle_minutes)&&proxyByPage.has(p.page_id)){
+              const entry=proxyLeases.get(proxyByPage.get(p.page_id));
+              if(entry)entry.idle=requestArgs.idle_minutes;
             }
           }
           for(const l of acquiredLeases){
             if(!boundLeases.has(l))await releaseProxy(l);
           }
-          const lines=[result?.status||`已批量打开 ${opened.length} 个标签页${failed.length?`，失败 ${failed.length} 个`:''}。`];
-          for(const p of opened)lines.push(`- ${p.page_id}${p.openedInEditor?' [主区]':' [侧栏]'}${p.instance?` [实例:${p.instance}]`:''} ${p.title||''} (${p.url||''})`);
+          const reusedCount=opened.filter(p=>p.reused).length;
+          const createdCount=opened.length-reusedCount;
+          const baseStatus=result?.status||`已批量打开 ${opened.length} 个标签页${failed.length?`，失败 ${failed.length} 个`:''}。`;
+          const statusText=skippedDupes>0?`${baseStatus.replace(/。$/,'')}（输入已去重 ${skippedDupes} 个重复网址）。`:baseStatus;
+          const lines=[statusText];
+          for(const p of opened)lines.push(`- ${p.page_id}${p.openedInEditor?' [主区]':' [侧栏]'}${p.reused?' [复用]':''}${p.instance?` [实例:${p.instance}]`:''} ${p.title||''} (${p.url||''})`);
           for(const f of failed)lines.push(`- [失败] ${f.url||''}: ${f.error||'打开失败'}`);
           const cleanPages=opened.map(({proxyLease:_,...rest})=>rest);
-          return {content:[{type:'text',text:lines.join('\n')}],structuredContent:{pages:cleanPages,failed,opened_count:cleanPages.length,failed_count:failed.length,status:lines[0]}};
+          return {content:[{type:'text',text:lines.join('\n')}],structuredContent:{pages:cleanPages,failed,opened_count:cleanPages.length,reused_count:reusedCount,created_count:createdCount,deduplicated_input_count:skippedDupes,dedupe_enabled:dedupe,failed_count:failed.length,status:statusText}};
         }finally{
           signal?.removeEventListener?.('abort',cancel);
         }
