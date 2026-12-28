@@ -724,7 +724,7 @@ html body.tc-body.oc-rd #page-chat .tc-conv .tc-avatar-chip { width: 22px; heigh
 html body.tc-body.oc-rd #page-chat .tc-conv-sub .tc-avatar-chip { width: 16px; height: 16px; min-width: 16px; font-size: 9px; line-height: 14px; }
 html body.tc-body.oc-rd #page-chat .tc-conv .tc-sdot { position: absolute; right: -2px; bottom: -2px; width: 8px; height: 8px; border: 2px solid var(--rd-side); }
 html body.tc-body.oc-rd #page-chat .tc-conv-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-html body.tc-body.oc-rd #page-chat .tc-conv-top { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+html body.tc-body.oc-rd #page-chat .tc-conv-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
 html body.tc-body.oc-rd #page-chat .tc-conv-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 400; line-height: 18px; color: inherit; }
 html body.tc-body.oc-rd #page-chat .tc-conv-time { flex: none; font-size: var(--rd-meta); color: var(--rd-dim); font-variant-numeric: tabular-nums; }
 html body.tc-body.oc-rd #page-chat .tc-conv-last { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 16px; color: var(--rd-dim); max-height: 16px; }
@@ -2166,9 +2166,9 @@ html body.tc-body.oc-rd #page-chat .tc-conv-newico { --ci: var(--ci-add); }
 /* 对话条目：一行标题 + 一行最近消息；悬停出现「重命名 / 删除」 */
 html body.tc-body.oc-rd #page-chat .tc-conv { height: 44px; min-height: 44px; }
 html body.tc-body.oc-rd #page-chat .tc-conv .tc-conv-text { min-width: 0; flex: 1; }
-html body.tc-body.oc-rd #page-chat .tc-conv-acts { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); display: none; gap: 2px; padding-left: 8px; background: inherit; }
+html body.tc-body.oc-rd #page-chat .tc-conv-acts { display: none; flex: none; align-items: center; gap: 2px; }
 html body.tc-body.oc-rd #page-chat .tc-conv:is(:hover, :focus-within) .tc-conv-acts { display: inline-flex; }
-html body.tc-body.oc-rd #page-chat .tc-conv:is(:hover, :focus-within) .tc-conv-time { visibility: hidden; }
+html body.tc-body.oc-rd #page-chat .tc-conv:is(:hover, :focus-within) .tc-conv-time { display: none; }
 html body.tc-body.oc-rd #page-chat .tc-conv:hover { background: var(--vscode-list-hoverBackground); }
 html body.tc-body.oc-rd #page-chat .tc-conv.active { background: var(--vscode-list-inactiveSelectionBackground, var(--nc-sel)); }
 html body.tc-body.oc-rd #page-chat .tc-conv-act { width: 22px; height: 22px; padding: 0; border: 0; border-radius: 4px; cursor: pointer; color: var(--vscode-icon-foreground, var(--vscode-foreground)); background-color: currentColor; -webkit-mask-size: 16px 16px; mask-size: 16px 16px; opacity: .8; }
@@ -2176,7 +2176,6 @@ html body.tc-body.oc-rd #page-chat .tc-conv-act:hover { opacity: 1; }
 html body.tc-body.oc-rd #page-chat .tc-conv-act.ren { --ci: var(--ci-edit); }
 html body.tc-body.oc-rd #page-chat .tc-conv-act.del { --ci: var(--ci-trash); }
 html body.tc-body.oc-rd #page-chat .tc-conv-act { position: relative; }
-html body.tc-body.oc-rd #page-chat .tc-conv-acts { background: transparent; }
 html body.tc-body.oc-rd #page-chat .tc-conv-rename {
   width: 100%; min-width: 0; height: 22px; box-sizing: border-box; padding: 0 6px; margin: 0; font: inherit; font-size: 13px;
   color: var(--vscode-input-foreground); background: var(--ad-bg-input, var(--vscode-input-background)); border: 1px solid var(--ad-line-hover, rgba(255, 255, 255, .18)); border-radius: var(--ad-radius-s, 6px); outline: 0;
