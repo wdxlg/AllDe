@@ -428,6 +428,15 @@ function main() {
       // Preparation is read-only with respect to the running installation. Neither
       // a timeout nor disappearance of the parent is authorization to proceed.
       authorizeSwitch();
+      // Migration guard: helper 4c7a2f91858e (ext-reaper v1) created a JobObject without
+      // JOB_OBJECT_LIMIT_BREAKAWAY_OK, which would terminate this updater 1.5s after extHost exits.
+      // Ending that legacy helper before waitForTargetOffline closes its job handle harmlessly.
+      if (process.platform === 'win32' && /allde-native-helper-4c7a2f91858e\.exe$/i.test(helperExeArg)) {
+        try {
+          cp.spawnSync('taskkill.exe', ['/F', '/IM', 'allde-native-helper-4c7a2f91858e.exe'], { windowsHide: true, timeout: 4000, stdio: 'ignore' });
+          log('disarmed legacy ext-reaper helper 4c7a2f91858e before target shutdown');
+        } catch {}
+      }
       waitForTargetOffline();
       noLinks(dstReceiptPath);
       if (digestOf(JSON.parse(fs.readFileSync(dstReceiptPath, 'utf8'))) !== digestOf(dstReceipt)) throw new Error('运行目录已被另一更新更改');

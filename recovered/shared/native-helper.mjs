@@ -146,6 +146,7 @@ static class OcNativeHelper
 
     static bool StartsWithI(string s, string prefix) { return s != null && s.StartsWith(prefix, StringComparison.OrdinalIgnoreCase); }
     static bool ContainsI(string s, string part) { return s != null && s.IndexOf(part, StringComparison.OrdinalIgnoreCase) >= 0; }
+    static bool IsUpdaterCmd(string cmd) { return ContainsI(cmd, "apply-live-update") || ContainsI(cmd, "allde-switch-") || ContainsI(cmd, "--coordinated-update-v2"); }
     static int SelfId() { return Process.GetCurrentProcess().Id; }
 
     static void Kill(int id)
@@ -236,12 +237,12 @@ static class OcNativeHelper
                 List<P> l;
                 if (kids.TryGetValue(q.Dequeue(), out l))
                     foreach (var c in l)
-                        if (c.Created >= mainStart.AddSeconds(-1) && c.Created <= exitAt && !protect.Contains(c.Id) && hit.Add(c.Id)) q.Enqueue(c.Id);
+                        if (c.Created >= mainStart.AddSeconds(-1) && c.Created <= exitAt && !protect.Contains(c.Id) && !IsUpdaterCmd(c.Cmd) && hit.Add(c.Id)) q.Enqueue(c.Id);
             }
             // If a newer AllDe window is already running, never do a broad root-wide AllDe.exe sweep (prevents killing new shared-process/renderer).
             if (protect.Count == 0)
             {
-                foreach (var x in all) if (StartsWithI(x.Exe, root) && x.Created <= exitAt && !protect.Contains(x.Id)) hit.Add(x.Id);
+                foreach (var x in all) if (StartsWithI(x.Exe, root) && x.Created <= exitAt && !protect.Contains(x.Id) && !IsUpdaterCmd(x.Cmd)) hit.Add(x.Id);
             }
             // hark-exit-cleanup-20261129: a helper whose executable lives outside the install (cloudflared, the conhost of a
             // PTY, python/uv of an MCP server) but inherited the install folder as its working directory keeps the folder
@@ -503,11 +504,19 @@ static class OcNativeHelper
         for (int i = 3; i < args.Length; i++) cmd.Append(' ').Append(QuoteArg(args[i]));
         var si = new OcSi(); si.cb = Marshal.SizeOf(typeof(OcSi)); si.dwFlags = 1; si.wShowWindow = 0; // STARTF_USESHOWWINDOW, SW_HIDE
         OcPi pi;
-        // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP (what Node's detached:true uses), bInheritHandles = false.
-        if (!OcCreateProcess(exe, cmd, IntPtr.Zero, IntPtr.Zero, false, 0x00000008 | 0x00000200, IntPtr.Zero, string.IsNullOrEmpty(cwd) ? null : cwd, ref si, out pi))
+        string workDir = string.IsNullOrEmpty(cwd) ? null : cwd;
+        // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB so detached helpers
+        // (live updater, portable tailscaled) escape ExtReaper's JobObject; fall back without BREAKAWAY
+        // if an outer non-breakaway job denies it.
+        const int DETACHED_FLAGS = 0x00000008 | 0x00000200;
+        const int BREAKAWAY_FLAG = 0x01000000;
+        if (!OcCreateProcess(exe, cmd, IntPtr.Zero, IntPtr.Zero, false, DETACHED_FLAGS | BREAKAWAY_FLAG, IntPtr.Zero, workDir, ref si, out pi))
         {
-            Console.Error.WriteLine("CreateProcess failed: " + Marshal.GetLastWin32Error());
-            return 1;
+            if (!OcCreateProcess(exe, cmd, IntPtr.Zero, IntPtr.Zero, false, DETACHED_FLAGS, IntPtr.Zero, workDir, ref si, out pi))
+            {
+                Console.Error.WriteLine("CreateProcess failed: " + Marshal.GetLastWin32Error());
+                return 1;
+            }
         }
         CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
         Out.WriteLine(pi.dwProcessId);
@@ -582,10 +591,38 @@ static class OcNativeHelper
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateJobObject(IntPtr attr, string name);
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr proc);
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool TerminateJobObject(IntPtr job, uint code);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetInformationJobObject(IntPtr job, int infoClass, ref JOBOBJECT_EXTENDED_LIMIT_INFORMATION info, uint len);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool QueryInformationJobObject(IntPtr job, int infoClass, IntPtr buf, uint len, out uint retLen);
     [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(IntPtr h, uint ms);
     [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint pid);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool Process32FirstW(IntPtr snap, ref PROCESSENTRY32W pe);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool Process32NextW(IntPtr snap, ref PROCESSENTRY32W pe);
+    [StructLayout(LayoutKind.Sequential)]
+    struct JOBOBJECT_BASIC_LIMIT_INFORMATION
+    {
+        public long PerProcessUserTimeLimit;
+        public long PerJobUserTimeLimit;
+        public uint LimitFlags;
+        public UIntPtr MinimumWorkingSetSize;
+        public UIntPtr MaximumWorkingSetSize;
+        public uint ActiveProcessLimit;
+        public UIntPtr Affinity;
+        public uint PriorityClass;
+        public uint SchedulingClass;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct IO_COUNTERS
+    {
+        public ulong ReadOperationCount, WriteOperationCount, OtherOperationCount;
+        public ulong ReadTransferCount, WriteTransferCount, OtherTransferCount;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+    {
+        public JOBOBJECT_BASIC_LIMIT_INFORMATION BasicLimitInformation;
+        public IO_COUNTERS IoInfo;
+        public UIntPtr ProcessMemoryLimit, JobMemoryLimit, PeakProcessMemoryUsed, PeakJobMemoryUsed;
+    }
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     struct PROCESSENTRY32W
     {
@@ -640,7 +677,35 @@ static class OcNativeHelper
         return result;
     }
 
+    static List<int> JobProcessIds(IntPtr job)
+    {
+        var pids = new List<int>();
+        if (job == IntPtr.Zero) return pids;
+        uint bufLen = (uint)(8 + 512 * IntPtr.Size);
+        IntPtr buf = Marshal.AllocHGlobal((int)bufLen);
+        try
+        {
+            uint retLen;
+            if (QueryInformationJobObject(job, 3, buf, bufLen, out retLen) && retLen >= 8)
+            {
+                int count = Marshal.ReadInt32(buf, 4);
+                int max = (int)((retLen - 8) / (uint)IntPtr.Size);
+                if (count > max) count = max;
+                for (int i = 0; i < count; i++)
+                {
+                    int pid = (int)Marshal.ReadIntPtr(buf, 8 + i * IntPtr.Size).ToInt64();
+                    if (pid > 0) pids.Add(pid);
+                }
+            }
+        }
+        catch { }
+        finally { Marshal.FreeHGlobal(buf); }
+        return pids;
+    }
+
     // Native replacement for resident allde-reaper-v2.ps1: zero PowerShell, zero csc.exe at startup, zero WMI until quit.
+    // Sets JOB_OBJECT_LIMIT_BREAKAWAY_OK so spawn-clean (live updater, tailscaled) escapes the job cleanly,
+    // and double-checks job members before terminating so a fallback-spawned live updater is never killed.
     static int ExtReaper(int ehPid, int mainPid, string appDir)
     {
         const int ACC = 0x0100 | 0x0001 | 0x00100000 | 0x1000;
@@ -654,6 +719,9 @@ static class OcNativeHelper
         {
             if (job != IntPtr.Zero)
             {
+                var limits = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
+                limits.BasicLimitInformation.LimitFlags = 0x00000800u; // JOB_OBJECT_LIMIT_BREAKAWAY_OK (requires JobObjectExtendedLimitInformation = 9)
+                SetInformationJobObject(job, 9, ref limits, (uint)Marshal.SizeOf(typeof(JOBOBJECT_EXTENDED_LIMIT_INFORMATION)));
                 AssignProcessToJobObject(job, hEh);
                 foreach (int kid in initialKids)
                 {
@@ -664,7 +732,39 @@ static class OcNativeHelper
             WaitForSingleObject(hEh, 0xFFFFFFFFu);
             DateTime ehExit = DateTime.Now;
             Thread.Sleep(1500);
-            if (job != IntPtr.Zero) TerminateJobObject(job, 0);
+            if (job != IntPtr.Zero)
+            {
+                var jobPids = JobProcessIds(job);
+                if (jobPids.Count > 0)
+                {
+                    var snap = Snapshot();
+                    var byId = new Dictionary<int, P>();
+                    foreach (var x in snap) byId[x.Id] = x;
+                    bool hasProtected = false;
+                    foreach (int jp in jobPids)
+                    {
+                        P info;
+                        if (jp == self || (byId.TryGetValue(jp, out info) && IsUpdaterCmd(info.Cmd)))
+                        {
+                            hasProtected = true;
+                            break;
+                        }
+                    }
+                    if (hasProtected)
+                    {
+                        foreach (int jp in jobPids)
+                        {
+                            P info;
+                            if (jp == self || (byId.TryGetValue(jp, out info) && IsUpdaterCmd(info.Cmd))) continue;
+                            Kill(jp);
+                        }
+                    }
+                    else
+                    {
+                        TerminateJobObject(job, 0);
+                    }
+                }
+            }
             if (hMain != IntPtr.Zero && !string.IsNullOrEmpty(appDir))
             {
                 if (WaitForSingleObject(hMain, 20000u) == 0)
@@ -686,7 +786,7 @@ static class OcNativeHelper
                         var kidSet = new HashSet<int>(initialKids);
                         foreach (var x in all)
                         {
-                            if (x.Id == self || !StartsWithI(x.Exe, pre)) continue;
+                            if (x.Id == self || !StartsWithI(x.Exe, pre) || IsUpdaterCmd(x.Cmd)) continue;
                             if (x.Created != DateTime.MinValue && x.Created >= ehExit) continue;
                             if (x.Parent == mainPid || x.Parent == ehPid || kidSet.Contains(x.Id)) Kill(x.Id);
                         }

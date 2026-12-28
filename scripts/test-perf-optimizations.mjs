@@ -606,3 +606,72 @@ test("Holistic P0/P1/P2 performance guardrails: stat-cached stores, gated web-re
   assert.match(brSrc, /minifyWhitespace:true/, "build-recovered.cjs must minify whitespace for faster V8 parse/load");
   assert.match(brSrc, /sourcemap:false/, "build-recovered.cjs must not ship 200MB+ source maps to runtime");
 });
+
+test("Windows ExtReaper reaps leaked children while sparing spawn-clean and coordinated-update-v2 live updaters", { skip: process.platform !== "win32" }, async () => {
+  const cp = await import("node:child_process");
+  const { ensureNativeHelper } = await import("../recovered/shared/native-helper.mjs");
+  const helper = await ensureNativeHelper();
+  assert.ok(helper && fs.existsSync(helper), "native helper must compile cleanly");
+
+  const alive = (pid) => {
+    if (!pid) return false;
+    try { process.kill(pid, 0); return true; } catch (e) { return e && e.code === "EPERM"; }
+  };
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const killSafe = (pid) => { if (!pid) return; try { process.kill(pid, "SIGKILL"); } catch {} };
+
+  // Fake extHost that spawns: (A) normal child, (B) spawn-clean child, (C) fallback --coordinated-update-v2 child
+  const parentScript = `
+    const cp = require('node:child_process');
+    const helper = process.argv[1];
+    process.stdin.once('data', () => {
+      const a = cp.spawn(process.execPath, ['-e', 'setInterval(()=>{},60000)'], { detached: true, stdio: 'ignore', windowsHide: true });
+      a.unref();
+      const bOut = cp.execFileSync(helper, ['spawn-clean', process.cwd(), process.execPath, '-e', 'setInterval(()=>{},60000)'], { encoding: 'utf8', windowsHide: true }).trim();
+      const c = cp.spawn(process.execPath, ['-e', 'setInterval(()=>{},60000)', '--', '--coordinated-update-v2', 'testdigest'], { detached: true, stdio: 'ignore', windowsHide: true });
+      c.unref();
+      console.log(JSON.stringify({ a: a.pid, b: Number(bOut), c: c.pid }));
+    });
+    setInterval(() => {}, 60000);
+  `;
+
+  const fakeEh = cp.spawn(process.execPath, ["-e", parentScript, helper], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+  let pids = { a: 0, b: 0, c: 0 };
+  let reaper = null;
+  try {
+    // Attach ExtReaper to fakeEh BEFORE it spawns children
+    reaper = cp.spawn(helper, ["ext-reaper", String(fakeEh.pid), "0", ""], { stdio: "ignore", windowsHide: true });
+    await wait(500);
+    const linePromise = new Promise((resolve, reject) => {
+      let buf = "";
+      const timer = setTimeout(() => reject(new Error("timed out waiting for fakeEh child pids")), 10000);
+      fakeEh.stdout.on("data", (chunk) => {
+        buf += chunk.toString("utf8");
+        const nl = buf.indexOf("\n");
+        if (nl >= 0) {
+          clearTimeout(timer);
+          resolve(JSON.parse(buf.slice(0, nl).trim()));
+        }
+      });
+    });
+    fakeEh.stdin.write("go\n");
+    pids = await linePromise;
+    assert.ok(alive(pids.a), "normal child A should be alive before extHost exits");
+    assert.ok(alive(pids.b), "spawn-clean child B should be alive before extHost exits");
+    assert.ok(alive(pids.c), "fallback updater child C should be alive before extHost exits");
+
+    // Exit fakeEh -> ExtReaper waits 1.5s then reaps job
+    fakeEh.kill("SIGKILL");
+    await wait(3200);
+
+    assert.equal(alive(pids.a), false, "leaked normal child A must be terminated by ExtReaper");
+    assert.equal(alive(pids.b), true, "spawn-clean detached child B must break away from ExtReaper JobObject and survive");
+    assert.equal(alive(pids.c), true, "fallback --coordinated-update-v2 updater child C must be spared by ExtReaper");
+  } finally {
+    killSafe(fakeEh.pid);
+    killSafe(reaper?.pid);
+    killSafe(pids.a);
+    killSafe(pids.b);
+    killSafe(pids.c);
+  }
+});
