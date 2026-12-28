@@ -30,9 +30,10 @@ var IMPORT_TYPES = [
   { type: "https", label: "HTTPS" },
   { type: "socks5", label: "SOCKS5" },
   { type: "v2rayn", label: "v2rayN" },
-  { type: "clash", label: "Clash" }
+  { type: "clash", label: "Clash" },
+  { type: "arena", label: "模型助手" }
 ];
-var SOURCE_KIND_LABELS = { subscription: "订阅", text: "手动", http: "HTTP", https: "HTTPS", socks5: "SOCKS5", v2rayn: "v2rayN 目录", clash: "Clash 目录" };
+var SOURCE_KIND_LABELS = { subscription: "订阅", text: "手动", http: "HTTP", https: "HTTPS", socks5: "SOCKS5", v2rayn: "v2rayN 目录", clash: "Clash 目录", arena: "模型助手" };
 // proxy-ui-20261128: 表头用短名，完整名称和用途放在悬停提示里。
 var TARGET_SHORT_LABELS = { cloudflare: "CF 边缘", trycloudflare: "快速隧道", tailscale: "TS 控制面", derp: "TS DERP" };
 var PAGE_SIZES = [50, 100, 200];
@@ -282,6 +283,8 @@ function ensureTableStyle(doc) {
     `${P} .allde-bridge-tunnel-proxy-types button.allde-bridge-copy-url { height: 26px !important; padding: 0 10px !important; border-radius: 6px !important; }`,
     `${P} .allde-bridge-tunnel-proxy-types button.allde-bridge-copy-url[aria-checked=true] { border-color: color-mix(in srgb, var(--ad-accent, var(--vscode-focusBorder)) 48%, transparent) !important; background: color-mix(in srgb, var(--ad-accent, var(--vscode-focusBorder)) 14%, transparent) !important; }`,
     `${P} .oc-tp-dialog-help { color: ${MUTED}; font-size: 11px; margin-top: 6px; }`,
+    `${P} .oc-tp-dialog-error { color: var(--vscode-errorForeground); font-size: 12px; margin-top: 8px; white-space: pre-line; }`,
+    `${P} .oc-tp-dialog-error:empty { display: none; }`,
     `${P} .oc-tp-dialog-actions { display: flex; justify-content: flex-end; gap: 8px !important; margin-top: 14px; }`,
     `${B} .oc-tp-dialog-actions .monaco-button { height: 28px !important; min-height: 28px !important; padding: 0 14px !important; }`,
     // 窄宽度：代理方式改成单列，节点源列隐藏
@@ -405,6 +408,9 @@ var AllDeTunnelProxySection = class extends Disposable {
     append(sourceHead, $("h4", void 0, "节点源"));
     this.sourceCount = append(sourceHead, $("span.oc-tp-count-badge"));
     append(sourceHead, $("span.oc-tp-grow"));
+    this.arenaImportButton = this._register(new Button(sourceHead, { ...defaultButtonStyles, supportIcons: true, secondary: true, title: "一键读取并同步 Arena 模型助手代理池中的节点源（只读，不修改模型助手配置）" }));
+    this.arenaImportButton.label = `$(${Codicon.cloudDownload.id}) 获取模型助手节点源`;
+    this._register(this.arenaImportButton.onDidClick(() => void this.importArenaSources()));
     this.importToggleButton = this._register(new Button(sourceHead, { ...defaultButtonStyles, supportIcons: true, secondary: true, title: "导入订阅链接、分享链接 / Clash YAML、HTTP / HTTPS / SOCKS5 代理，或读取 v2rayN / Clash 目录" }));
     this.importToggleButton.label = `$(${Codicon.add.id}) 添加`;
     this._register(this.importToggleButton.onDidClick(() => this.toggleImport()));
@@ -490,6 +496,7 @@ var AllDeTunnelProxySection = class extends Disposable {
     pick.style.marginTop = "6px";
     pick.onclick = () => void this.pickDirectory();
     this.dirHelp = append(this.dirFields, $(".oc-tp-dialog-help")); // proxy-ui-20261128: 弹窗里有空间，说明重新显示
+    this.dialogError = append(this.importPanel, $(".oc-tp-dialog-error"));
     const importActions = append(this.importPanel, $(".oc-tp-dialog-actions")); // proxy-ui-fix-20261128: 同上，「导入」保持主按钮
     const cancelImport = this._register(new Button(importActions, { ...defaultButtonStyles, secondary: true }));
     cancelImport.label = "取消";
@@ -627,31 +634,41 @@ var AllDeTunnelProxySection = class extends Disposable {
     } else if (!show && dialog.open) {
       try { dialog.close(); } catch { dialog.removeAttribute("open"); }
     }
+    if (this.dialogError) this.dialogError.textContent = "";
     if (show) this.focusImport();
   }
 
   setImportType(type) {
     this.importType = type;
+    if (this.dialogError) this.dialogError.textContent = "";
     for (const [key, button] of this.importTypeButtons) {
       const on = key === type;
       button.setAttribute("aria-checked", String(on));
       button.style.fontWeight = on ? "600" : "";
     }
     const isHost = type === "http" || type === "https" || type === "socks5";
-    const isDir = type === "v2rayn" || type === "clash";
+    const isDir = type === "v2rayn" || type === "clash" || type === "arena";
     this.urlFields.style.display = type === "subscription" ? "" : "none";
     this.textFields.style.display = type === "text" ? "" : "none";
     this.hostFields.style.display = isHost ? "" : "none";
     this.dirFields.style.display = isDir ? "" : "none";
     if (isHost && !this.importPort.value) this.importPort.placeholder = type === "socks5" ? "1080" : type === "https" ? "443" : "8080";
-    this.importDirectory.placeholder = type === "v2rayn" ? "v2rayN 程序目录（含 guiConfigs\\guiNDB.db），可粘贴绝对路径" : "Clash 配置目录（含 *.yaml 或 profiles），可粘贴绝对路径";
-    this.dirHelp.textContent = type === "v2rayn" ? "只读取 v2rayN 节点库，不修改该目录；之后点「更新」重新读取。" : "只读取 Clash 配置里的 proxies，不执行规则、不修改该目录；之后点「更新」重新读取。";
+    this.importDirectory.placeholder = type === "v2rayn"
+      ? "v2rayN 程序目录（含 guiConfigs\\guiNDB.db），可粘贴绝对路径"
+      : type === "arena"
+        ? "留空自动识别 Arena 模型助手数据目录，也可手动选择目录"
+        : "Clash 配置目录（含 *.yaml 或 profiles），可粘贴绝对路径";
+    this.dirHelp.textContent = type === "v2rayn"
+      ? "只读取 v2rayN 节点库，不修改该目录；之后点「更新」重新读取。"
+      : type === "arena"
+        ? "自动读取 Arena 模型助手代理池（节点源.dpapi）中已启用的节点，不修改模型助手配置；之后点「更新」即可重新同步。"
+        : "只读取 Clash 配置里的 proxies，不执行规则、不修改该目录；之后点「更新」重新读取。";
     if (this.importDialog.open) this.focusImport();
   }
 
   focusImport() {
     const type = this.importType;
-    (type === "subscription" ? this.importUrl : type === "text" ? this.importText : type === "v2rayn" || type === "clash" ? this.importDirectory : this.importHost).focus();
+    (type === "subscription" ? this.importUrl : type === "text" ? this.importText : type === "v2rayn" || type === "clash" || type === "arena" ? this.importDirectory : this.importHost).focus();
   }
 
   async pickDirectory() {
@@ -714,7 +731,7 @@ var AllDeTunnelProxySection = class extends Disposable {
   /** proxy-ui-20261128:「更新节点源」= 对每个可更新的节点源依次调用原有的 updateSource 命令（扩展端不变）。 */
   async updateAllSources() {
     const sources = (this.state?.sources ?? []).filter((s) => s.updatable ?? s.kind === "subscription");
-    if (this.busy || !sources.length) { if (!sources.length) this.showError(new Error("没有可更新的节点源（订阅、v2rayN 或 Clash 目录）。")); return; }
+    if (this.busy || !sources.length) { if (!sources.length) this.showError(new Error("没有可更新的节点源（订阅、模型助手、v2rayN 或 Clash 目录）。")); return; }
     this.busy = true;
     this.showError(void 0);
     this.updateControls(TUNNEL_PROXY_UPDATE_SOURCE);
@@ -736,14 +753,25 @@ var AllDeTunnelProxySection = class extends Disposable {
     }
   }
 
+  async importArenaSources() {
+    if (this.busy) return;
+    this._importingArena = true;
+    try {
+      await this.run(TUNNEL_PROXY_IMPORT, { type: "arena" });
+    } finally {
+      this._importingArena = false;
+      if (!this.disposed) this.updateControls();
+    }
+  }
+
   async importNodes() {
     const type = this.importType;
     const spec = { type, name: this.importName.value.trim() };
     if (type === "subscription") spec.url = this.importUrl.value.trim();
     else if (type === "text") spec.text = this.importText.value.trim();
-    else if (type === "v2rayn" || type === "clash") spec.directory = this.importDirectory.value.trim();
+    else if (type === "v2rayn" || type === "clash" || type === "arena") spec.directory = this.importDirectory.value.trim();
     else Object.assign(spec, { host: this.importHost.value.trim(), port: this.importPort.value.trim() || this.importPort.placeholder, username: this.importUser.value, password: this.importPassword.value });
-    const missing = type === "subscription" ? !spec.url : type === "text" ? !spec.text : type === "v2rayn" || type === "clash" ? !spec.directory : !spec.host;
+    const missing = type === "subscription" ? !spec.url : type === "text" ? !spec.text : type === "v2rayn" || type === "clash" ? !spec.directory : type === "arena" ? false : !spec.host;
     if (missing) { this.showError(new Error(type === "subscription" ? "请填写订阅链接。" : type === "text" ? "请粘贴节点链接或 Clash YAML。" : type === "v2rayn" || type === "clash" ? "请选择目录。" : "请填写主机地址。")); this.focusImport(); return; }
     const state = await this.run(TUNNEL_PROXY_IMPORT, spec);
     if (state) {
@@ -775,7 +803,9 @@ var AllDeTunnelProxySection = class extends Disposable {
   }
 
   showError(error) {
-    this.error.textContent = error ? (error instanceof Error ? error.message : String(error)) : "";
+    const msg = error ? (error instanceof Error ? error.message : String(error)) : "";
+    this.error.textContent = msg;
+    if (this.dialogError) this.dialogError.textContent = this.importDialog?.open ? msg : "";
   }
 
   updateControls(running) {
@@ -784,6 +814,7 @@ var AllDeTunnelProxySection = class extends Disposable {
     this.testButton.enabled = !busy && !testing;
     this.importButton.enabled = !busy;
     this.importToggleButton.enabled = !busy;
+    if (this.arenaImportButton) this.arenaImportButton.enabled = !busy;
     this.refreshButton.enabled = !busy;
     if (this.cleanButton) this.cleanButton.enabled = !busy && !testing;
     if (this.updateAllButton) this.updateAllButton.enabled = !busy && (this.state?.sources ?? []).some((s) => s.updatable ?? s.kind === "subscription");
@@ -791,7 +822,8 @@ var AllDeTunnelProxySection = class extends Disposable {
     this.testButton.label = testing || (busy && running === TUNNEL_PROXY_TEST)
       ? `$(${Codicon.loading.id}~spin) 测速中${progress?.total ? ` ${progress.done}/${progress.total}` : "…"}`
       : `$(${Codicon.pulse.id}) 测速`;
-    this.importButton.label = busy && running === TUNNEL_PROXY_IMPORT ? `$(${Codicon.loading.id}~spin) 导入中…` : `$(${Codicon.cloudDownload.id}) 导入`;
+    this.importButton.label = busy && running === TUNNEL_PROXY_IMPORT && !this._importingArena ? `$(${Codicon.loading.id}~spin) 导入中…` : `$(${Codicon.cloudDownload.id}) 导入`;
+    if (this.arenaImportButton) this.arenaImportButton.label = busy && this._importingArena ? `$(${Codicon.loading.id}~spin) 同步中…` : `$(${Codicon.cloudDownload.id}) 获取模型助手节点源`;
     if (this.updateAllButton) this.updateAllButton.label = busy && running === TUNNEL_PROXY_UPDATE_SOURCE ? `$(${Codicon.loading.id}~spin) 更新中…` : `$(sync) 更新节点源`;
     for (const button of this.table.querySelectorAll("button, input")) button.disabled = busy;
     for (const button of this.sourceList.querySelectorAll("button")) button.disabled = busy;
@@ -882,6 +914,7 @@ var AllDeTunnelProxySection = class extends Disposable {
   renderSources() {
     const state = this.state;
     if (!state) return;
+    if (this.view.source && !state.sources.some((s) => s.id === this.view.source)) this.view.source = "";
     clearNode(this.sourceList);
     this.sourceCount.textContent = state.sources.length ? String(state.sources.length) : "";
     for (const source of state.sources) { // oc-mcp-page-ui-20261128 → proxy-ui-20261128: 紧凑卡片，点卡片按节点源筛选表格

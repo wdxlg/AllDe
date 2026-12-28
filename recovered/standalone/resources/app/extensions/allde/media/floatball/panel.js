@@ -669,8 +669,11 @@
       setRunning(false);
       if (S.visible && !S.sending) void loadState();
     }
-    const baseRunWait = viewer ? 260 : 140;
-    const wait = S.running ? (typeof LV !== "undefined" && LV.enabled && !viewer ? 80 : baseRunWait) : (S.visible ? 3000 : (typeof LV !== "undefined" && LV.enabled ? 2200 : 15000));
+    if (!S.visible && !S.running && !(typeof LV !== "undefined" && LV.enabled)) {
+      return;
+    }
+    const baseRunWait = viewer ? 320 : 240;
+    const wait = S.running ? (typeof LV !== "undefined" && LV.enabled && !viewer ? 140 : baseRunWait) : (S.visible ? 4000 : 2500);
     S.timer = setTimeout(() => poll(), now ? 60 : wait);
   }
   function releaseChat(key) {
@@ -3855,14 +3858,10 @@
                 if (nx) showFor(m.target);
                 else hideTip();
               }
-            } else if (m.type === "childList") {
-              for (const added of m.addedNodes) {
-                if (added && added.nodeType === 1) queueFbSanitize(added);
-              }
             }
           }
         });
-        try { fbMut.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ["title"] }); } catch {}
+        try { fbMut.observe(root, { subtree: true, attributes: true, attributeFilter: ["title"] }); } catch {}
       }
     };
     const sanitizeFbSubtree = (root) => {
@@ -3954,9 +3953,14 @@
         for (const n of path) {
           if (!n || n === document || n === window || n === document.documentElement || n === document.body) break;
           if (n.nodeType === 11 && n.host) { observeFbRoot(n); continue; }
-          if (n.nodeType === 1 && typeof n.hasAttribute === "function" && (n.hasAttribute("title") || n.hasAttribute("data-fb-tip") || n.hasAttribute("data-ad-tip"))) {
-            t = n;
-            break;
+          if (n.nodeType === 1) {
+            if (n.namespaceURI === "http://www.w3.org/2000/svg") {
+              for (let ch = n.firstElementChild; ch;) { const nx = ch.nextElementSibling; if (isSvgTitle(ch)) stripSvgTitle(ch); ch = nx; }
+            }
+            if (typeof n.hasAttribute === "function" && (n.hasAttribute("title") || n.hasAttribute("data-fb-tip") || n.hasAttribute("data-ad-tip"))) {
+              t = n;
+              break;
+            }
           }
         }
       } else {

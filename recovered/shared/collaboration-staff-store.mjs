@@ -61,20 +61,32 @@ export function capStaffState(data) {
   return data;
 }
 export class StaffStore {
-  constructor(parent) { this.parent = parent; this.directory = path.join(parent.directory, 'staff'); this.file = path.join(this.directory, 'employees-and-teams.v1.json'); this.seen = false; }
-  read() {
+  constructor(parent) { this.parent = parent; this.directory = path.join(parent.directory, 'staff'); this.file = path.join(this.directory, 'employees-and-teams.v1.json'); this.seen = false; this._readCache = null; }
+  _readCached() {
     try {
-      if (fs.lstatSync(this.directory).isSymbolicLink() || fs.lstatSync(this.file).isSymbolicLink()) fail('STAFF_DATA_LINK', '员工账本不能是链接。');
+      const dirSt = fs.lstatSync(this.directory);
+      const fileSt = fs.lstatSync(this.file, { bigint: true });
+      if (dirSt.isSymbolicLink() || fileSt.isSymbolicLink()) fail('STAFF_DATA_LINK', '员工账本不能是链接。');
+      const statKey = `${fileSt.mtimeNs}:${fileSt.size}:${fileSt.ino}`;
+      if (this._readCache && this._readCache.key === statKey) return this._readCache.data;
       const bytes = fs.readFileSync(this.file); if (bytes.length > MAX_BYTES) fail('STAFF_DATA_TOO_LARGE', '员工账本超过 16 MiB，不截断或重置。');
       let data; try { data = JSON.parse(bytes.toString('utf8')); } catch { fail('STAFF_DATA_INVALID', '员工账本 JSON 无法解析，保留原文件。'); }
-      capStaffState(data); valid(data); this.seen = true; return data;
-    } catch (error) { if (error.code === 'ENOENT' && !this.seen) return empty(); if (error.code === 'ENOENT') fail('STAFF_DATA_MISSING', '使用中的员工账本已缺失；不重置或重放任务。'); throw error; }
+      capStaffState(data); valid(data); this.seen = true;
+      this._readCache = { key: statKey, data };
+      return data;
+    } catch (error) { if (error.code === 'ENOENT' && !this.seen) { this._readCache = null; return empty(); } if (error.code === 'ENOENT') fail('STAFF_DATA_MISSING', '使用中的员工账本已缺失；不重置或重放任务。'); throw error; }
+  }
+  readPeek() {
+    return this._readCached();
+  }
+  read() {
+    return structuredClone(this._readCached());
   }
   async mutate(kind, action) {
     const value = await withResourceLocks([this.parent.file, this.file], async () => {
       const data = this.read(), before = staffCounts(data), result = await action(data); data.revision++; data.events.push({ id: crypto.randomUUID(), kind, at: now() }); data.events = data.events.slice(-200); capStaffState(data); valid(data, before);
       if (Buffer.byteLength(JSON.stringify(data)) > MAX_BYTES) fail('STAFF_DATA_TOO_LARGE', '员工账本达到 16 MiB；请明确归档，不自动删除历史。');
-      await this.parent.atomic(this.file, data); this.seen = true; return result;
+      await this.parent.atomic(this.file, data); this._readCache = null; this.seen = true; return result;
     });
     this.parent.emit(kind.startsWith('staff')?kind:'staff-'+kind); return value;
   }
@@ -86,9 +98,10 @@ export function createStaffFacade(parent, staff) {
      takeoverWorkspaces）有的是之后才懒创建的，团队那份和主库各存一份、互相看不到。这里改成直接读写主库的同一份。 */
   for (const key of ['issued', 'acknowledged', 'ackTaskHashes', 'takeoverWorkspaces']) Object.defineProperty(facade, key, { configurable: true, enumerable: true, get: () => key === 'takeoverWorkspaces' ? parent[key] : (parent[key] ??= new Map()), set: value => { parent[key] = value; } });
   facade.file = staff.store.file; facade.taskIdPrefix = STAFF_TASK_PREFIX; facade.staffRegistry = staff; facade.isStaffService = true;
-  facade.read = () => join(staff.store.read());
-  function join(data) {
-    const base = parent.read(), agents = { ...base.agents };
+  facade.readPeek = () => join(staff.store.readPeek(), true);
+  facade.read = () => join(staff.store.read(), false);
+  function join(data, readOnly = false) {
+    const base = readOnly && typeof parent.readPeek === 'function' ? parent.readPeek() : parent.read(), agents = { ...base.agents };
     for (const [owner, binding] of staff.bindings) {
       const employee = data.employees.find(item => item.id === binding.employeeId);
       if (employee) agents[publicAgentId(owner)] = { id: publicAgentId(owner), name: employee.name, roleId: employee.enabled ? employee.roleId : 'observer', kind: employee.kind, employeeId: employee.id };

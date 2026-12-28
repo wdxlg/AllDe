@@ -9,6 +9,7 @@ import path from "node:path";
 import os from "node:os";
 import crypto from "node:crypto";
 import { execFile } from "node:child_process";
+import { ensureNativeHelper } from "./native-helper.mjs";
 import {
   OC_ARENA_CATEGORY_META,
   OC_QUICK_PROVIDER_PRESETS,
@@ -1165,19 +1166,49 @@ const ARENA_DPAPI_SPECS = {
   "agent2api": { rel: ["plugins", "agent2api-data", "agent2api-providers", "accounts.dat"], entropy: "ArenaCompanion.agent2api.accounts.v1" }
 };
 let ARENA_DPAPI_B64 = "";
-function arenaDpapiRun(kind, file, entropy) {
-  return new Promise((resolve) => {
-    if (!ARENA_DPAPI_B64) ARENA_DPAPI_B64 = Buffer.from("$ProgressPreference='SilentlyContinue';\n" + ARENA_DPAPI_SCRIPT, "utf16le").toString("base64");
-    try {
-      execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", ARENA_DPAPI_B64], {
-        windowsHide: true, timeout: 20000, maxBuffer: 8 * 1024 * 1024, encoding: "utf8",
-        env: { ...process.env, ALLDE_DPAPI_KIND: kind, ALLDE_DPAPI_FILE: file, ALLDE_DPAPI_ENTROPY: entropy }
+async function arenaDpapiRunNativeHelper(kind, file, entropy) {
+  try {
+    const helper = await ensureNativeHelper();
+    if (!helper) return null;
+    const raw = await fs.promises.readFile(file);
+    if (!raw || !raw.length) return null;
+    const input = raw.toString("base64") + "|" + String(entropy || "") + "\n";
+    const out = await new Promise((resolve) => {
+      const child = execFile(helper, ["dpapi-unprotect"], {
+        windowsHide: true, timeout: 15000, maxBuffer: 16 * 1024 * 1024, encoding: "utf8"
       }, (err, stdout) => {
-        if (err) return resolve(null);
-        try { const j = JSON.parse(String(stdout || "").trim()); resolve(j && j.ok ? j : null); } catch { resolve(null); }
+        if (err) return resolve("");
+        resolve(String(stdout || ""));
       });
-    } catch { resolve(null); }
-  });
+      try { child.stdin?.end(input); } catch {}
+    });
+    const line = out.split(/\r?\n/).find((l) => l.startsWith("#"));
+    if (!line || line.length <= 1) return null;
+    const clear = Buffer.from(line.slice(1).trim(), "base64").toString("utf8").replace(/^\uFEFF/, "");
+    if (!clear) return null;
+    const doc = JSON.parse(clear);
+    return parseArenaDpapiDoc(kind, doc);
+  } catch {
+    return null;
+  }
+}
+function arenaDpapiRun(kind, file, entropy) {
+  return (async () => {
+    const fast = await arenaDpapiRunNativeHelper(kind, file, entropy);
+    if (fast) return fast;
+    return await new Promise((resolve) => {
+      if (!ARENA_DPAPI_B64) ARENA_DPAPI_B64 = Buffer.from("$ProgressPreference='SilentlyContinue';\n" + ARENA_DPAPI_SCRIPT, "utf16le").toString("base64");
+      try {
+        execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", ARENA_DPAPI_B64], {
+          windowsHide: true, timeout: 20000, maxBuffer: 8 * 1024 * 1024, encoding: "utf8",
+          env: { ...process.env, ALLDE_DPAPI_KIND: kind, ALLDE_DPAPI_FILE: file, ALLDE_DPAPI_ENTROPY: entropy }
+        }, (err, stdout) => {
+          if (err) return resolve(null);
+          try { const j = JSON.parse(String(stdout || "").trim()); resolve(j && j.ok ? j : null); } catch { resolve(null); }
+        });
+      } catch { resolve(null); }
+    });
+  })();
 }
 function arenaLdpFindMasterKey(tpDir) {
   const envHex = String(process.env.ARENA_MASTER_KEY_HEX || "").trim();
@@ -1229,14 +1260,8 @@ function arenaNumJs(o, x, y) {
   const n = Number(v);
   return Number.isFinite(n) ? n : 0;
 }
-function arenaLdpReadLinuxSync(kind, file, entropy, tpDir) {
+function parseArenaDpapiDoc(kind, doc) {
   try {
-    const mk = arenaLdpFindMasterKey(tpDir);
-    if (!mk) return null;
-    const raw = fs.readFileSync(file);
-    const clear = arenaLdpUnprotectBuf(raw, entropy, mk);
-    if (!clear) return null;
-    const doc = JSON.parse(clear.toString("utf8").replace(/^\uFEFF/, ""));
     const out = [];
     if (kind === "antigravity") {
       for (const a of Array.isArray(doc) ? doc : []) {
@@ -1321,6 +1346,17 @@ function arenaLdpReadLinuxSync(kind, file, entropy, tpDir) {
     return { ok: 1, routing: String(cfg.RoutingMode || ""), group: String(cfg.Group || ""), sel: (Array.isArray(cfg.SelectedIds) ? cfg.SelectedIds : []).map((x) => String(x || "")), accounts: out };
   } catch { return null; }
 }
+function arenaLdpReadLinuxSync(kind, file, entropy, tpDir) {
+  try {
+    const mk = arenaLdpFindMasterKey(tpDir);
+    if (!mk) return null;
+    const raw = fs.readFileSync(file);
+    const clear = arenaLdpUnprotectBuf(raw, entropy, mk);
+    if (!clear) return null;
+    const doc = JSON.parse(clear.toString("utf8").replace(/^\uFEFF/, ""));
+    return parseArenaDpapiDoc(kind, doc);
+  } catch { return null; }
+}
 // 同步取缓存；需要时在后台重读，读完通知界面。返回 { data, pending }
 // allde-quota-patch-20261215: opts.force 跳过「同一文件至少隔 60 秒」的节流（只给本轮消耗的最终读数用，文件没变时照样不重读）
 function arenaDpapiRead(kind, tpDir, opts = {}) {
@@ -1366,7 +1402,7 @@ async function refreshArenaAgQuotaNow(maxWaitMs = 8000) {
   if (!waits.length) return false;
   await Promise.race([Promise.all(waits), new Promise((r) => { const t = setTimeout(r, maxWaitMs); try { t.unref?.(); } catch {} })]);
   for (const ov of list) ov._poolSig = "";
-  try { pollArenaPoolChanges(); } catch {}
+  try { await pollArenaPoolChangesAsync({ force: true }); } catch {}
   return true;
 }
 let arenaDpapiTimer = null;

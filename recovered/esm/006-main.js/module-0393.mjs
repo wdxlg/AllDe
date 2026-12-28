@@ -95,23 +95,11 @@ function ocIsPidAliveFast(pid) {
   const n = Number(pid);
   if (!Number.isInteger(n) || n <= 0) return false;
   if (n === process.pid) return true;
-  if (process.platform === "win32") {
-    try {
-      const out = cpOcMain.execFileSync(
-        "C:\\Windows\\System32\\tasklist.exe",
-        ["/FI", "PID eq " + n, "/FO", "CSV", "/NH"],
-        { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 2500, windowsHide: true }
-      );
-      return out.includes('"' + n + '"');
-    } catch {
-      return false;
-    }
-  }
   try {
-    cpOcMain.execFileSync("kill", ["-0", String(n)], { stdio: "ignore", timeout: 1500 });
+    process.kill(n, 0);
     return true;
-  } catch {
-    return false;
+  } catch (err) {
+    return err?.code === "EPERM";
   }
 }
 

@@ -440,6 +440,8 @@ export function installAllDeFluentTooltips(doc = globalThis.document) {
     observedRoots.add(root);
     sanitizeSubtree(root);
     if (typeof win.MutationObserver === "function") {
+      // Only observe [title] attribute mutations; newly inserted DOM nodes are stripped lazily on pointerover
+      // so Monaco scrolling, xterm output, and AI streaming never trigger per-frame childList querySelectorAll scans.
       const docMut = new win.MutationObserver((records) => {
         for (const m of records) {
           if (m.type === "attributes") {
@@ -451,14 +453,10 @@ export function installAllDeFluentTooltips(doc = globalThis.document) {
                 else if (!next) hideTip();
               }
             }
-          } else if (m.type === "childList") {
-            for (const added of m.addedNodes) {
-              if (added && added.nodeType === 1) queueSanitize(added);
-            }
           }
         }
       });
-      try { docMut.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ["title"] }); } catch {}
+      try { docMut.observe(root, { subtree: true, attributes: true, attributeFilter: ["title"] }); } catch {}
     }
   };
 
@@ -556,14 +554,30 @@ export function installAllDeFluentTooltips(doc = globalThis.document) {
     }, 260);
   };
 
+  const stripDirectSvgTitle = (el) => {
+    if (!el || el.namespaceURI !== "http://www.w3.org/2000/svg") return "";
+    let txt = "";
+    for (let ch = el.firstElementChild; ch;) {
+      const next = ch.nextElementSibling;
+      if (isSvgTitle(ch)) {
+        const s = stripSvgTitle(ch);
+        if (s && !txt) txt = s;
+      }
+      ch = next;
+    }
+    return txt;
+  };
   const findTipHit = (ev) => {
     const path = typeof ev.composedPath === "function" ? ev.composedPath() : null;
     if (path) {
       for (const n of path) {
         if (!n || n === doc || n === win || n === doc.documentElement || n === doc.body) break;
         if (n.nodeType === 11 && n.host) { observeRoot(n); continue; }
-        if (n.nodeType === 1 && typeof n.hasAttribute === "function" && (n.hasAttribute("title") || n.hasAttribute("data-ad-tip"))) {
-          return n;
+        if (n.nodeType === 1) {
+          if (n.namespaceURI === "http://www.w3.org/2000/svg") stripDirectSvgTitle(n);
+          if (typeof n.hasAttribute === "function" && (n.hasAttribute("title") || n.hasAttribute("data-ad-tip"))) {
+            return n;
+          }
         }
       }
       return null;

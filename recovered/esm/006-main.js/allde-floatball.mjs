@@ -1162,7 +1162,7 @@ function ocfbStart() {
   };
   const syncMouseGuard = () => {
     const active = (alive(ball) && ignoreState.get(ball) === false) || (alive(panel) && (panelVisible() || ignoreState.get(panel) === false)) || (alive(menu) && ignoreState.get(menu) === false) || !!(tipAnchor && tipAnchor.source === "ball");
-    if (active && !mouseGuardTimer) { mouseGuardTimer = setInterval(tickMouseGuard, 60); try { mouseGuardTimer.unref?.(); } catch {} }
+    if (active && !mouseGuardTimer) { mouseGuardTimer = setInterval(tickMouseGuard, 100); try { mouseGuardTimer.unref?.(); } catch {} }
     else if (!active && mouseGuardTimer) { clearInterval(mouseGuardTimer); mouseGuardTimer = 0; }
   };
   const applyIgnoreMouse = (w, ignore) => {
@@ -2310,18 +2310,21 @@ function ocfbStart() {
   const checkEndpointReload = () => {
     if (cfg.enabled && alive(panel) && (panelUrl === "wait" || !panelUrl || wantUrl() !== panelUrl)) loadPanel(false);
   };
-  ocfbFs.watchFile(F.config, { interval: 450 }, () => applyCfg());
-  ocfbFs.watchFile(F.command, { interval: 250 }, () => applyCommand());
-  ocfbFs.watchFile(F.endpoint, { interval: 800 }, () => checkEndpointReload());
+  let dirWatcher = null;
   try {
     let cfgDebounce = 0, cmdDebounce = 0, epDebounce = 0;
-    ocfbFs.watch(dir, (_ev, filename) => {
+    dirWatcher = ocfbFs.watch(dir, { persistent: false }, (_ev, filename) => {
       const fn = String(filename || "").toLowerCase();
       if (!fn || fn.startsWith("config.json")) { clearTimeout(cfgDebounce); cfgDebounce = setTimeout(applyCfg, 18); }
       if (!fn || fn.startsWith("command.json")) { clearTimeout(cmdDebounce); cmdDebounce = setTimeout(applyCommand, 12); }
       if (!fn || fn.startsWith("endpoint.json")) { clearTimeout(epDebounce); epDebounce = setTimeout(checkEndpointReload, 40); }
     });
-  } catch {}
+    dirWatcher.on("error", () => {});
+  } catch {
+    ocfbFs.watchFile(F.config, { interval: 450 }, () => applyCfg());
+    ocfbFs.watchFile(F.command, { interval: 250 }, () => applyCommand());
+    ocfbFs.watchFile(F.endpoint, { interval: 800 }, () => checkEndpointReload());
+  }
   const keepBallOnScreen = () => {
     if (!cfg.enabled || !alive(ball) || !ballVisible()) return;
     const p = ballPos();
@@ -2364,7 +2367,7 @@ function ocfbStart() {
     for (const ev of ["resume", "unlock-screen"]) pm.on(ev, () => setTimeout(() => healBall("resume"), 1200));
   } catch {}
   try { screen.on("display-added", () => setTimeout(() => healBall("resume"), 600)); screen.on("display-removed", () => setTimeout(() => healBall("resume"), 600)); } catch {}
-  const healTimer = setInterval(() => healBall("tick"), 3000);
+  const healTimer = setInterval(() => healBall("tick"), 8000);
   try { healTimer.unref?.(); } catch {}
 
   const watchMain = (w) => {

@@ -1502,13 +1502,22 @@ var AllDeChatTaskbarBadge = class extends Disposable {
     const now = Date.now();
     const docHidden = safeCall(() => mainWindow.document.visibilityState === "hidden", false);
     const hasActive = !force && !docHidden && safeCall(() => this._agentSessionsService.model.sessions.some((s) => s.status === STATUS_IN_PROGRESS || s.status === STATUS_NEEDS_INPUT), false);
-    const minGap = force ? 0 : docHidden ? 8000 : hasActive ? 2000 : 5000;
+    const minGap = force ? 0 : docHidden ? 20000 : hasActive ? 2500 : 8000;
     if (now - this._lastBridgeFetchAt < minGap) return;
     this._bridgeInFlight = true;
     this._lastBridgeFetchAt = now;
     try {
-      const snap = await this._commandService.executeCommand("allde.bridge.getStatus");
-      if (snap && typeof snap === "object" && Array.isArray(snap.tasks)) {
+      let snap;
+      const lastRev = typeof this._lastBridgeTaskRev === "number" ? this._lastBridgeTaskRev : void 0;
+      try {
+        snap = await this._commandService.executeCommand("allde.bridge.getTaskSummary", lastRev);
+      } catch {
+        snap = await this._commandService.executeCommand("allde.bridge.getStatus");
+      }
+      if (snap && typeof snap === "object" && snap.unchanged === true) {
+        if (force) this._schedule(true);
+      } else if (snap && typeof snap === "object" && Array.isArray(snap.tasks)) {
+        if (typeof snap.revision === "number") this._lastBridgeTaskRev = snap.revision;
         this._bridgeSnapshot = snap;
         globalThis.__ocBridgeStatusSnapshot = snap;
         const digest = snap.tasks.map((t) => `${t.id}:${t.revision ?? 0}:${t.state}:${t.title ?? ""}:${t.chatSessionKey ?? ""}:${t.executionUnverified ? 1 : 0}:${(t.chatRequestIds ?? []).join(",")}:${(t.todos ?? []).map((td) => `${td.id}:${td.status}`).join(",")}:${(t.questions ?? []).map((q) => `${q.id ?? ""}:${q.status ?? ""}`).join(",")}`).join("|");

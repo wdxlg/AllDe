@@ -5,7 +5,7 @@
 	<meta charset="UTF-8">
 
 	<meta http-equiv="Content-Security-Policy"
-		content="default-src 'none'; script-src 'sha256-3S5iSJqG5LdzNuuMbVb9OYwXQumRBsr+cppVtlptjQw=' 'self'; frame-src 'self'; style-src 'unsafe-inline';">
+		content="default-src 'none'; script-src 'sha256-KvnDqAtRGkC85EtgWJ+5wlzMfbloIlhrsBjjp+0PeuI=' 'self'; frame-src 'self'; style-src 'unsafe-inline';">
 
 	<!-- Disable pinch zooming -->
 	<meta name="viewport"
@@ -1559,14 +1559,10 @@
 															else if (!nx) hide();
 														}
 													}
-												} else if (m.type === 'childList') {
-													for (const added of m.addedNodes) {
-														if (added && added.nodeType === 1) queueSanitize(added);
-													}
 												}
 											}
 										});
-										try { obs.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['title'] }); } catch {}
+										try { obs.observe(root, { subtree: true, attributes: true, attributeFilter: ['title'] }); } catch {}
 									}
 								};
 								const sanitize = (root) => {
@@ -1715,7 +1711,12 @@
 											if (!n || n === contentDocument || n === contentWindow || n === contentDocument.documentElement || n === contentDocument.body) break;
 											if (n.nodeType === 11 && (/** @type {any} */ (n)).host) { observeRoot(n); continue; }
 											const elNode = /** @type {HTMLElement} */ (n);
-											if (elNode.nodeType === 1 && typeof elNode.hasAttribute === 'function' && (elNode.hasAttribute('title') || elNode.hasAttribute('data-ad-tip'))) { hit = elNode; break; }
+											if (elNode.nodeType === 1) {
+												if (elNode.namespaceURI === 'http://www.w3.org/2000/svg') {
+													for (let ch = elNode.firstElementChild; ch;) { const nx = ch.nextElementSibling; if (isSvgTitle(ch)) stripSvgTitle(ch); ch = nx; }
+												}
+												if (typeof elNode.hasAttribute === 'function' && (elNode.hasAttribute('title') || elNode.hasAttribute('data-ad-tip'))) { hit = elNode; break; }
+											}
 										}
 									} else {
 										const t = /** @type {HTMLElement | null} */ (ev.target);

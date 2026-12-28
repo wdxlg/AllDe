@@ -571,7 +571,7 @@ function ocRegisterClientWatch(bridge, output2, manualIntent) {
 }
 
 import { registerAntigravity } from "./antigravity-acp.mjs";
-import { onProviderQuotaChanged, pollArenaPoolChanges as ocPollArenaPoolChanges } from "./provider-insights.mjs"; // hark-quota-chip-20261214
+import { onProviderQuotaChanged, pollArenaPoolChangesAsync as ocPollArenaPoolChangesAsync } from "./provider-insights.mjs"; // hark-quota-chip-20261214
 async function activate(context) {
   try { ocInstallNarrowWebviewCss(vscode22); } catch (e) { console.warn("[AllDe] narrow css install failed", e); }
   const rawOutput2 = vscode22.window.createOutputChannel("AllDe");
@@ -612,13 +612,16 @@ async function activate(context) {
   //   输入框上方「上下文」那一行（没有对话时）的号池显示不在这里，保留不动。
   // 只比较本地文件签名，变动时加快采样，稳定后恢复低频。
   {
-    let timer, activeUntil = 0;
-    const checkPools = () => {
-      try { if (ocPollArenaPoolChanges()) activeUntil = Date.now() + 30000; } catch {}
-      timer = setTimeout(checkPools, Date.now() < activeUntil ? 2000 : 8000);
+    let timer, activeUntil = 0, disposed = false;
+    const checkPools = async () => {
+      try { if (await ocPollArenaPoolChangesAsync()) activeUntil = Date.now() + 30000; } catch {}
+      if (disposed) return;
+      timer = setTimeout(() => { void checkPools(); }, Date.now() < activeUntil ? 2500 : 10000);
+      timer.unref?.();
     };
-    timer = setTimeout(checkPools, 4000);
-    context.subscriptions.push({ dispose: () => clearTimeout(timer) });
+    timer = setTimeout(() => { void checkPools(); }, 4000);
+    timer.unref?.();
+    context.subscriptions.push({ dispose: () => { disposed = true; clearTimeout(timer); } });
   }
   // antigravity-acp-20261213: 内置「反重力」组，由官方 agy acp 执行（见 antigravity-acp.mjs）
   try { registerAntigravity(context, output2); } catch (e) { output2.appendLine("[antigravity] 初始化失败：" + (e?.message || e)); }
@@ -675,9 +678,10 @@ async function activate(context) {
   activeBridge = bridge;
   const performanceItem=vscode22.window.createStatusBarItem(vscode22.StatusBarAlignment.Left,10);
   performanceItem.name='AllDe AI scheduling';performanceItem.command='allde.bridge.showConcurrency';
-  const updatePerformance=()=>{const c=bridge.getConcurrencyStatus();const chatActive=Math.max(0,Number(globalThis.__ocChatUpdateBridge?.activeCount?.())||0);const aiActive=Math.max(chatActive,c.active)+c.external.active;const text=`$(pulse) AI ${aiActive} | 队列 ${c.waiting+c.external.waiting}`;if(performanceItem.text!==text)performanceItem.text=text;performanceItem.tooltip=`对话运行中 ${chatActive}; 内置工具 ${c.active}/${c.limit}; 外部 ${c.external.active}/${c.external.limit}; 最近排队 ${c.lastTiming.queueWaitMs||0}ms / 执行 ${c.lastTiming.executionMs||0}ms`;};
+  let lastPerfTooltip = "";
+  const updatePerformance=()=>{const c=bridge.getConcurrencyStatus();const chatActive=Math.max(0,Number(globalThis.__ocChatUpdateBridge?.activeCount?.())||0);const aiActive=Math.max(chatActive,c.active)+c.external.active;const text=`$(pulse) AI ${aiActive} | 队列 ${c.waiting+c.external.waiting}`;if(performanceItem.text!==text)performanceItem.text=text;const tip=`对话运行中 ${chatActive}; 内置工具 ${c.active}/${c.limit}; 外部 ${c.external.active}/${c.external.limit}; 最近排队 ${c.lastTiming.queueWaitMs||0}ms / 执行 ${c.lastTiming.executionMs||0}ms`;if(lastPerfTooltip!==tip){lastPerfTooltip=tip;performanceItem.tooltip=tip;}};
   globalThis.__ocUpdatePerformanceStatusBar=updatePerformance;
-  updatePerformance();performanceItem.show();const performanceTimer=setInterval(updatePerformance,1000);performanceTimer.unref?.();
+  updatePerformance();performanceItem.show();const performanceTimer=setInterval(updatePerformance,1500);performanceTimer.unref?.();
   context.subscriptions.push(performanceItem,{dispose(){clearInterval(performanceTimer);if(globalThis.__ocUpdatePerformanceStatusBar===updatePerformance)delete globalThis.__ocUpdatePerformanceStatusBar;}},vscode22.commands.registerCommand('allde.bridge.showConcurrency',()=>{const c=bridge.getConcurrencyStatus();const chatActive=Math.max(0,Number(globalThis.__ocChatUpdateBridge?.activeCount?.())||0);const snap={...c,chatActive};output2.appendLine('[scheduler] '+JSON.stringify(snap));output2.show(true);return snap;}));
   const bridgeReady = bridge.initialize();
   const workspaceHub = new WorkspaceHubController(context, bridge, output2);
@@ -1220,6 +1224,10 @@ async function activate(context) {
     vscode22.commands.registerCommand("allde.bridge.getStatus", async () => {
       await bridgeReady;
       return bridge.getStatus();
+    }),
+    vscode22.commands.registerCommand("allde.bridge.getTaskSummary", async (lastRevision) => {
+      await bridgeReady;
+      return bridge.getTaskSummary(lastRevision);
     }),
     vscode22.commands.registerCommand("allde.bridge.openResource", async (value) => {
       const input = value && typeof value === "object" ? value : {};

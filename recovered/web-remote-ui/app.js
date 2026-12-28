@@ -6918,14 +6918,10 @@ window.OC_MP_EXTERNAL_CSS = true;
                 if (nx && tipEl?.classList.contains("is-visible")) placeTip(m.target, nx);
                 else if (!nx) hide();
               }
-            } else if (m.type === "childList") {
-              for (const added of m.addedNodes) {
-                if (added && added.nodeType === 1) queueSanitize(added);
-              }
             }
           }
         });
-        try { mut.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ["title"] }); } catch {}
+        try { mut.observe(root, { subtree: true, attributes: true, attributeFilter: ["title"] }); } catch {}
       }
     };
     const sanitize = (root) => {
@@ -7019,7 +7015,12 @@ window.OC_MP_EXTERNAL_CSS = true;
         for (const n of path) {
           if (!n || n === document || n === window || n === document.documentElement || n === document.body) break;
           if (n.nodeType === 11 && n.host) { observeRoot(n); continue; }
-          if (n.nodeType === 1 && typeof n.hasAttribute === "function" && (n.hasAttribute("title") || n.hasAttribute("data-ad-tip"))) { hit = n; break; }
+          if (n.nodeType === 1) {
+            if (n.namespaceURI === "http://www.w3.org/2000/svg") {
+              for (let ch = n.firstElementChild; ch;) { const nx = ch.nextElementSibling; if (isSvgTitle(ch)) stripSvgTitle(ch); ch = nx; }
+            }
+            if (typeof n.hasAttribute === "function" && (n.hasAttribute("title") || n.hasAttribute("data-ad-tip"))) { hit = n; break; }
+          }
         }
       } else {
         hit = ev.target && ev.target.closest ? ev.target.closest("[title], [data-ad-tip]") : null;

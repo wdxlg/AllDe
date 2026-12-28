@@ -37,7 +37,7 @@ export const TUNNEL_PROXY_TARGETS = [
   { key: "tailscale", label: "Tailscale 控制面", usedBy: "tailscaled 登录、一键连接与节点协调（controlplane.tailscale.com）", url: "https://controlplane.tailscale.com/" },
   { key: "derp", label: "Tailscale DERP", usedBy: "tailscaled 经代理时 Funnel 流量走 DERP 中继", url: "https://derp17b.tailscale.com/derp/latency-check" }
 ];
-export const TUNNEL_PROXY_SOURCE_TYPES = ["subscription", "text", "http", "https", "socks5", "clash", "v2rayn"];
+export const TUNNEL_PROXY_SOURCE_TYPES = ["subscription", "text", "http", "https", "socks5", "clash", "v2rayn", "arena"];
 const MODES = new Set(["system", "direct", "node"]);
 const MAX_SOURCE_BYTES = 8 * 1024 * 1024;
 const DELAY_TIMEOUT_MS = 5000;
@@ -252,7 +252,7 @@ function probeProxyUploadBps(localProxyPort, timeoutMs = 2400) {
 function canonicalSourceKey(source) {
   if (!source || typeof source !== "object") return "";
   const kind = String(source.kind ?? "").trim();
-  if ((kind === "v2rayn" || kind === "clash") && source.directory) {
+  if ((kind === "v2rayn" || kind === "clash" || kind === "arena") && source.directory) {
     return `${kind}:${path.resolve(String(source.directory)).toLowerCase()}`;
   }
   if (kind === "subscription" && source.url) {
@@ -288,6 +288,9 @@ function latestDirectoryMtimeMs(source) {
         }
       } catch { }
     }
+  }
+  if (source.kind === "arena") {
+    bump(path.join(source.directory, "节点源.dpapi"));
   }
   return maxMs;
 }
@@ -392,10 +395,12 @@ export function v2rayNToMihomo(row, name) {
     if (str("Fingerprint")) entry["client-fingerprint"] = str("Fingerprint");
   }
   if (security === "reality") entry["reality-opts"] = { "public-key": str("PublicKey"), "short-id": str("ShortId") };
-  const network = str("Network");
+  const network = str("Network").toLowerCase();
   if (network === "ws") { entry.network = "ws"; entry["ws-opts"] = { path: str("Path") || "/", ...(str("RequestHost") ? { headers: { Host: str("RequestHost") } } : {}) }; }
+  else if (network === "httpupgrade") { entry.network = "ws"; entry["ws-opts"] = { path: str("Path") || "/", "v2ray-http-upgrade": true, ...(str("RequestHost") ? { headers: { Host: str("RequestHost") } } : {}) }; }
+  else if (network === "h2" || network === "http") { entry.network = "h2"; entry["h2-opts"] = { path: str("Path") || "/", ...(str("RequestHost") ? { host: str("RequestHost").split(",").map((s) => s.trim()).filter(Boolean) } : {}) }; }
   else if (network === "grpc") { entry.network = "grpc"; entry["grpc-opts"] = { "grpc-service-name": str("Path") }; }
-  else if (network && network !== "tcp") return void 0;
+  else if (network && network !== "tcp" && network !== "raw") return void 0;
   return entry;
 }
 
@@ -461,6 +466,180 @@ export async function readV2rayNDirectory(dir) {
   }
   if (!entries.length) throw new Error(`v2rayN 节点库里没有可转换的节点${skipped ? `（${skipped} 个协议 / 传输暂不支持，可改用订阅导入）` : ""}。`);
   return { content: "proxies:\n" + entries.map((e) => `  - ${JSON.stringify(e)}`).join("\n") + "\n", skipped, seededDelays, seededSpeeds };
+}
+
+/** 自动定位 Arena 模型助手代理池文件（节点源.dpapi），支持传入自定义目录或文件路径。 */
+export function discoverArenaProxyPool(customPath = "") {
+  const tryRoot = (candidate) => {
+    if (!candidate) return null;
+    const resolved = path.resolve(String(candidate).trim().replace(/^"(.*)"$/, "$1"));
+    try {
+      const st = fs.statSync(resolved);
+      if (st.isFile()) return resolved;
+    } catch { return null; }
+    for (const rel of [
+      "节点源.dpapi",
+      path.join("数据", "代理池", "节点源.dpapi"),
+      path.join("代理池", "节点源.dpapi")
+    ]) {
+      const file = path.join(resolved, rel);
+      try { if (fs.statSync(file).isFile()) return file; } catch { }
+    }
+    return null;
+  };
+
+  const explicit = String(customPath ?? "").trim();
+  if (explicit) {
+    const hit = tryRoot(explicit);
+    if (hit) return hit;
+    throw new Error(`指定路径下未找到 Arena 模型助手节点源（节点源.dpapi）：${explicit}`);
+  }
+
+  const roots = [];
+  const seen = new Set();
+  const addRoot = (dir) => {
+    const value = String(dir ?? "").trim();
+    if (!value) return;
+    const norm = path.resolve(value).toLowerCase();
+    if (seen.has(norm)) return;
+    seen.add(norm);
+    roots.push(path.resolve(value));
+  };
+
+  if (process.env.ARENA_DATA_ROOT) addRoot(process.env.ARENA_DATA_ROOT);
+  const localAppData = process.env.LOCALAPPDATA || (process.platform === "win32" ? path.join(os.homedir(), "AppData", "Local") : "");
+  if (localAppData) {
+    try {
+      const configDirs = fs.readdirSync(localAppData)
+        .filter((name) => name.endsWith("-配置"))
+        .sort((a, b) => (a === "Arena模型助手-配置" ? -1 : b === "Arena模型助手-配置" ? 1 : a.localeCompare(b)));
+      for (const dirName of configDirs) {
+        const marker = path.join(localAppData, dirName, "data-root.txt");
+        try {
+          const text = fs.readFileSync(marker, "utf8").trim();
+          if (text) addRoot(text);
+        } catch { }
+      }
+    } catch { }
+    addRoot(path.join(localAppData, "Arena模型助手"));
+  }
+  addRoot(path.join(os.homedir(), "ArenaCompanion数据"));
+
+  for (const root of roots) {
+    const hit = tryRoot(root);
+    if (hit) return hit;
+  }
+  throw new Error("未找到 Arena 模型助手节点源（节点源.dpapi）。请先在模型助手中导入节点源，或在「添加 → 模型助手」中手动选择数据目录。");
+}
+
+/** 将 Arena 模型助手代理池中的单个节点转为 mihomo 出站对象。 */
+function arenaNodeToMihomo(node, finalName) {
+  if (!node || typeof node !== "object") return void 0;
+  const raw = typeof node.RawClashProxy === "string" ? node.RawClashProxy.trim() : "";
+  if (raw) {
+    const jsonPart = raw.replace(/^-\s*/, "").trim();
+    if (jsonPart.startsWith("{") && jsonPart.endsWith("}")) {
+      try {
+        const parsed = JSON.parse(jsonPart);
+        if (parsed && typeof parsed === "object" && parsed.type && parsed.server) {
+          parsed.name = finalName;
+          return parsed;
+        }
+      } catch { }
+    }
+  }
+  return v2rayNToMihomo({
+    ConfigType: node.Kind,
+    Address: node.Server,
+    Port: node.Port,
+    Id: node.Id,
+    AlterId: node.AlterId,
+    Security: node.Security,
+    Network: node.Network,
+    StreamSecurity: node.StreamSecurity,
+    AllowInsecure: node.AllowInsecure,
+    Path: node.Path,
+    RequestHost: node.RequestHost,
+    Sni: node.Sni,
+    Alpn: node.Alpn,
+    Flow: node.Flow,
+    Fingerprint: node.Fingerprint,
+    PublicKey: node.PublicKey,
+    ShortId: node.ShortId
+  }, finalName);
+}
+
+/** 只读解密 Arena 模型助手代理池（节点源.dpapi，Windows DPAPI CurrentUser + ArenaCompanion.ProxyPool.v1）。 */
+export function readArenaProxyPool(customPath = "") {
+  if (process.platform !== "win32") throw new Error("自动读取 Arena 模型助手加密节点源（DPAPI）目前仅支持 Windows。");
+  const dpapiPath = discoverArenaProxyPool(customPath);
+  let jsonText = "";
+  try {
+    const ps = [
+      "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8",
+      "Add-Type -AssemblyName System.Security",
+      "$b64 = [System.IO.File]::ReadAllText($env:ALLDE_ARENA_DPAPI_PATH, [System.Text.Encoding]::UTF8).Trim()",
+      "$raw = [Convert]::FromBase64String($b64)",
+      "$ent = [System.Text.Encoding]::UTF8.GetBytes('ArenaCompanion.ProxyPool.v1')",
+      "$plain = [System.Security.Cryptography.ProtectedData]::Unprotect($raw, $ent, [System.Security.Cryptography.DataProtectionScope]::CurrentUser)",
+      "[Console]::Out.Write([System.Text.Encoding]::UTF8.GetString($plain))"
+    ].join("; ");
+    jsonText = execFileSync("powershell.exe", ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", ps], {
+      encoding: "utf8",
+      timeout: 10000,
+      maxBuffer: 16 * 1024 * 1024,
+      windowsHide: true,
+      env: { ...process.env, ALLDE_ARENA_DPAPI_PATH: dpapiPath }
+    });
+  } catch (error) {
+    throw new Error(`解密 Arena 模型助手节点源失败（请确认与模型助手在同一 Windows 用户下运行）：${error instanceof Error ? error.message : String(error)}`);
+  }
+  let data;
+  try { data = JSON.parse(jsonText); } catch { throw new Error("Arena 模型助手节点源内容解析失败（JSON 格式无效）。"); }
+  const sources = Array.isArray(data?.Sources) ? data.Sources : [];
+  const used = new Map();
+  const entries = [];
+  const seededDelays = {};
+  let skipped = 0;
+  let activeSources = 0;
+  for (const src of sources) {
+    if (src?.Enabled === false) continue;
+    const nodes = Array.isArray(src?.Nodes) ? src.Nodes : [];
+    let srcAdded = 0;
+    for (const item of nodes) {
+      if (item?.Enabled === false) continue;
+      const node = item?.Node ?? item;
+      const base = String(node?.Name ?? "").trim() || `${node?.Server ?? "node"}:${node?.Port ?? 0}`;
+      const n = (used.get(base) ?? 0) + 1;
+      used.set(base, n);
+      const finalName = n > 1 ? `${base} (${n})` : base;
+      const entry = arenaNodeToMihomo(node, finalName);
+      if (entry) {
+        entries.push(entry);
+        srcAdded++;
+        const delayMs = Number(item?.DelayMs);
+        if (delayMs > 0 && delayMs < 5000) seededDelays[finalName] = { cloudflare: delayMs };
+      } else {
+        skipped++;
+      }
+    }
+    if (srcAdded > 0) activeSources++;
+  }
+  if (!entries.length) {
+    throw new Error(`Arena 模型助手代理池里没有可用的已启用节点（共 ${sources.length} 个来源${skipped ? `，${skipped} 个暂不支持` : ""}）。`);
+  }
+  const noteParts = [`已同步模型助手 ${activeSources} 个来源`];
+  if (skipped) noteParts.push(`另有 ${skipped} 个节点暂不支持`);
+  return {
+    dpapiPath,
+    directory: path.dirname(dpapiPath),
+    content: "proxies:\n" + entries.map((e) => `  - ${JSON.stringify(e)}`).join("\n") + "\n",
+    skipped,
+    activeSources,
+    totalSources: sources.length,
+    seededDelays,
+    note: noteParts.join("；")
+  };
 }
 
 /** 自动探测本机正在运行的 v2rayN / Clash 客户端节点库目录（处理中文目录 UTF-8 编码，只读不修改外部客户端）。 */
@@ -806,7 +985,15 @@ export class TunnelProxyManager {
     await fsp.writeFile(this.configFile, this.buildConfig(), "utf8");
     const r = await this.controller("PUT", "/configs?force=true", { path: this.configFile }, 10000);
     if (r.status >= 300) throw new Error(`代理内核重新加载失败：${r.data?.message ?? r.status}`);
-    await this.applySelection();
+    if (this.state.mode === "node" && this.state.node) {
+      try {
+        await this.applySelection();
+      } catch {
+        this.state.mode = "system";
+        this.state.node = "";
+        await this.saveState().catch(() => void 0);
+      }
+    }
     if (this.cloudActiveNode) {
       await this.controller("PUT", `/proxies/${encodeURIComponent(CLOUD_PROXY_GROUP)}`, { name: this.cloudActiveNode }).catch(() => void 0);
     }
@@ -873,7 +1060,7 @@ export class TunnelProxyManager {
         { id: "direct", name: "直连", detail: "不经过代理", kind: "direct", delays: delayOf(TUNNEL_PROXY_DIRECT) },
         ...nodes.map((n) => ({ id: "node:" + n.name, name: n.name, detail: n.type, kind: "node", sourceId: n.sourceId, delays: delayOf(n.name) }))
       ],
-      sources: this.state.sources.map((s) => ({ id: s.id, name: s.name, kind: s.kind, detail: s.url ? safeUrlText(s.url) : s.directory ?? s.endpoint ?? "", updatable: s.kind === "subscription" || s.kind === "clash" || s.kind === "v2rayn", note: s.note ?? "", updatedAt: s.updatedAt, count: counts.get(s.id) ?? 0 })),
+      sources: this.state.sources.map((s) => ({ id: s.id, name: s.name, kind: s.kind, detail: s.url ? safeUrlText(s.url) : s.directory ?? s.endpoint ?? "", updatable: s.kind === "subscription" || s.kind === "clash" || s.kind === "v2rayn" || s.kind === "arena", note: s.note ?? "", updatedAt: s.updatedAt, count: counts.get(s.id) ?? 0 })),
       testing: Boolean(this.testing),
       progress: this.testing ? { ...this.progress } : void 0,
       testedAt: this.state.testedAt,
@@ -942,8 +1129,33 @@ export class TunnelProxyManager {
     if (type === "http" || type === "https" || type === "socks5") {
       const host = String(spec?.host ?? "").trim();
       const label = name || `${type.toUpperCase()} ${host}:${String(spec?.port ?? "").trim()}`;
+      const endpoint = `${host}:${String(spec?.port ?? "").trim()}`;
       const content = hostProxyToMihomo(type, spec, label);
-      return await this.addSource({ id, name: label, kind: type, endpoint: `${host}:${String(spec?.port ?? "").trim()}`, updatedAt: new Date().toISOString() }, [content]);
+      const candKey = canonicalSourceKey({ kind: type, endpoint });
+      const existing = candKey ? this.state.sources.find((s) => canonicalSourceKey(s) === candKey) : void 0;
+      if (existing) {
+        existing.name = label;
+        existing.updatedAt = new Date().toISOString();
+        await this.writeParts(existing, [content]);
+        this.invalidateCloudWinners();
+        await this.saveState();
+        if (await this.coreAlive()) await this.reloadCore(); else if (this.coreAvailable()) await this.ensureCore();
+        return await this.getState();
+      }
+      return await this.addSource({ id, name: label, kind: type, endpoint, updatedAt: new Date().toISOString() }, [content]);
+    }
+    if (type === "arena") {
+      const dpapiPath = discoverArenaProxyPool(spec?.directory || "");
+      const directory = path.dirname(dpapiPath);
+      const candKey = canonicalSourceKey({ kind: "arena", directory });
+      const existing = candKey ? this.state.sources.find((s) => canonicalSourceKey(s) === candKey) : void 0;
+      if (existing) {
+        if (name) existing.name = name;
+        return await this.updateSource(existing.id);
+      }
+      const source = { id, name: name || "Arena 模型助手", kind: "arena", directory, schemaVer: V2RAYN_SCHEMA_VER, updatedAt: new Date().toISOString() };
+      const parts = await this.readDirectorySource(source);
+      return await this.addSource(source, parts);
     }
     const directory = resolveSourceDirectory(spec?.directory);
     const candKey = canonicalSourceKey({ kind: type, directory });
@@ -959,6 +1171,17 @@ export class TunnelProxyManager {
 
   async readDirectorySource(source) {
     if (source.kind === "clash") { source.note = ""; source.schemaVer = V2RAYN_SCHEMA_VER; return readClashDirectory(source.directory); }
+    if (source.kind === "arena") {
+      const result = readArenaProxyPool(source.directory);
+      source.schemaVer = V2RAYN_SCHEMA_VER;
+      if (result.seededDelays) {
+        for (const [k, v] of Object.entries(result.seededDelays)) {
+          if (!this.state.delays[k]) this.state.delays[k] = v;
+        }
+      }
+      source.note = result.note || "";
+      return [result.content];
+    }
     const result = await readV2rayNDirectory(source.directory);
     source.schemaVer = V2RAYN_SCHEMA_VER;
     if (result.seededDelays) {
@@ -1015,7 +1238,7 @@ export class TunnelProxyManager {
     try {
       if (await this.coreAlive()) await this.reloadCore(); else await this.ensureCore();
       const count = (await this.listNodes()).filter((n) => n.sourceId === id).length;
-      if (!count) throw new Error("没有识别出任何节点（支持订阅链接、ss/vmess/vless/trojan/hysteria2 等分享链接、Base64 订阅内容、Clash YAML、HTTP/HTTPS/SOCKS5、Clash 目录、v2rayN 目录）。");
+      if (!count) throw new Error("没有识别出任何节点（支持订阅链接、ss/vmess/vless/trojan/hysteria2 等分享链接、Base64 订阅内容、Clash YAML、HTTP/HTTPS/SOCKS5、Clash 目录、v2rayN 目录、Arena 模型助手）。");
     } catch (error) {
       this.state.sources = this.state.sources.filter((s) => s.id !== id);
       await this.saveState();
@@ -1029,7 +1252,7 @@ export class TunnelProxyManager {
   async updateSource(id) {
     const source = this.state.sources.find((s) => s.id === id);
     if (!source) throw new Error("没有这个节点来源。");
-    if (source.kind === "clash" || source.kind === "v2rayn") {
+    if (source.kind === "clash" || source.kind === "v2rayn" || source.kind === "arena") {
       await this.writeParts(source, await this.readDirectorySource(source));
     } else {
       if (source.kind !== "subscription" || !source.url) throw new Error("这个节点源没有订阅地址或目录，无法更新。");
@@ -1039,7 +1262,7 @@ export class TunnelProxyManager {
     source.updatedAt = new Date().toISOString();
     this.invalidateCloudWinners();
     await this.saveState();
-    await this.reloadCore();
+    if (await this.coreAlive()) await this.reloadCore(); else if (this.coreAvailable()) await this.ensureCore();
     return await this.getState();
   }
 

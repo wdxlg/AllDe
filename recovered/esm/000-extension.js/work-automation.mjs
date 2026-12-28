@@ -1057,7 +1057,14 @@ export function registerWorkAndAutomations(context, bridge, output) {
     return { automations, workflows: flows.list().map(w => ({ id: w.id, name: w.name, inputs: (w.inputs || []).map(i => ({ name: i.name, label: i.label, default: i.default, required: i.required === true })) })), runs, models: modelCache, projects: work.projects().map(p => ({ id: p.id, name: p.name })), policies: MISSED_POLICIES, modes: RUN_MODES, timezone: DEFAULT_TIMEZONE, platform: process.platform,
       scheduler: { holder, instanceId, lock: lock ? { pid: lock.pid, heartbeatAt: lock.heartbeatAt, mine: lock.instanceId === instanceId } : null, registered: sched.registered, lastEnsure, lastEnsureError, taskName: scheduler.taskName, pointer: pointer ? { exe: pointer.exe, updatedAt: pointer.updatedAt } : null, launcherDir: scheduler.launcherDir, dataDir: store.directory } };
   }
-  function post(page) { const panel = panels.get(page); if (!panel) return; try { safePost(panel, { type: 'state', value: snapshot(page) }); } catch (error) { safePost(panel, { type: 'error', message: error.message }); } }
+  const dirtyPages = new Set();
+  function post(page, force = false) {
+    const panel = panels.get(page);
+    if (!panel) return;
+    if (!force && panel.visible === false) { dirtyPages.add(page); return; }
+    dirtyPages.delete(page);
+    try { safePost(panel, { type: 'state', value: snapshot(page) }); } catch (error) { safePost(panel, { type: 'error', message: error.message }); }
+  }
   function postAll() { for (const page of panels.keys()) post(page); }
   async function pickFolder(title) { const choice = await vscode.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, canSelectMany: false, title }); return choice?.[0]?.fsPath || null; }
   async function handle(page, action, input, ctx = {}) {
@@ -1323,9 +1330,14 @@ export function registerWorkAndAutomations(context, bridge, output) {
         const isVis = !!e.webviewPanel.visible;
         safePost(panel, { type: 'panelVisibility', visible: isVis });
         blueprint?.syncStatus?.();
+        if (isVis && !opts.standalone && dirtyPages.has('workflows')) post('workflows', true);
         if (!isVis) {
           void Promise.resolve(vscode.commands.executeCommand('allde.chat.blueprintInput', { panelKey: opts.panelKey || 'allde.workflows' })).catch(() => {});
         }
+      });
+    } else if (!opts.standalone) {
+      panel.onDidChangeViewState(e => {
+        if (e.webviewPanel.visible && dirtyPages.has(page)) post(page, true);
       });
     }
     panel.onDidDispose(() => { opts.onDispose?.(); });
@@ -1355,38 +1367,13 @@ export function registerWorkAndAutomations(context, bridge, output) {
     panel.webview.html = html.replace(/<style>/g, '<style nonce="' + nonce + '">').replace('<head>', () => '<head>' + csp + fontFace + bootScript + dropGuardScript).replace('href="automation.css"', () => 'href="' + style + '"').replace('href="work.css"', () => 'href="' + own + '"').replace('src="allde-select.js"', () => 'nonce="' + nonce + '" src="' + alldeSelect + '"').replace('src="' + screen.script + '"', () => 'nonce="' + nonce + '" src="' + script + '"').replace('<body class="wk-app', font ? '<body class="oc-codicons wk-app' : '<body class="wk-app');
   }
 
-  // ---------------- status bar entries ----------------
-  // 让「工作」「自动化」不依赖对话视图也能找到；右键状态栏可单独隐藏。
-  const statusWork = vscode.window.createStatusBarItem('allde.work.status', vscode.StatusBarAlignment.Left, 40);
-  statusWork.name = 'AllDe 工作'; statusWork.command = 'allde.work.open';
-  const statusAuto = vscode.window.createStatusBarItem('allde.automations.status', vscode.StatusBarAlignment.Left, 39);
-  statusAuto.name = 'AllDe 自动化'; statusAuto.command = 'allde.automations.open';
-  let statusRunning = -1;
-  function updateWorkStatus() {
-    try {
-      const items = work.snapshot().items, review = items.filter(i => i.status === 'in_review').length, blocked = items.filter(i => i.status === 'blocked').length, open = items.filter(i => !['done', 'cancelled'].includes(i.status)).length;
-      statusWork.text = '$(allde-work) 工作' + (review ? ' ' + review : '');
-      statusWork.tooltip = `打开「工作」看板 · ${open} 项未结束${review ? `，${review} 项待验收` : ''}${blocked ? `，${blocked} 项受阻` : ''}`;
-    } catch { statusWork.text = '$(allde-work) 工作'; statusWork.tooltip = '打开「工作」看板'; }
-    // 左下角不再显示：入口只留在对话视图右上角（view/title）。
-  }
-  function updateAutoStatus(force = false) {
-    const running = activeRuns.size;
-    if (!force && running === statusRunning) return;
-    statusRunning = running;
-    statusAuto.text = running ? '$(sync~spin) 自动化' : '$(allde-automations) 自动化';
-    try { const enabled = store.list().filter(a => a.enabled).length; statusAuto.tooltip = running ? `${running} 个自动化正在运行 · 打开「自动化」` : `打开「自动化」 · ${enabled} 个已启用`; } catch { statusAuto.tooltip = '打开「自动化」'; }
-    // 同上：不在状态栏显示「自动化」。
-  }
-  updateWorkStatus(); updateAutoStatus(true);
-  const statusTimer = setInterval(() => updateAutoStatus(), 5000); statusTimer.unref?.();
-
   // ---------------- lifecycle ----------------
+  // 左下角状态栏项已移除（入口统一留在对话视图右上角 view/title），不再创建隐藏 StatusBarItem 与 5s 空转定时器。
   let flowPostTimer = null;
   const postFlows = () => { if (flowPostTimer) return; flowPostTimer = setTimeout(() => { flowPostTimer = null; post('workflows'); }, 250); };
-  const unsubscribe = [work.onDidChange(() => { post('work'); updateWorkStatus(); }), store.onDidChange(() => { post('automations'); updateAutoStatus(true); }), flows.onDidChange(postFlows)];
+  const unsubscribe = [work.onDidChange(() => { post('work'); }), store.onDidChange(() => { post('automations'); }), flows.onDidChange(postFlows)];
   const timer = setInterval(() => { void tick(); }, TICK_MS); timer.unref?.();
-  const uiTimer = setInterval(() => { if (panels.size) postAll(); }, 15000); uiTimer.unref?.();
+  const uiTimer = setInterval(() => { for (const [page, p] of panels) if (p?.visible !== false) post(page); }, 15000); uiTimer.unref?.();
   setTimeout(() => { void startup().catch(error => log('启动失败：' + (error?.message || error))); }, headless ? 4000 : 8000);
   setTimeout(() => { void modelOptions().then(m => { modelCache = m; }).catch(() => {}); }, 2500).unref?.();
   // allde-media-20261210：编辑区网页预览（allde.webPreview.open），运行图 / 协作 / 对话里的网页链接共用
@@ -1616,8 +1603,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
       try { globalThis.__ocMarkCollabSurfaceSeen?.(items); } catch {}
       return { ok: true };
     }),
-    statusWork, statusAuto,
-    { dispose() { disposed = true; clearInterval(timer); clearInterval(uiTimer); clearInterval(statusTimer); for (const u of unsubscribe) u(); for (const r of activeRuns.values()) { r.controller.abort(); r.cts.cancel(); } for (const r of activeFlows.values()) r.controller.abort(); if (pendingScheduled.size) log(`窗口关闭：${pendingScheduled.size} 个排队中的定时运行未开始，已保留在排队记录里，下次启动（或其他窗口接手调度时）继续执行。`); pendingScheduled.clear(); store.releaseLock(instanceId); try { fs.rmSync(path.join(instancesDir, instanceId + '.json'), { force: true }); } catch {} for (const p of panels.values()) p.dispose(); panels.clear(); for (const entry of standaloneWorkflowPanels.values()) entry.panel.dispose(); standaloneWorkflowPanels.clear(); if (service.workBoard) service.workBoard = null; if (globalThis.__ocBlueprintBusApi === blueprintBusProxy) delete globalThis.__ocBlueprintBusApi; if (globalThis.__ocWorkAutoControlApi === workAutoControlApi) delete globalThis.__ocWorkAutoControlApi; if (globalThis.__ocWorkAutomationUpdateState === workAutoUpdateState) delete globalThis.__ocWorkAutomationUpdateState; } }
+    { dispose() { disposed = true; clearInterval(timer); clearInterval(uiTimer); for (const u of unsubscribe) u(); for (const r of activeRuns.values()) { r.controller.abort(); r.cts.cancel(); } for (const r of activeFlows.values()) r.controller.abort(); if (pendingScheduled.size) log(`窗口关闭：${pendingScheduled.size} 个排队中的定时运行未开始，已保留在排队记录里，下次启动（或其他窗口接手调度时）继续执行。`); pendingScheduled.clear(); store.releaseLock(instanceId); try { fs.rmSync(path.join(instancesDir, instanceId + '.json'), { force: true }); } catch {} for (const p of panels.values()) p.dispose(); panels.clear(); for (const entry of standaloneWorkflowPanels.values()) entry.panel.dispose(); standaloneWorkflowPanels.clear(); if (service.workBoard) service.workBoard = null; if (globalThis.__ocBlueprintBusApi === blueprintBusProxy) delete globalThis.__ocBlueprintBusApi; if (globalThis.__ocWorkAutoControlApi === workAutoControlApi) delete globalThis.__ocWorkAutoControlApi; if (globalThis.__ocWorkAutomationUpdateState === workAutoUpdateState) delete globalThis.__ocWorkAutomationUpdateState; } }
   );
   return { work, store, flows, scheduler, open };
 }

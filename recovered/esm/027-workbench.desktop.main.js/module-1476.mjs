@@ -1728,8 +1728,12 @@ var AllDeAeDockGuide = class extends Disposable {
       } catch {
       }
     }
-    // 兜底（浮窗开关等没有事件的情况）
-    const iv = win.setInterval(refresh, 1500);
+    // 兜底（仅在存在浮窗且文档可见时低频兜底，常规变化已由上方事件即时驱动）
+    const iv = win.setInterval(() => {
+      if (doc.visibilityState === "hidden") return;
+      if (!OC_DOCK_STATE.floats?.size && !doc.documentElement.classList.contains("oc-wm-allow")) return;
+      refresh();
+    }, 4000);
     this._register({ dispose: () => win.clearInterval(iv) });
     refresh();
   }
@@ -5095,22 +5099,25 @@ function ocInstallDropOverlayWatchdog(doc) {
   if (!doc || doc.__ocDropWatchdog) return;
   const win = doc.defaultView ?? globalThis;
   doc.__ocDropWatchdog = true;
-  let last = 0;
-  const bump = () => { last = Date.now(); };
+  let clearTimer = 0;
+  const sweep = () => {
+    clearTimer = 0;
+    const els = doc.querySelectorAll("#monaco-workbench-editor-drop-overlay, .editor-group-overlay");
+    if (!els.length) return;
+    for (const el of els) {
+      try {
+        el.dispatchEvent(new win.MouseEvent("mouseover", { bubbles: true }));
+      } catch {
+      }
+    }
+  };
+  const bump = () => {
+    if (clearTimer) win.clearTimeout(clearTimer);
+    clearTimer = win.setTimeout(sweep, 450);
+  };
   try {
     win.addEventListener("dragover", bump, true);
     win.addEventListener("dragenter", bump, true);
-    win.setInterval(() => {
-      if (Date.now() - last < 400) return;
-      const els = doc.querySelectorAll("#monaco-workbench-editor-drop-overlay, .editor-group-overlay");
-      if (!els.length) return;
-      for (const el of els) {
-        try {
-          el.dispatchEvent(new win.MouseEvent("mouseover", { bubbles: true }));
-        } catch {
-        }
-      }
-    }, 250);
   } catch {
   }
 }
@@ -5514,9 +5521,14 @@ var AllDePageToggleController = class extends Disposable {
     this._register(editorService.onDidEditorsChange(update));
     this._register(editorService.onDidActiveEditorChange(update));
     this._register(editorService.onDidVisibleEditorsChange(update));
-    // AllDe ae-fix13b: 停靠窗口被手动收起/关掉（区域收起、浮窗关闭、视图隐藏）时按钮也跟着变；兜底每 800ms 重新算一次
+    // AllDe ae-fix13b: 仅在存在已停靠页面且窗口可见时做低频兜底（普通标签开关已由 editorService 事件即时更新，避免空转每 800ms 触发 getClientRects 回流）
     this.ocHooked = false;
-    const ocTimer = setInterval(update, 800);
+    const ocTimer = setInterval(() => {
+      if (!OC_PAGE_DOCK.size) return;
+      if (globalThis.__ocSashDragging > 0 || globalThis.__ocScrollDragging > 0) return;
+      if (globalThis.document?.visibilityState === "hidden") return;
+      update();
+    }, 2500);
     this._register({ dispose: () => clearInterval(ocTimer) });
     this.update();
     ocPageToggleEnsureStyles();

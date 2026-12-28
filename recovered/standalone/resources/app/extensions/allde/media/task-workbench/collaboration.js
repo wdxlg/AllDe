@@ -3257,22 +3257,54 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     s.innerHTML = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">' + P[name] + '</svg>';
     return s;
   }
+  function fixText(node) {
+    if (!node || node.nodeType !== 3 || !node.isConnected || !RE.test(node.nodeValue)) return;
+    if (node.parentElement && node.parentElement.closest(SKIP)) return;
+    let text = node.nodeValue; const frag = document.createDocumentFragment(); let m;
+    while ((m = text.match(RE))) {
+      const before = text.slice(0, m.index).replace(/\s+$/, ''); if (before) frag.append(before);
+      frag.append(icon(MAP[m[1].replace('\uFE0F', '')] || 'warn'));
+      text = text.slice(m.index + m[0].length).replace(/^\s+/, '');
+    }
+    if (text) frag.append(text);
+    node.replaceWith(frag);
+  }
   function fix(root) {
+    if (!root || !root.isConnected) return;
+    if (root.nodeType === 3) { fixText(root); return; }
+    if (root.nodeType !== 1) return;
+    if (root.closest && root.closest(SKIP)) return;
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: n => RE.test(n.nodeValue) && !(n.parentElement && n.parentElement.closest(SKIP)) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT });
     const nodes = []; while (walker.nextNode()) nodes.push(walker.currentNode);
-    for (const node of nodes) {
-      let text = node.nodeValue; const frag = document.createDocumentFragment(); let m;
-      while ((m = text.match(RE))) {
-        const before = text.slice(0, m.index).replace(/\s+$/, ''); if (before) frag.append(before);
-        frag.append(icon(MAP[m[1].replace('\uFE0F', '')] || 'warn'));
-        text = text.slice(m.index + m[0].length).replace(/^\s+/, '');
-      }
-      if (text) frag.append(text);
-      node.replaceWith(frag);
-    }
+    for (const node of nodes) fixText(node);
   }
+  const dirty = new Set();
   let queued = false;
-  const run = () => { queued = false; fix(document.body); };
-  const start = () => { run(); new MutationObserver(() => { if (!queued) { queued = true; requestAnimationFrame(run); } }).observe(document.body, { childList: true, subtree: true, characterData: true }); };
+  const flush = () => {
+    queued = false;
+    const batch = [];
+    for (const n of dirty) {
+      if (!n || !n.isConnected) continue;
+      let cov = false;
+      for (let p = n.parentElement; p; p = p.parentElement) { if (dirty.has(p)) { cov = true; break; } }
+      if (!cov) batch.push(n);
+    }
+    dirty.clear();
+    for (const n of batch) fix(n);
+  };
+  const queue = (n) => {
+    if (!n || (n.nodeType !== 1 && n.nodeType !== 3)) return;
+    dirty.add(n);
+    if (!queued) { queued = true; requestAnimationFrame(flush); }
+  };
+  const start = () => {
+    fix(document.body);
+    new MutationObserver((records) => {
+      for (const m of records) {
+        if (m.type === 'characterData') { queue(m.target); }
+        else if (m.type === 'childList') { for (const a of m.addedNodes) queue(a); }
+      }
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();

@@ -3238,6 +3238,10 @@
     {
       "file": "sillytavern-preset.mjs",
       "modulePath": "maintained/shared/sillytavern-preset.mjs"
+    },
+    {
+      "file": "native-helper.mjs",
+      "modulePath": "maintained/shared/native-helper.mjs"
     }
   ],
   "publicExports": [],

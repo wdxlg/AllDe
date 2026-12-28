@@ -1325,8 +1325,21 @@ function ocRegisterFloatBall(context, output2) {
       sbi.show();
     };
     sbUpdate();
-    fs.watchFile(F.status, { interval: 700 }, sbUpdate);
-    disposables.push({ dispose() { try { fs.unwatchFile(F.status, sbUpdate); } catch {} sbi.dispose(); } });
+    let sbWatcher = null, sbDebounce = null, usedWatchFile = false;
+    try {
+      const statusDir = path.dirname(F.status), statusName = path.basename(F.status).toLowerCase();
+      fs.mkdirSync(statusDir, { recursive: true });
+      sbWatcher = fs.watch(statusDir, { persistent: false }, (_ev, fn) => {
+        if (fn && String(fn).toLowerCase() !== statusName) return;
+        if (sbDebounce) clearTimeout(sbDebounce);
+        sbDebounce = setTimeout(() => { sbDebounce = null; sbUpdate(); }, 60);
+      });
+      sbWatcher.on("error", () => {});
+    } catch {
+      usedWatchFile = true;
+      fs.watchFile(F.status, { interval: 700 }, sbUpdate);
+    }
+    disposables.push({ dispose() { if (sbDebounce) clearTimeout(sbDebounce); try { sbWatcher?.close(); } catch {} if (usedWatchFile) { try { fs.unwatchFile(F.status, sbUpdate); } catch {} } sbi.dispose(); } });
     disposables.push(vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration("allde.floatBall.enabled")) sbUpdate(); }));
   } catch (e) { log("状态栏按钮创建失败：" + (e instanceof Error ? e.message : String(e))); }
 

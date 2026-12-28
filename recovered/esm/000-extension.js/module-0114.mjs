@@ -30,7 +30,7 @@ import { showBridgeProviderFallbackNotice } from "./module-0113.mjs";
 import { fetchWithExtensionHostFallbacks, resolveExtensionHostProxy } from "./module-0106.mjs";
 import { CLOUDFLARE_EDGE_ROUTE_SETTING, QUICK_TUNNEL_CONFIG_NAME, QUICK_TUNNEL_CONFIG_TEXT, QUICK_TUNNEL_EDGE_TIMEOUT_MS, chooseQuickTunnelRoute, normalizeEdgeRouteSetting, quickTunnelArgs, quickTunnelEdgeTimeoutMs } from "./module-0158.mjs";
 import { startEdgeRelay } from "./module-0159.mjs";
-import { spawnDetachedClean, tunnelGuard as __ocTunnelGuardOf } from "./native-helper.mjs"; /* hark-exit-cleanup2-20261129; impl-remote-20261210 tunnel guard */
+import { ensureNativeHelper, spawnDetachedClean, tunnelGuard as __ocTunnelGuardOf } from "./native-helper.mjs"; /* hark-exit-cleanup2-20261129; impl-remote-20261210 tunnel guard */
 import { isNgrokEndpointBusy, isNonRetryableNgrokFailure, mayRetryNgrokReplacement, ngrokSessionStatusLine, ngrokStartFailure } from "./module-0115.mjs";
 
 
@@ -1363,6 +1363,7 @@ var BridgeManager = class {
     const transport = this.mcpTransport.snapshot();
     const activity = this.dispatcher.snapshotActivity();
     const taskState = this.dispatcher.snapshotTaskState();
+    const builtinDefs = this.availableBuiltinToolDefinitions();
     return {
       state: this.state,
       transport: "streamable-http",
@@ -1382,8 +1383,8 @@ var BridgeManager = class {
       tunnelConfigValid: this.tunnelConfigValid,
       lastError: this.lastError,
       startFailure: this.startFailure,
-      toolNames: this.availableBuiltinToolDefinitions().map((tool) => tool.name),
-      toolCount: this.availableBuiltinToolDefinitions().length,
+      toolNames: builtinDefs.map((tool) => tool.name),
+      toolCount: builtinDefs.length,
       customTools,
       activeRequests: transport.activeRequests,
       connected: transport.connected,
@@ -1398,6 +1399,20 @@ var BridgeManager = class {
       primaryTunnelOff: this.ocPrimaryOff === true, primaryTunnelStarting: this.ocPrimaryStarting === true, // hark-indep-tunnels-20261127
       noWorkspace: !vscode9.workspace.workspaceFolders?.length, // bridge-temp-20261122
       workspaces: this.ocIsExtraExit ? void 0 : this.ocWsStatus() // hark-ws-ui-20261127
+    };
+  }
+  /** Lightweight task/badge summary without scanning skills, tool catalogs, workspaces, or activity logs. */
+  getTaskSummary(lastRevision) {
+    const rev = this.dispatcher.revision;
+    if (typeof lastRevision === "number" && lastRevision === rev) {
+      return { unchanged: true, revision: rev };
+    }
+    const taskState = this.dispatcher.snapshotTaskState();
+    return {
+      unchanged: false,
+      revision: rev,
+      tasks: taskState.tasks,
+      replyArchive: taskState.replyArchive
     };
   }
   /** Lightweight connection/address view without scanning skills or building full task/activity snapshots. */
@@ -4666,15 +4681,30 @@ ${error2.message}`;
 };
 /* bridge-stop-fix: 停止 Bridge 的每一步都有时限，超时就记一笔继续往下走（不再无限等某个子进程/连接） */
 function __ocDeadline(promise, ms, label) { let timer; return Promise.race([Promise.resolve(promise).catch((error2) => { throw error2; }), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`[bridge] ${label} 停止超时 ${ms / 1e3}s，已跳过`)), ms); timer.unref?.(); })]).finally(() => clearTimeout(timer)).catch((error2) => { try { globalThis.__alldeBridgeLog?.(String(error2?.message ?? error2)); } catch {} }); }
-// allde-reaper: 扩展宿主退出（关 AllDe / 重载窗口 / 崩溃）时，由一个独立的小进程结束本宿主启动的全部子孙进程（含孤儿），
-// 不再出现「AllDe 关了但文件夹被占用、显示正在运行」。只在 Windows 上；每个扩展宿主一次。
+// allde-reaper: 扩展宿主退出（关 AllDe / 重载窗口 / 崩溃）时，优先由轻量原生 allde-helper.exe（ext-reaper）结束本宿主启动的全部子孙进程，
+// 零 PowerShell/csc.exe/WMI 常驻占用；仅当原生 helper 不可用时才回退到旧 PowerShell 脚本。只在 Windows 上；每个扩展宿主一次。
 (() => { try { if (process.platform !== "win32" || globalThis.__alldeReaperStarted) return; globalThis.__alldeReaperStarted = true;
   const fs = require("node:fs"), path = require("node:path"), os = require("node:os"), cp = require("node:child_process");
-  const file = path.join(os.tmpdir(), "allde-reaper-v2.ps1"); const body = "\ufeffparam([int]$eh,[int]$main,[string]$app)\n# hark-reaper-safe-20261127\n# allde-reaper: Windows \u4e0d\u4f1a\u968f\u7236\u8fdb\u7a0b\u7ed3\u675f\u5b50\u8fdb\u7a0b\u3002\u628a\u6269\u5c55\u5bbf\u4e3b\u653e\u8fdb Job\uff1a\u6269\u5c55\u5bbf\u4e3b\u9000\u51fa\uff08\u5173\u7a97\u53e3/\u91cd\u8f7d/\u5d29\u6e83\uff09\u5c31\u7ed3\u675f\u5b83\u542f\u52a8\u7684\u5168\u90e8\u5b50\u5b59\u8fdb\u7a0b\n# \uff08\u96a7\u9053\u3001tailscaled\u3001MCP \u670d\u52a1\u5668\u3001worker\u2026\uff0c\u5b64\u513f\u4e5f\u7b97\uff09\uff1bAllDe \u4e3b\u8fdb\u7a0b\u4e5f\u9000\u51fa\u540e\uff0c\u518d\u6e05\u6389\u5b89\u88c5\u76ee\u5f55\u91cc\u6b8b\u7559\u7684 AllDe.exe \u8fdb\u7a0b\u3002\n$ErrorActionPreference='SilentlyContinue'\nAdd-Type -TypeDefinition @\"\nusing System;using System.Runtime.InteropServices;\npublic static class OcJob{\n [DllImport(\"kernel32.dll\",CharSet=CharSet.Unicode,SetLastError=true)] public static extern IntPtr CreateJobObject(IntPtr a,string n);\n [DllImport(\"kernel32.dll\",SetLastError=true)] public static extern bool AssignProcessToJobObject(IntPtr j,IntPtr p);\n [DllImport(\"kernel32.dll\",SetLastError=true)] public static extern bool TerminateJobObject(IntPtr j,uint c);\n [DllImport(\"kernel32.dll\",SetLastError=true)] public static extern IntPtr OpenProcess(uint a,bool i,int pid);\n [DllImport(\"kernel32.dll\")] public static extern uint WaitForSingleObject(IntPtr h,uint ms);\n [DllImport(\"kernel32.dll\")] public static extern bool CloseHandle(IntPtr h);\n}\n\"@\n$acc=0x0100 -bor 0x0001 -bor 0x00100000 -bor 0x1000\n$hEh=[OcJob]::OpenProcess($acc,$false,$eh); $hMain=[OcJob]::OpenProcess($acc,$false,$main)\nif($hEh -eq [IntPtr]::Zero){exit}\n$je=[OcJob]::CreateJobObject([IntPtr]::Zero,$null)\nfunction Put($job,[int]$p){ if($p -eq $PID){return}; $h=[OcJob]::OpenProcess($acc,$false,$p); if($h -ne [IntPtr]::Zero){ [void][OcJob]::AssignProcessToJobObject($job,$h); [void][OcJob]::CloseHandle($h) } }\n[void][OcJob]::AssignProcessToJobObject($je,$hEh)\n# \u5df2\u7ecf\u5728\u8dd1\u7684\u5b50\u5b59\u8fdb\u7a0b\uff08\u672c\u811a\u672c\u4e4b\u524d\u542f\u52a8\u7684\uff09\u4e5f\u653e\u8fdb\u53bb\uff1b\u8df3\u8fc7\u522b\u7684 reaper\n$all=Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,CommandLine\nfunction Desc([int]$root){ $out=@(); $q=@($root); while($q.Count){ $c=$q[0]; $q=@($q|Select-Object -Skip 1); foreach($x in $all){ if($x.ParentProcessId -eq $c -and $x.ProcessId -ne $root -and $out -notcontains $x.ProcessId){ if(\"$($x.CommandLine)\" -like '*allde-reaper*'){continue}; $out+=$x.ProcessId; $q+=$x.ProcessId } } }; $out }\n$ehKids=Desc $eh\nforeach($p in $ehKids){ Put $je $p }\n[void][OcJob]::WaitForSingleObject($hEh,[uint32]::MaxValue); $ehExit=Get-Date\nStart-Sleep -Milliseconds 1500\n[void][OcJob]::TerminateJobObject($je,0)\nif($hMain -ne [IntPtr]::Zero){\n  if([OcJob]::WaitForSingleObject($hMain,20000) -eq 0 -and $app){ Start-Sleep -Milliseconds 2500\n    $pre=($app.TrimEnd('\\')+'\\').ToLower()\n    $liveMain=Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $main -and $_.Name -eq 'AllDe.exe' -and $_.ExecutablePath -and $_.ExecutablePath.ToLower().StartsWith($pre) -and $_.CommandLine -notlike '*--type=*' -and $_.CommandLine -notlike '*--node-ipc*' }\n    if(-not $liveMain){ Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.ExecutablePath -and $_.ExecutablePath.ToLower().StartsWith($pre) -and $_.CreationDate -lt $ehExit -and ($_.ParentProcessId -eq $main -or $_.ParentProcessId -eq $eh -or $ehKids -contains $_.ProcessId) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force } } }\n}\n";
-  try { if (!fs.existsSync(file) || fs.readFileSync(file, "utf8") !== body) fs.writeFileSync(file, body, "utf8"); } catch {}
-  const ps = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-  const child = cp.spawn(ps, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", file, "-eh", String(process.pid), "-main", String(process.ppid || 0), "-app", path.dirname(process.execPath)], { detached: true, windowsHide: true, stdio: "ignore", cwd: process.env.SystemRoot || os.homedir() });
-  child.on("error", () => {}); child.unref();
+  const cwd = process.env.SystemRoot || os.homedir();
+  const ehPid = String(process.pid), mainPid = String(process.ppid || 0), appDir = path.dirname(process.execPath);
+  const spawnPsFallback = () => {
+    try {
+      const file = path.join(os.tmpdir(), "allde-reaper-v2.ps1"); const body = "\ufeffparam([int]$eh,[int]$main,[string]$app)\n# hark-reaper-safe-20261127\n# allde-reaper: Windows \u4e0d\u4f1a\u968f\u7236\u8fdb\u7a0b\u7ed3\u675f\u5b50\u8fdb\u7a0b\u3002\u628a\u6269\u5c55\u5bbf\u4e3b\u653e\u8fdb Job\uff1a\u6269\u5c55\u5bbf\u4e3b\u9000\u51fa\uff08\u5173\u7a97\u53e3/\u91cd\u8f7d/\u5d29\u6e83\uff09\u5c31\u7ed3\u675f\u5b83\u542f\u52a8\u7684\u5168\u90e8\u5b50\u5b59\u8fdb\u7a0b\n# \uff08\u96a7\u9053\u3001tailscaled\u3001MCP \u670d\u52a1\u5668\u3001worker\u2026\uff0c\u5b64\u513f\u4e5f\u7b97\uff09\uff1bAllDe \u4e3b\u8fdb\u7a0b\u4e5f\u9000\u51fa\u540e\uff0c\u518d\u6e05\u6389\u5b89\u88c5\u76ee\u5f55\u91cc\u6b8b\u7559\u7684 AllDe.exe \u8fdb\u7a0b\u3002\n$ErrorActionPreference='SilentlyContinue'\nAdd-Type -TypeDefinition @\"\nusing System;using System.Runtime.InteropServices;\npublic static class OcJob{\n [DllImport(\"kernel32.dll\",CharSet=CharSet.Unicode,SetLastError=true)] public static extern IntPtr CreateJobObject(IntPtr a,string n);\n [DllImport(\"kernel32.dll\",SetLastError=true)] public static extern bool AssignProcessToJobObject(IntPtr j,IntPtr p);\n [DllImport(\"kernel32.dll\",SetLastError=true)] public static extern bool TerminateJobObject(IntPtr j,uint c);\n [DllImport(\"kernel32.dll\",SetLastError=true)] public static extern IntPtr OpenProcess(uint a,bool i,int pid);\n [DllImport(\"kernel32.dll\")] public static extern uint WaitForSingleObject(IntPtr h,uint ms);\n [DllImport(\"kernel32.dll\")] public static extern bool CloseHandle(IntPtr h);\n}\n\"@\n$acc=0x0100 -bor 0x0001 -bor 0x00100000 -bor 0x1000\n$hEh=[OcJob]::OpenProcess($acc,$false,$eh); $hMain=[OcJob]::OpenProcess($acc,$false,$main)\nif($hEh -eq [IntPtr]::Zero){exit}\n$je=[OcJob]::CreateJobObject([IntPtr]::Zero,$null)\nfunction Put($job,[int]$p){ if($p -eq $PID){return}; $h=[OcJob]::OpenProcess($acc,$false,$p); if($h -ne [IntPtr]::Zero){ [void][OcJob]::AssignProcessToJobObject($job,$h); [void][OcJob]::CloseHandle($h) } }\n[void][OcJob]::AssignProcessToJobObject($je,$hEh)\n# \u5df2\u7ecf\u5728\u8dd1\u7684\u5b50\u5b59\u8fdb\u7a0b\uff08\u672c\u811a\u672c\u4e4b\u524d\u542f\u52a8\u7684\uff09\u4e5f\u653e\u8fdb\u53bb\uff1b\u8df3\u8fc7\u522b\u7684 reaper\n$all=Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,CommandLine\nfunction Desc([int]$root){ $out=@(); $q=@($root); while($q.Count){ $c=$q[0]; $q=@($q|Select-Object -Skip 1); foreach($x in $all){ if($x.ParentProcessId -eq $c -and $x.ProcessId -ne $root -and $out -notcontains $x.ProcessId){ if(\"$($x.CommandLine)\" -like '*allde-reaper*'){continue}; $out+=$x.ProcessId; $q+=$x.ProcessId } } }; $out }\n$ehKids=Desc $eh\nforeach($p in $ehKids){ Put $je $p }\n[void][OcJob]::WaitForSingleObject($hEh,[uint32]::MaxValue); $ehExit=Get-Date\nStart-Sleep -Milliseconds 1500\n[void][OcJob]::TerminateJobObject($je,0)\nif($hMain -ne [IntPtr]::Zero){\n  if([OcJob]::WaitForSingleObject($hMain,20000) -eq 0 -and $app){ Start-Sleep -Milliseconds 2500\n    $pre=($app.TrimEnd('\\')+'\\').ToLower()\n    $liveMain=Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $main -and $_.Name -eq 'AllDe.exe' -and $_.ExecutablePath -and $_.ExecutablePath.ToLower().StartsWith($pre) -and $_.CommandLine -notlike '*--type=*' -and $_.CommandLine -notlike '*--node-ipc*' }\n    if(-not $liveMain){ Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.ExecutablePath -and $_.ExecutablePath.ToLower().StartsWith($pre) -and $_.CreationDate -lt $ehExit -and ($_.ParentProcessId -eq $main -or $_.ParentProcessId -eq $eh -or $ehKids -contains $_.ProcessId) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force } } }\n}\n";
+      try { if (!fs.existsSync(file) || fs.readFileSync(file, "utf8") !== body) fs.writeFileSync(file, body, "utf8"); } catch {}
+      const ps = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+      const child = cp.spawn(ps, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", file, "-eh", ehPid, "-main", mainPid, "-app", appDir], { detached: true, windowsHide: true, stdio: "ignore", cwd });
+      child.on("error", () => {}); child.unref();
+    } catch {}
+  };
+  void ensureNativeHelper().then((helper) => {
+    if (helper) {
+      const child = cp.spawn(helper, ["ext-reaper", ehPid, mainPid, appDir], { detached: true, windowsHide: true, stdio: "ignore", cwd });
+      child.on("error", () => spawnPsFallback());
+      child.unref();
+      return;
+    }
+    spawnPsFallback();
+  }, () => spawnPsFallback());
 } catch {} })();
 // Windows does not end child processes with their parent: track spawned helper trees and end them when the extension host exits,
 // so nothing keeps files under the portable install (e.g. data\tmp) open after AllDe closes.

@@ -149,10 +149,23 @@ export function serveDesktopModels({ home, provider, verifyLease, log }) {
     active.routes.clear();
     publish(active);
   });
-  const timer = setInterval(update, 1500);
+  let watcher = null, watchDebounce = null;
+  const scheduleUpdate = () => {
+    if (watchDebounce) return;
+    watchDebounce = setTimeout(() => { watchDebounce = null; update(); }, 80);
+    watchDebounce.unref?.();
+  };
+  try {
+    fs.mkdirSync(home, { recursive: true });
+    watcher = fs.watch(home, { persistent: false }, (_ev, name) => {
+      if (!name || /full-model-access|desktop-models/i.test(String(name))) scheduleUpdate();
+    });
+    watcher.on('error', () => {});
+  } catch {}
+  const timer = setInterval(update, 15000);
   timer.unref();
   update();
-  return { dispose() { clearInterval(timer); changes.dispose(); stop(); } };
+  return { dispose() { clearInterval(timer); if (watchDebounce) clearTimeout(watchDebounce); try { watcher?.close(); } catch {} changes.dispose(); stop(); } };
 }
 
 export function desktopModelClient(home, refresh) {

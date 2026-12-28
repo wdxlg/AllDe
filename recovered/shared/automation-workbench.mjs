@@ -68,8 +68,9 @@ export function registerAutomationWorkbench(context,bridge,output){
   const snapshot=(page,wsOverride,standaloneChannel)=>{const wsId=(page==='collaboration'&&wsOverride)?wsOverride:selected[page];const base=service.snapshot(wsId);if(Array.isArray(base?.workspaces))base.workspaces=base.workspaces.filter(w=>!teamIsHome(w?.root));if(page==='rules'&&rulesRecentRoots&&Array.isArray(base?.workspaces))base.workspaces=base.workspaces.filter(w=>{try{return rulesRecentRoots.has(path.resolve(w.root).toLowerCase())||!!base.bindings?.[w.id];}catch{return false;}});const people=page==='collaboration'?staff.snapshot(wsId):null;if(people&&!people.error)people.employees=[...(people.employees||[]).map(normalizeLegacyChatMember),...tempMembers(people.employees)];if(people&&!people.error)for(const agent of base.agents){const employee=people.employees.find(item=>item.agentId===agent.id);if(employee){agent.employeeId=employee.id;agent.roleId=employee.roleId;}}const modelGroups=page==='rules'?(()=>{try{const list=context.globalState.get('allde.modelGroups.v1');return Array.isArray(list)?list.filter(g=>g&&typeof g.id==='string').map(g=>({id:g.id,name:String(g.alias||g.name||g.id)})):[];}catch{return [];}})():undefined;const teamSnap=people&&!people.error?teamSnapshot(wsId,standaloneChannel):null;const scopedTasks=(page==='collaboration'&&standaloneChannel&&teamSnap?(()=>{const tids=new Set((teamSnap.chat||[]).filter(m=>m.kind==='task'&&m.taskId).map(m=>m.taskId));return (base.tasks||[]).filter(t=>tids.has(t.id));})():base?.tasks);return {...base,...(scopedTasks!==undefined?{tasks:scopedTasks}:{}),nativeWorkers:workers.snapshot(),routingCatalog:workers.catalog,staff:people,team:teamSnap,page,...(page==='collaboration'?{workspaceId:wsId||'',teamCaps:ocTeamCaps,memberCatalog:memberCatalog(),teams:standaloneChannel?teamsList().filter(t=>t.id===wsId):teamsList(),teamId:wsId||''}:{}),...(modelGroups?{modelGroups}:{})};}; // AllDe p31: 把语音/MCP 可用状态带给协作页面
   const safePost=(p,m)=>{if(!p)return false;try{void Promise.resolve(p.webview.postMessage(m)).catch(()=>{});return true;}catch{return false;}};
   const postCollabScoped=(teamId,channel,msg)=>{const main=panels.get('collaboration');if(main&&(!teamId||selected.collaboration===teamId))safePost(main,msg);for(const entry of standaloneCollabPanels.values()){if(entry?.panel&&(!teamId||entry.teamId===teamId)&&(!channel||entry.channel===channel))safePost(entry.panel,msg);}};
-  const postStandaloneCollab=entry=>{if(!entry?.panel)return;try{const nextTitle=resolveCollabConvTitle(entry.teamId,entry.channel,entry.title);if(nextTitle&&entry.panel.title!==nextTitle){entry.title=nextTitle;entry.panel.title=nextTitle;}safePost(entry.panel,{type:'state',value:snapshot('collaboration',entry.teamId,entry.channel)});safePost(entry.panel,{type:'canvasState',value:scopedCanvasSnapshot(entry.teamId,entry.channel,false)});}catch(error){safePost(entry.panel,{type:'error',message:error.message});}};
-  const post=page=>{const panel=panels.get(page);if(panel){try{safePost(panel,{type:'state',value:snapshot(page)});if(page==='collaboration')safePost(panel,{type:'canvasState',value:canvasSnapshot(false)});}catch(error){safePost(panel,{type:'error',message:error.message});}}if(page==='collaboration'){for(const entry of standaloneCollabPanels.values())postStandaloneCollab(entry);syncCollabSurfaceStatus();}};
+  const dirtyPages=new Set();
+  const postStandaloneCollab=(entry,force=false)=>{if(!entry?.panel)return;if(!force&&entry.panel.visible===false){entry.dirty=true;return;}entry.dirty=false;try{const nextTitle=resolveCollabConvTitle(entry.teamId,entry.channel,entry.title);if(nextTitle&&entry.panel.title!==nextTitle){entry.title=nextTitle;entry.panel.title=nextTitle;}safePost(entry.panel,{type:'state',value:snapshot('collaboration',entry.teamId,entry.channel)});safePost(entry.panel,{type:'canvasState',value:scopedCanvasSnapshot(entry.teamId,entry.channel,false)});}catch(error){safePost(entry.panel,{type:'error',message:error.message});}};
+  const post=(page,force=false)=>{const panel=panels.get(page);if(panel){if(!force&&panel.visible===false){dirtyPages.add(page);}else{dirtyPages.delete(page);try{safePost(panel,{type:'state',value:snapshot(page)});if(page==='collaboration')safePost(panel,{type:'canvasState',value:canvasSnapshot(false)});}catch(error){safePost(panel,{type:'error',message:error.message});}}}if(page==='collaboration'){for(const entry of standaloneCollabPanels.values())postStandaloneCollab(entry,force);syncCollabSurfaceStatus();}};
   let postAllTimer=null;
   const postAll=()=>{if(postAllTimer){clearTimeout(postAllTimer);postAllTimer=null;}const pages=new Set(panels.keys());if(standaloneCollabPanels.size)pages.add('collaboration');for(const page of pages)post(page);if(!pages.has('collaboration'))syncCollabSurfaceStatus();};
   const schedulePostAll=(delay=120)=>{if((!panels.size&&!standaloneCollabPanels.size)||postAllTimer)return;postAllTimer=setTimeout(()=>{postAllTimer=null;postAll();},Math.max(120,Number(delay)||0));postAllTimer.unref?.();};
@@ -1521,12 +1522,14 @@ export function registerAutomationWorkbench(context,bridge,output){
   // collab-hooks-20261224: 原生聊天（registerAllDeNativeChat）比本模块晚注册，bridge.collabChat 就绪后再装钩子
   let installCollabHooks = () => false;
   {
-    let hookedTo=null;
-    installCollabHooks=()=>{const cc=bridge.collabChat;if(!cc?.setTurnHooks)return false;if(hookedTo!==cc){cc.setTurnHooks(collabTurnHooks);hookedTo=cc;try{output.appendLine('[collab] turn hooks installed');}catch{}}return true;};
+    let hookedTo=null,hookTimer=null;
+    installCollabHooks=()=>{const cc=bridge.collabChat;if(!cc?.setTurnHooks)return false;if(hookedTo!==cc){cc.setTurnHooks(collabTurnHooks);hookedTo=cc;try{output.appendLine('[collab] turn hooks installed');}catch{}}if(hookTimer){clearInterval(hookTimer);hookTimer=null;}return true;};
     globalThis.__ocInstallCollabHooks=installCollabHooks;
-    installCollabHooks();
-    const hookTimer=setInterval(installCollabHooks,250);
-    context.subscriptions.push({dispose(){clearInterval(hookTimer);if(globalThis.__ocInstallCollabHooks===installCollabHooks)delete globalThis.__ocInstallCollabHooks;}});
+    if(!installCollabHooks()){
+      hookTimer=setInterval(installCollabHooks,250);
+      hookTimer.unref?.();
+    }
+    context.subscriptions.push({dispose(){if(hookTimer){clearInterval(hookTimer);hookTimer=null;}if(globalThis.__ocInstallCollabHooks===installCollabHooks)delete globalThis.__ocInstallCollabHooks;}});
   }
   // collab-config-20261224: 协作聊天输入框下的「配置」下拉（AI 自动改对话名 / 判断回复模型 / 判断思考强度）
   context.subscriptions.push(vscode.commands.registerCommand('allde.collab.config',async(arg)=>{
@@ -1595,14 +1598,14 @@ export function registerAutomationWorkbench(context,bridge,output){
     session.onDidReceiveMessage(m=>{const w=m&&waiters.get(m.id);if(!w)return;waiters.delete(m.id);clearTimeout(w.timer);if(m.error)w.reject(Error(m.error.message||'CDP 错误'));else w.resolve(m.result||{});});
     session.onDidClose(()=>{entry.closed=true;});canvasShots.set(tab.id,entry);return entry;}
   /** 画布可见且处于浏览器预览页签时，约每 2.5 秒给每个标签截一张小图（最多 6 个），只在内存里保留最新一张（allde-browser-20261210：5 秒 → 2.5 秒）。 */
-  async function canvasShootAll(){if(canvasShotBusy||Date.now()-canvasWanted>12000)return;canvasShotBusy=true;let changed=false;try{const br=canvasConsole.backend?.browser;if(!br?.available())return;
+  async function canvasShootAll(){if(canvasShotBusy||Date.now()-canvasWanted>12000)return;const anyVisible=panels.get('collaboration')?.visible===true||[...standaloneCollabPanels.values()].some(e=>e?.panel?.visible===true);if(!anyVisible)return;canvasShotBusy=true;let changed=false;try{const br=canvasConsole.backend?.browser;if(!br?.available())return;
     const ownedTabs=br.list().filter(t=>{const o=canvasConsole.tabOwner(t.id);return Boolean(o&&!String(o).startsWith('local:'));});
     for(const t of ownedTabs.slice(0,6)){const prev=canvasShots.get(t.id);if(prev?.at&&Date.now()-prev.at<2200)continue;
       try{const c=await canvasCdp(t);let r;try{r=await c.send('Page.captureScreenshot',{format:'jpeg',quality:45,fromSurface:true});}catch(first){/* 会话组可能是浏览器级：先附加到页面 target 再截图 */if(!c.pageSession){const targets=await c.send('Target.getTargets');const page=(targets.targetInfos||[]).find(x=>x.type==='page');if(!page)throw first;const att=await c.send('Target.attachToTarget',{targetId:page.targetId,flatten:true});c.pageSession=att.sessionId;}r=await c.send('Page.captureScreenshot',{format:'jpeg',quality:45,fromSurface:true},c.pageSession);}
         if(r?.data){c.shot='data:image/jpeg;base64,'+r.data;c.at=Date.now();c.error='';changed=true;}}
       catch(error){const c=canvasShots.get(t.id)||{};c.error=String(error?.message||error).slice(0,160);c.at=Date.now();canvasShots.set(t.id,c);}}
     const live=new Set(ownedTabs.map(t=>t.id));for(const [id,c] of canvasShots)if(!live.has(id)){try{c.session?.close();}catch{}canvasShots.delete(id);changed=true;}}finally{canvasShotBusy=false;}
-    if(changed){const mainP=panels.get('collaboration');if(mainP)safePost(mainP,{type:'canvasState',value:canvasSnapshot(false)});for(const entry of standaloneCollabPanels.values()){if(entry?.panel)safePost(entry.panel,{type:'canvasState',value:scopedCanvasSnapshot(entry.teamId,entry.channel,false)});}}}
+    if(changed){const mainP=panels.get('collaboration');if(mainP&&mainP.visible!==false)safePost(mainP,{type:'canvasState',value:canvasSnapshot(false)});for(const entry of standaloneCollabPanels.values()){if(entry?.panel&&entry.panel.visible!==false)safePost(entry.panel,{type:'canvasState',value:scopedCanvasSnapshot(entry.teamId,entry.channel,false)});}}}
   const canvasShotTimer=setInterval(()=>{void canvasShootAll();},2500);context.subscriptions.push({dispose:()=>{clearInterval(canvasShotTimer);for(const c of canvasShots.values()){try{c.session?.close();}catch{}}}});
   function canvasBrowserView(){const br=canvasConsole.backend?.browser;if(!br)return {available:false,tabs:[]};if(!br.available())return {available:false,reason:br.reason(),tabs:[]};
     return {available:true,tabs:br.list().map(t=>{const c=canvasShots.get(t.id)||{};return {id:t.id,title:t.title,url:t.url,ai:canvasConsole.tabOwner(t.id),shot:c.shot||null,shotAt:c.shot?c.at:null,shotError:c.shot?'':c.error||''};})};}
@@ -3142,9 +3145,11 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
     standaloneCollabPanels.set(key,entry);
     collabPanelViews.set(viewType,{teamId:tid,page:'chat',channel:ch,visible:true,focused:Boolean(vscode.window?.state?.focused)});
     panel.onDidChangeViewState(e=>{
+      const vis=!!e.webviewPanel.visible;
       const prev=collabPanelViews.get(viewType)||{teamId:tid,page:'chat',channel:ch};
-      collabPanelViews.set(viewType,{...prev,visible:!!e.webviewPanel.visible});
-      try{e.webviewPanel.webview.postMessage({type:'panelVisibility',visible:!!e.webviewPanel.visible});}catch{}
+      collabPanelViews.set(viewType,{...prev,visible:vis});
+      try{e.webviewPanel.webview.postMessage({type:'panelVisibility',visible:vis});}catch{}
+      if(vis&&entry.dirty)postStandaloneCollab(entry,true);
       syncCollabSurfaceStatus();
     });
     panel.onDidDispose(()=>{
@@ -3172,10 +3177,16 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
         collabPanelViews.set('allde.collaboration',{teamId:opts.initialView.teamId||selected.collaboration,page:opts.initialView.page||'canvas',channel:opts.initialView.channel||'group',visible:true,focused:!opts.preserveFocus});
       }
       panel.onDidChangeViewState(e=>{
+        const vis=!!e.webviewPanel.visible;
         const prev=collabPanelViews.get('allde.collaboration')||{teamId:selected.collaboration,page:'canvas',channel:'group'};
-        collabPanelViews.set('allde.collaboration',{...prev,visible:!!e.webviewPanel.visible});
-        try{e.webviewPanel.webview.postMessage({type:'panelVisibility',visible:!!e.webviewPanel.visible});}catch{}
+        collabPanelViews.set('allde.collaboration',{...prev,visible:vis});
+        try{e.webviewPanel.webview.postMessage({type:'panelVisibility',visible:vis});}catch{}
+        if(vis&&dirtyPages.has('collaboration'))post('collaboration',true);
         syncCollabSurfaceStatus();
+      });
+    }else{
+      panel.onDidChangeViewState(e=>{
+        if(e.webviewPanel.visible&&dirtyPages.has(page))post(page,true);
       });
     }
     panel.onDidDispose(()=>{

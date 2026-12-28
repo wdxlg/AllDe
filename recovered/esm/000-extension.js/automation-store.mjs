@@ -1135,16 +1135,32 @@ export class AutomationService {
   collaborationLimits(){return this.policy.limits();}
   /** Local-user-only API (workbench); never exposed as a model tool. */
   async extendCollaborationLimit(input){return this.policy.extend(input,'local-user');}
+  readStatKey(){
+    try{const st=fs.statSync(this.file,{bigint:true});return `${st.mtimeNs}:${st.size}:${st.ino}`;}catch{return '';}
+  }
   readRaw(){
     const bytes=fs.readFileSync(this.file);if(bytes.length>MAX_STATE_BYTES) fail('RULES_DATA_TOO_LARGE','规则数据超过大小上限；不会截断或重置。');
     let value;try{value=JSON.parse(bytes.toString('utf8'));}catch{fail('RULES_DATA_INVALID','规则 JSON 无法解析；原文件保持不变。');}
     if(value&&typeof value==='object'&&LEGACY_FORMATS.has(value.format)){value.format=FORMAT;this.legacyFormatSeen=true;}
     return value;
   }
-  read(){return checkState(capCollaborationState(this.readRaw()));}
+  readPeek(){
+    const statKey=this.readStatKey();
+    if(statKey&&this._readCache&&this._readCache.key===statKey)return this._readCache.normalized;
+    const normalized=checkState(capCollaborationState(this.readRaw()));
+    if(statKey)this._readCache={key:statKey,normalized};
+    return normalized;
+  }
+  read(){
+    const statKey=this.readStatKey();
+    if(statKey&&this._readCache&&this._readCache.key===statKey)return structuredClone(this._readCache.normalized);
+    const normalized=checkState(capCollaborationState(this.readRaw()));
+    if(statKey)this._readCache={key:statKey,normalized};
+    return structuredClone(normalized);
+  }
   async atomic(file,value){
     await fsp.mkdir(path.dirname(file),{recursive:true});const tmp=file+'.'+crypto.randomUUID()+'.tmp';let handle;
-    try{handle=await fsp.open(tmp,'wx',0o600);await handle.writeFile(JSON.stringify(value,null,2)+'\n','utf8');await handle.sync();await handle.close();handle=null;await fsp.rename(tmp,file);}
+    try{handle=await fsp.open(tmp,'wx',0o600);await handle.writeFile(JSON.stringify(value,null,2)+'\n','utf8');await handle.sync();await handle.close();handle=null;await fsp.rename(tmp,file);if(file===this.file)this._readCache=null;}
     finally{await handle?.close().catch(()=>{});await fsp.rm(tmp,{force:true}).catch(()=>{});}
   }
   async initialize(){
@@ -1230,7 +1246,7 @@ export class AutomationService {
   sourceIdentityFor(owner){try{return this.sourceIdentityReader?.(owner)||null;}catch{return null;}}
   sourceIdentityById(id){try{return this.sourceBindingReader?.(id)||null;}catch{return null;}}
   filterAvailableTools(tools){return tools.map(tool=>EXECUTION_SCOPED_TOOLS.has(tool.name)?{...tool,inputSchema:{...tool.inputSchema,properties:{...tool.inputSchema.properties,execution_lease:{type:'string',minLength:1,description:'领取协作任务后必填：使用 claim/resume 返回的当前 lease；轮换后旧执行不能继续工具调用。未领取任务时省略。'}}}}:tool);}
-  requireCollaboration(state=this.read()){
+  requireCollaboration(state=this.readPeek()){
   }
   async setNativeTaskReviewRequired(required,expectedVersion){
     if(typeof required!=='boolean'||!Number.isSafeInteger(expectedVersion)||expectedVersion<0)fail('REVIEW_POLICY_INVALID','验收选项必须是布尔值，并携带当前选项版本。');
@@ -1240,7 +1256,7 @@ export class AutomationService {
       return {required,version:state.nativeTaskReviewVersion};
     });
   }
-  workspaces(state=this.read()){
+  workspaces(state=this.readPeek()){
     const result=new Map(Object.entries(state.workspaces));
     for(const entry of this.options.workspaces?.()||[]){const id=workspaceId(entry.root);result.set(id,{id,root:path.resolve(entry.root),name:entry.name||path.basename(entry.root)});}
     return [...result.values()];
@@ -1249,13 +1265,13 @@ export class AutomationService {
   ownerWorkspaceId(owner){return (owner&&this.nativeAssignments.get(owner)?.workspaceId)||(owner&&this.takeoverWorkspaces?.get(owner))||undefined;}
   async setTakeoverWorkspace(owners,root){if(!root)return null;const id=workspaceId(root);if(!this.workspaces().some(w=>w.id===id))await this.registerWorkspace(root);this.takeoverWorkspaces??=new Map();for(const o of [].concat(owners||[]))if(o)this.takeoverWorkspaces.set(o,id);return {id,root:this.workspace(id).root};}
   currentWorkspaceId(){const root=this.options.currentRoot?.();return root?workspaceId(root):'global';}
-  workspace(id,state=this.read()){
+  workspace(id,state=this.readPeek()){
     if(!id||id==='global')return {id:'global',root:null,name:'通用 / 未指定工作区'};
     const item=this.workspaces(state).find(w=>w.id===id);if(!item)fail('WORKSPACE_UNKNOWN','先在规则中心选择或登记工作区。');return item;
   }
   // 是否已加入多模型协作：原生协作 worker、原生对话（prepareNative 已分配职位）、本地用户分配过职位的成员、主动调用 bridge_join_collaboration 的对话。
   // 旧版 join 只登记为 observer 且没有 joined 标记的记录不算加入，避免普通对话在协作开启后被降为只读。
-  isCollaborationMember(owner,state=this.read()){
+  isCollaborationMember(owner,state=this.readPeek()){
     if(!owner)return false;
     if(String(owner).startsWith('native-chat:automation:'))return true;
     if(this.nativeAssignments.get(owner)?.roleId)return true;
@@ -1263,7 +1279,7 @@ export class AutomationService {
     if(!agent||agent.joined===false)return false;
     return agent.joined===true||agent.assignedBy==='user'||(typeof agent.roleId==='string'&&agent.roleId!=='observer');
   }
-  role(owner,state=this.read()){
+  role(owner,state=this.readPeek()){
     if(!this.isCollaborationMember(owner,state))return null;
     const assignment=this.nativeAssignments.get(owner)||state.agents[publicAgentId(owner)];
     const role=state.roles.find(r=>r.id===assignment?.roleId)||state.roles.find(r=>r.id==='observer');
@@ -1274,10 +1290,10 @@ export class AutomationService {
   /* session-cfg-20261127: 每个 Chat 对话自己的人设快照（工作台 allde.chat.sessionConfig 保存；扩展每轮请求前写进来）。owner → 人设 id（'' = AllDe 默认）。没有快照的 owner 跟随外部（personaSelection.chat）。 */
   setOwnerPersona(owner,personaId){if(!this.ownerPersona)this.ownerPersona=new Map();if(typeof owner!=='string'||!owner)return;if(typeof personaId==='string')this.ownerPersona.set(owner,personaId);else this.ownerPersona.delete(owner);if(this.ownerPersona.size>500){const first=this.ownerPersona.keys().next().value;this.ownerPersona.delete(first);}}
   personaStRuntime(item){if(!item||(item.format!=='sillytavern_preset'&&item.format!=='sillytavern_card'))return null;const presetData=readStPresetAsset(path.dirname(this.file),item.assetRef||item.id);if(!presetData)return null;return {id:item.id,name:item.name,format:item.format,stConfig:item.stConfig&&typeof item.stConfig==='object'?clone(item.stConfig):defaultStConfig(presetData),presetData};}
-  ownerPersonaPick(owner,state=this.read()){const id=this.ownerPersona?.get(owner);if(typeof id!=='string')return null;if(!id||id===PERSONA_NONE)return {id:'',name:'无',text:'',from:'',stPreset:null,userPrefix:'',userSuffix:''};const lib=Array.isArray(state.personaLibrary)?state.personaLibrary:[];const hit=lib.find(item=>item.id===id);return hit?{id:hit.id,name:hit.name,text:hit.text.trim(),from:'本对话「'+hit.name+'」',format:hit.format||'plain',stPreset:this.personaStRuntime(hit),userPrefix:typeof hit.userPrefix==='string'?hit.userPrefix:'',userSuffix:typeof hit.userSuffix==='string'?hit.userSuffix:''}:{id:'',name:'无',text:'',from:'',stPreset:null,userPrefix:'',userSuffix:''};}
-  personaFor(surface,overrideId,state=this.read(),tunnelArg){if(overrideId===PERSONA_NONE)return {id:'',name:'无',text:'',from:'',stPreset:null,userPrefix:'',userSuffix:''};const lib=Array.isArray(state.personaLibrary)?state.personaLibrary:[];const pick=id=>typeof id==='string'&&id&&id!==PERSONA_NONE?lib.find(item=>item.id===id):null;const own=pick(overrideId);if(own)return {id:own.id,name:own.name,text:own.text.trim(),from:'员工指定「'+own.name+'」',format:own.format||'plain',stPreset:this.personaStRuntime(own),userPrefix:typeof own.userPrefix==='string'?own.userPrefix:'',userSuffix:typeof own.userSuffix==='string'?own.userSuffix:''};const sel=state.personaSelection&&typeof state.personaSelection==='object'?state.personaSelection:{};let hit,label=PERSONA_SURFACE_NAMES[surface]||surface;if(surface==='mcp'){const t=MCP_TUNNELS.includes(tunnelArg)?tunnelArg:this.mcpTunnel();hit=pick(sel.mcpTunnels?.[t]);label='外部 MCP（'+(MCP_TUNNEL_NAMES[t]||t)+'）';}else hit=pick(sel[surface]);return hit?{id:hit.id,name:hit.name,text:hit.text.trim(),from:label+'「'+hit.name+'」',format:hit.format||'plain',stPreset:this.personaStRuntime(hit),userPrefix:typeof hit.userPrefix==='string'?hit.userPrefix:'',userSuffix:typeof hit.userSuffix==='string'?hit.userSuffix:''}:{id:'',name:'无',text:'',from:'',stPreset:null,userPrefix:'',userSuffix:''};}
+  ownerPersonaPick(owner,state=this.readPeek()){const id=this.ownerPersona?.get(owner);if(typeof id!=='string')return null;if(!id||id===PERSONA_NONE)return {id:'',name:'无',text:'',from:'',stPreset:null,userPrefix:'',userSuffix:''};const lib=Array.isArray(state.personaLibrary)?state.personaLibrary:[];const hit=lib.find(item=>item.id===id);return hit?{id:hit.id,name:hit.name,text:hit.text.trim(),from:'本对话「'+hit.name+'」',format:hit.format||'plain',stPreset:this.personaStRuntime(hit),userPrefix:typeof hit.userPrefix==='string'?hit.userPrefix:'',userSuffix:typeof hit.userSuffix==='string'?hit.userSuffix:''}:{id:'',name:'无',text:'',from:'',stPreset:null,userPrefix:'',userSuffix:''};}
+  personaFor(surface,overrideId,state=this.readPeek(),tunnelArg){if(overrideId===PERSONA_NONE)return {id:'',name:'无',text:'',from:'',stPreset:null,userPrefix:'',userSuffix:''};const lib=Array.isArray(state.personaLibrary)?state.personaLibrary:[];const pick=id=>typeof id==='string'&&id&&id!==PERSONA_NONE?lib.find(item=>item.id===id):null;const own=pick(overrideId);if(own)return {id:own.id,name:own.name,text:own.text.trim(),from:'员工指定「'+own.name+'」',format:own.format||'plain',stPreset:this.personaStRuntime(own),userPrefix:typeof own.userPrefix==='string'?own.userPrefix:'',userSuffix:typeof own.userSuffix==='string'?own.userSuffix:''};const sel=state.personaSelection&&typeof state.personaSelection==='object'?state.personaSelection:{};let hit,label=PERSONA_SURFACE_NAMES[surface]||surface;if(surface==='mcp'){const t=MCP_TUNNELS.includes(tunnelArg)?tunnelArg:this.mcpTunnel();hit=pick(sel.mcpTunnels?.[t]);label='外部 MCP（'+(MCP_TUNNEL_NAMES[t]||t)+'）';}else hit=pick(sel[surface]);return hit?{id:hit.id,name:hit.name,text:hit.text.trim(),from:label+'「'+hit.name+'」',format:hit.format||'plain',stPreset:this.personaStRuntime(hit),userPrefix:typeof hit.userPrefix==='string'?hit.userPrefix:'',userSuffix:typeof hit.userSuffix==='string'?hit.userSuffix:''}:{id:'',name:'无',text:'',from:'',stPreset:null,userPrefix:'',userSuffix:''};}
   mcpTunnel(){try{const t=typeof this.tunnelProviderReader==='function'?String(this.tunnelProviderReader()||''):'';return MCP_TUNNELS.includes(t)?t:'cloudflare';}catch{return 'cloudflare';}}
-  effective(id=this.currentWorkspaceId(),owner,state=this.read(),ctxOverride){
+  effective(id=this.currentWorkspaceId(),owner,state=this.readPeek(),ctxOverride){
     const workspace=this.workspace(id,state),binding=state.bindings[id];
     const general=state.presets.find(p=>p.id===state.globalPresetId);if(!general)fail('RULES_DATA_INVALID','通用规则组引用无效；不会静默改成其他规则组。');
     const extraPreset=binding?.mode==='preset'&&binding.presetId!==general.id?state.presets.find(p=>p.id===binding.presetId):null;
@@ -1306,7 +1322,7 @@ export class AutomationService {
     const task_rules_hash=persona?digest({workspace_id:id,preset_id:preset.id,preset_version:preset.version,general_version:general.version,active_rules:activeRules,text,collaboration_version:payload.collaboration_version,role:payload.role,...(layers?{layers}:{})}):rules_hash;
     return {...payload,rules_hash,task_rules_hash,required_read_tool:'start',required_ack_tool:'start',acknowledgement_is_not_proof_of_understanding:true};
   }
-  previewEffective(id,ctx){const surface=PERSONA_SURFACES.includes(ctx?.surface)?ctx.surface:'chat';return this.effective(id||this.currentWorkspaceId(),undefined,this.read(),{surface});}
+  previewEffective(id,ctx){const surface=PERSONA_SURFACES.includes(ctx?.surface)?ctx.surface:'chat';return this.effective(id||this.currentWorkspaceId(),undefined,this.readPeek(),{surface});}
   key(owner,id){return owner+'\0'+id;}
   touch(owner,name){
     if(!owner)fail('CALLER_IDENTITY_REQUIRED','调用者身份不可用。');
@@ -1656,7 +1672,7 @@ export class AutomationService {
   async cancelTask(id,revision){return this.mutate('tasks',state=>{const task=this.task(state,id);if(task.revision!==revision)fail('TASK_VERSION_CONFLICT','任务版本已变化。');if(task.owner&&this.connectionForAgent(task.owner)&&Date.now()-this.connectionForAgent(task.owner).lastSeen<120000)fail('TASK_OWNER_ACTIVE','成员仍活动；先取消自身执行并确认命令状态。');if(task.status==='running')fail('TASK_OWNER_ACTIVE','不擅自取消仍在执行的外部任务。');if(this.collaboration.hasUnknown(task))fail('TASK_OUTCOME_UNKNOWN','取消记录不会停止在途命令，请先核对后交接。');this.collaboration.closeForHandoff(task,'本地用户取消任务记录；未冒称测试通过。');task.status='cancelled';task.executionState='cancelled';task.revision++;task.updatedAt=now();delete task.owner;delete task.lease;return this.publicTask(task);});}
   async dismissBlockedTask(id){return this.mutate('tasks',state=>{const task=state.tasks.find(t=>t.id===id);if(!task||task.status!=='blocked')return null;this.collaboration.closeForHandoff(task,'本地用户手动清除受阻状态并取消任务记录。');task.status='cancelled';task.executionState='cancelled';task.revision++;task.updatedAt=now();delete task.owner;delete task.lease;return this.publicTask(task);});}
   snapshot(id=this.currentWorkspaceId()){
-    const state=this.read(),enabled=true,workspaces=this.workspaces(state),agents=new Map(),activeAgents=new Map(),dialogues=new Map();
+    const state=this.readPeek(),enabled=true,workspaces=this.workspaces(state),agents=new Map(),activeAgents=new Map(),dialogues=new Map();
     if(enabled)for(const peer of this.currentMcpConnections()){
       const owner=peer.owner,agentId=publicAgentId(owner),connection=this.connections.get(owner),saved=state.agents[agentId]||{},sourceIdentity=this.sourceIdentityFor(owner);
       if(peer.sourceBindingId&&!sourceIdentity)continue;

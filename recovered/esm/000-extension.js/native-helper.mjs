@@ -26,6 +26,7 @@ export const NATIVE_HELPER_SOURCE = String.raw`// AllDe native helper: does the 
 //   count-under <root> [ignorePid]    fast Win32 process count whose image path starts with <root>
 //   tunnel-guard <hostPid>  when <hostPid> exits (incl. a crash) or our stdin closes, end the registered tunnel
 //                           processes (stdin lines "+<pid>" watch, "-<pid>" forget, "q" quit without killing)
+//   ext-reaper <ehPid> <mainPid> <appDir>  JobObject extension-host process-tree reaper (replaces resident PowerShell)
 using System;
 using System.IO;
 using System.Text;
@@ -62,6 +63,7 @@ static class OcNativeHelper
                 case "count-under": return CountUnder(args[1], args.Length > 2 ? int.Parse(args[2]) : 0);
                 case "hotkey": return Hotkey(uint.Parse(args[1]), uint.Parse(args[2]));
                 case "tunnel-guard": return TunnelGuard(int.Parse(args[1])); // impl-remote-20261210
+                case "ext-reaper": return ExtReaper(int.Parse(args[1]), args.Length > 2 ? int.Parse(args[2]) : 0, args.Length > 3 ? args[3] : "");
             }
             Console.Error.WriteLine("unknown command");
             return 2;
@@ -573,6 +575,130 @@ static class OcNativeHelper
             }
             catch { r = ""; }
             Out.WriteLine("#" + r);
+        }
+        return 0;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateJobObject(IntPtr attr, string name);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr proc);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool TerminateJobObject(IntPtr job, uint code);
+    [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(IntPtr h, uint ms);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint pid);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool Process32FirstW(IntPtr snap, ref PROCESSENTRY32W pe);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool Process32NextW(IntPtr snap, ref PROCESSENTRY32W pe);
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct PROCESSENTRY32W
+    {
+        public uint dwSize, cntUsage, th32ProcessID;
+        public IntPtr th32DefaultHeapID;
+        public uint th32ModuleID, cntThreads, th32ParentProcessID;
+        public int pcPriClassBase;
+        public uint dwFlags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string szExeFile;
+    }
+
+    static List<int> FastDescendantPids(int rootPid, int selfPid)
+    {
+        var kids = new Dictionary<int, List<int>>();
+        IntPtr snap = CreateToolhelp32Snapshot(0x00000002, 0);
+        if (snap != IntPtr.Zero && snap != new IntPtr(-1))
+        {
+            try
+            {
+                var pe = new PROCESSENTRY32W();
+                pe.dwSize = (uint)Marshal.SizeOf(typeof(PROCESSENTRY32W));
+                if (Process32FirstW(snap, ref pe))
+                {
+                    do
+                    {
+                        int pid = (int)pe.th32ProcessID;
+                        int ppid = (int)pe.th32ParentProcessID;
+                        if (pid == selfPid) continue;
+                        List<int> list;
+                        if (!kids.TryGetValue(ppid, out list)) { list = new List<int>(); kids[ppid] = list; }
+                        list.Add(pid);
+                    } while (Process32NextW(snap, ref pe));
+                }
+            }
+            finally { CloseHandle(snap); }
+        }
+        var result = new List<int>();
+        var seen = new HashSet<int> { rootPid, selfPid };
+        var q = new Queue<int>();
+        q.Enqueue(rootPid);
+        while (q.Count > 0)
+        {
+            List<int> list;
+            if (kids.TryGetValue(q.Dequeue(), out list))
+            {
+                foreach (int c in list)
+                {
+                    if (seen.Add(c)) { result.Add(c); q.Enqueue(c); }
+                }
+            }
+        }
+        return result;
+    }
+
+    // Native replacement for resident allde-reaper-v2.ps1: zero PowerShell, zero csc.exe at startup, zero WMI until quit.
+    static int ExtReaper(int ehPid, int mainPid, string appDir)
+    {
+        const int ACC = 0x0100 | 0x0001 | 0x00100000 | 0x1000;
+        int self = SelfId();
+        IntPtr hEh = OpenProcess(ACC, false, ehPid);
+        if (hEh == IntPtr.Zero) return 0;
+        IntPtr hMain = mainPid > 0 ? OpenProcess(ACC, false, mainPid) : IntPtr.Zero;
+        IntPtr job = CreateJobObject(IntPtr.Zero, null);
+        var initialKids = FastDescendantPids(ehPid, self);
+        try
+        {
+            if (job != IntPtr.Zero)
+            {
+                AssignProcessToJobObject(job, hEh);
+                foreach (int kid in initialKids)
+                {
+                    IntPtr hk = OpenProcess(ACC, false, kid);
+                    if (hk != IntPtr.Zero) { AssignProcessToJobObject(job, hk); CloseHandle(hk); }
+                }
+            }
+            WaitForSingleObject(hEh, 0xFFFFFFFFu);
+            DateTime ehExit = DateTime.Now;
+            Thread.Sleep(1500);
+            if (job != IntPtr.Zero) TerminateJobObject(job, 0);
+            if (hMain != IntPtr.Zero && !string.IsNullOrEmpty(appDir))
+            {
+                if (WaitForSingleObject(hMain, 20000u) == 0)
+                {
+                    Thread.Sleep(2500);
+                    string pre = appDir.TrimEnd('\\', '/') + "\\";
+                    var all = Snapshot();
+                    bool liveMain = false;
+                    foreach (var x in all)
+                    {
+                        if (x.Id != mainPid && string.Equals(x.Name, "AllDe.exe", StringComparison.OrdinalIgnoreCase) && StartsWithI(x.Exe, pre) && !ContainsI(x.Cmd, "--type=") && !ContainsI(x.Cmd, "--node-ipc"))
+                        {
+                            liveMain = true;
+                            break;
+                        }
+                    }
+                    if (!liveMain)
+                    {
+                        var kidSet = new HashSet<int>(initialKids);
+                        foreach (var x in all)
+                        {
+                            if (x.Id == self || !StartsWithI(x.Exe, pre)) continue;
+                            if (x.Created != DateTime.MinValue && x.Created >= ehExit) continue;
+                            if (x.Parent == mainPid || x.Parent == ehPid || kidSet.Contains(x.Id)) Kill(x.Id);
+                        }
+                    }
+                }
+            }
+        }
+        finally
+        {
+            if (job != IntPtr.Zero) CloseHandle(job);
+            if (hMain != IntPtr.Zero) CloseHandle(hMain);
+            CloseHandle(hEh);
         }
         return 0;
     }

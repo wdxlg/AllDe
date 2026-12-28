@@ -237,15 +237,30 @@ function ocWrIsDirectLocal(request) {
 //  - iframe 里 acquireVsCodeApi().postMessage → 网页 → POST /web/api/webviews/<id>/post → 调用扩展注册的同一组 onDidReceiveMessage 处理函数
 //  - 扩展 webview.postMessage(...) 同时记进环形缓冲，网页长轮询 /web/api/webviews/<id>/events 后转发给 iframe（电脑上的页面照常收到）
 // 只在扩展主机里生效（node 单测里 require("vscode") 失败，跳过）。
-var OC_WR_WV = globalThis.__ocWrWebviews || (globalThis.__ocWrWebviews = { list: new Map(), hooked: false });
+var OC_WR_WV = globalThis.__ocWrWebviews || (globalThis.__ocWrWebviews = { list: new Map(), hooked: false, activeUntil: 0 });
+const OC_WR_WV_ACTIVE_WINDOW_MS = 90 * 1000;
+const OC_WR_WV_MAX_EVENTS = 120;
+const OC_WR_WV_MAX_BYTES = 6 * 1024 * 1024;
+OC_WR_WV.markActive = () => { OC_WR_WV.activeUntil = Date.now() + OC_WR_WV_ACTIVE_WINDOW_MS; };
+OC_WR_WV.clearBuffers = () => {
+  OC_WR_WV.activeUntil = 0;
+  for (const e of OC_WR_WV.list.values()) {
+    if (e && Array.isArray(e.events)) { e.events.length = 0; e.bytes = 0; }
+  }
+};
 function ocWrWvPush(entry, message2) {
+  entry.seq++;
+  // No active web-remote consumer: skip synchronous JSON.stringify and ring-buffer retention.
+  if (entry.waiters.size === 0 && Date.now() > (OC_WR_WV.activeUntil || 0)) {
+    if (entry.events.length) { entry.events.length = 0; entry.bytes = 0; }
+    return;
+  }
   let size = 0;
   try { size = JSON.stringify(message2)?.length || 0; } catch { return; }
-  if (size > 8 * 1024 * 1024) return;
-  entry.seq++;
+  if (size > OC_WR_WV_MAX_BYTES) return;
   entry.events.push({ seq: entry.seq, m: message2, size });
   entry.bytes += size;
-  while (entry.events.length > 400 || entry.bytes > 24 * 1024 * 1024 && entry.events.length > 1) entry.bytes -= entry.events.shift().size;
+  while (entry.events.length > OC_WR_WV_MAX_EVENTS || (entry.bytes > OC_WR_WV_MAX_BYTES && entry.events.length > 1)) entry.bytes -= entry.events.shift().size;
   for (const w of [...entry.waiters]) { try { w(); } catch {} }
 }
 function ocWrTrackWebview(kind, viewType, holder, webview) {
@@ -2703,6 +2718,7 @@ function ocCreateWebRemoteCore(deps) {
     return wvThemeCache.value;
   }
   async function serveWebviewDoc(request, response, entry, method) {
+    OC_WR_WV.markActive?.();
     if (method !== "GET" && method !== "HEAD") throw new OcWrHttpError(405, "不支持的方法。");
     let html = "";
     try { html = String(entry.webview.html || ""); } catch {}
@@ -2719,6 +2735,7 @@ function ocCreateWebRemoteCore(deps) {
     response.end(method === "HEAD" ? void 0 : body);
   }
   async function apiWebviews(request, response, url2, method, session) {
+    OC_WR_WV.markActive?.();
     const rest = url2.pathname.slice("/web/api/webviews".length);
     if ((rest === "" || rest === "/") && method === "GET") return sendJson(response, 200, { supported: !!deps.webviews, webviews: [...wvList().values()].filter((e) => !e.disposed && visibleWebview(session, e)).map(wvView) });
     const m = /^\/([a-f0-9]{18})\/(post|state|events)$/.exec(rest);
@@ -4233,7 +4250,7 @@ function ocRegisterWebRemote(context, bridge, output2, apiModelProvider) {
       const on = value === true, mode = ocWrMode();
       if (on) { try { accessFor(mode); } catch {} } // hark-web-r3-20261129: 账号文件随开启一起就位
       await context.globalState.update(keyEnabled(mode), on);
-      if (!on) { core.invalidateTunnelSessions(mode); try { fullWeb.dropTunnel(mode); } catch {} } // hark-web-r3-20261129: 完整网页端已打开的连接也立即断开
+      if (!on) { core.invalidateTunnelSessions(mode); try { fullWeb.dropTunnel(mode); } catch {} if (core.sessionCount() === 0) OC_WR_WV.clearBuffers?.(); } // hark-web-r3-20261129: 完整网页端已打开的连接也立即断开
       output2.appendLine(`[web-remote] ${mode}: ${on ? "enabled" : "disabled"}`);
       return state();
     }),
