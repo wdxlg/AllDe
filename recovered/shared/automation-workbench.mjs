@@ -1242,7 +1242,7 @@ export function registerAutomationWorkbench(context,bridge,output){
         for(const s of next)pend.add(s.memberId);
         if(pend.size){collabRelayPending.set(pk,pend);return next;}
         collabRelayPending.delete(pk);
-        if(!isLeader&&(opts.relayDepth||0)<12){
+        if(!isLeader){
           const lead=allMembers.find(x=>x.id===coord);
           if(lead&&lead.enabled&&lead.kind==='api'){
             setTeamBusyState(tid,{memberId:lead.id,nodeId:lead.id,memberIds:[lead.id],members:[{id:lead.id,name:lead.name,task:''}],name:lead.name,channel:ch});
