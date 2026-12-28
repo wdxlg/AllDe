@@ -4,5 +4,6 @@
   "global_proxy": "",
   "browser_mode": "instance",
   "browser_instance": "视频",
-  "browser_open_in_editor": true
+  "browser_open_in_editor": true,
+  "login_states": {}
 }

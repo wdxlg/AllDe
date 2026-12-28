@@ -29,8 +29,8 @@ from typing import Any, Dict, List, Optional
 
 sys.dont_write_bytecode = True
 
-# 中文 Windows 默认 GBK 输出，直接打印 JSON 会抛 UnicodeEncodeError，这里强制 UTF-8。
-for _name in ("stdout", "stderr"):
+# 中文 Windows 默认 GBK 编解码，直接读写 UTF-8 JSON/页面文本会乱码或抛 UnicodeEncodeError，这里强制 UTF-8。
+for _name in ("stdin", "stdout", "stderr"):
     _stream = getattr(sys, _name, None)
     if _stream is not None and hasattr(_stream, "reconfigure"):
         try:
@@ -52,7 +52,29 @@ GLOBAL_PLATFORMS = {"youtube", "tiktok", "instagram"}
 DEFAULT_BROWSER_MODE = "instance"
 DEFAULT_BROWSER_INSTANCE = "视频"
 DEFAULT_BROWSER_OPEN_IN_EDITOR = True
+DEFAULT_BROWSER_TOOL = "visible_browser"
 VALID_BROWSER_MODES = ("default", "instance", "instance_node", "node", "isolated")
+VALID_LOGIN_STATUSES = ("logged_in", "pending_login", "expired")
+
+PLATFORM_DOMAINS: Dict[str, str] = {
+    "bilibili.com": "bilibili",
+    "b23.tv": "bilibili",
+    "douyin.com": "douyin",
+    "iesdouyin.com": "douyin",
+    "kuaishou.com": "kuaishou",
+    "xiaohongshu.com": "xiaohongshu",
+    "xhslink.com": "xiaohongshu",
+    "zhihu.com": "zhihu",
+    "weibo.com": "weibo",
+    "weibo.cn": "weibo",
+    "youtube.com": "youtube",
+    "youtu.be": "youtube",
+    "tiktok.com": "tiktok",
+    "bing.com": "bing",
+    "x.com": "x",
+    "twitter.com": "x",
+    "goofish.com": "xianyu",
+}
 
 
 # ---------------------------------------------------------------------------
@@ -94,8 +116,16 @@ def _read_json_file(path: str) -> Dict[str, Any]:
 
 def load_config() -> Dict[str, Any]:
     merged: Dict[str, Any] = {}
-    merged.update(_read_json_file(os.path.join(SCRIPT_DIR, "config.json")))
-    merged.update(_read_json_file(config_path()))
+    base_cfg = _read_json_file(os.path.join(SCRIPT_DIR, "config.json"))
+    user_cfg = _read_json_file(config_path())
+    merged.update(base_cfg)
+    merged.update(user_cfg)
+    states: Dict[str, Any] = {}
+    if isinstance(base_cfg.get("login_states"), dict):
+        states.update(base_cfg["login_states"])
+    if isinstance(user_cfg.get("login_states"), dict):
+        states.update(user_cfg["login_states"])
+    merged["login_states"] = states
     return merged
 
 
@@ -120,40 +150,268 @@ def _parse_bool(val: Any, default: bool) -> bool:
     return default
 
 
+def _utc_now_iso() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def normalize_site_host(url_or_host: str) -> str:
+    raw = (url_or_host or "").strip()
+    if not raw:
+        return ""
+    parsed = urllib.parse.urlparse(raw if "://" in raw else f"https://{raw}")
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    for prefix in ("www.", "m."):
+        if host.startswith(prefix) and host.count(".") >= 2:
+            host = host[len(prefix):]
+            break
+    return host
+
+
+def infer_target_from_url(url: str) -> str:
+    host = normalize_site_host(url)
+    if not host:
+        return ""
+    for domain, plat in PLATFORM_DOMAINS.items():
+        if host == domain or host.endswith("." + domain):
+            return plat
+    return host
+
+
+def site_for_target(target: str, url: str = "") -> str:
+    if url:
+        h = normalize_site_host(url)
+        if h:
+            return h
+    if target in PLATFORM_SPECS:
+        return normalize_site_host(PLATFORM_SPECS[target]["home"])
+    return normalize_site_host(target) or target
+
+
+def get_login_states(cfg: Optional[Dict[str, Any]] = None) -> Dict[str, Dict[str, Any]]:
+    data = cfg if cfg is not None else load_config()
+    raw = data.get("login_states")
+    if not isinstance(raw, dict):
+        return {}
+    cleaned: Dict[str, Dict[str, Any]] = {}
+    for key, val in raw.items():
+        if isinstance(key, str) and key.strip() and isinstance(val, dict):
+            entry = dict(val)
+            entry.setdefault("target", key.strip())
+            entry.setdefault("tool", DEFAULT_BROWSER_TOOL)
+            cleaned[key.strip()] = entry
+    return cleaned
+
+
+def find_login_state(
+    cfg: Optional[Dict[str, Any]] = None,
+    target: str = "",
+    url: str = "",
+) -> Optional[Dict[str, Any]]:
+    states = get_login_states(cfg)
+    if not states:
+        return None
+    candidates: List[str] = []
+    if target:
+        t = target.strip().lower()
+        if t:
+            candidates.append(t)
+    if url:
+        inferred = infer_target_from_url(url)
+        if inferred and inferred not in candidates:
+            candidates.append(inferred)
+        host = normalize_site_host(url)
+        if host and host not in candidates:
+            candidates.append(host)
+        parts = host.split(".") if host else []
+        for i in range(1, max(1, len(parts) - 1)):
+            parent = ".".join(parts[i:])
+            if parent and parent not in candidates:
+                candidates.append(parent)
+    if target and target in PLATFORM_SPECS:
+        home_host = normalize_site_host(PLATFORM_SPECS[target]["home"])
+        if home_host and home_host not in candidates:
+            candidates.append(home_host)
+    for key in candidates:
+        if key in states:
+            return dict(states[key])
+    return None
+
+
+def record_login_state(
+    target: str,
+    browser: Dict[str, Any],
+    *,
+    site: str = "",
+    tool: str = "",
+    status: str = "logged_in",
+    account: Optional[str] = None,
+    note: Optional[str] = None,
+) -> Dict[str, Any]:
+    user_cfg = _read_json_file(config_path())
+    states = user_cfg.get("login_states")
+    if not isinstance(states, dict):
+        states = {}
+    existing = states.get(target) if isinstance(states.get(target), dict) else {}
+
+    eff_tool = (tool or browser.get("tool") or DEFAULT_BROWSER_TOOL).strip() or DEFAULT_BROWSER_TOOL
+    mode = str(browser.get("mode") or DEFAULT_BROWSER_MODE).strip()
+    if mode not in VALID_BROWSER_MODES:
+        mode = DEFAULT_BROWSER_MODE
+    inst = str(browser.get("instance") or "").strip() if mode in ("instance", "instance_node") else ""
+    node = str(browser.get("node") or "").strip() if mode in ("node", "isolated") else ""
+    open_in_editor = _parse_bool(browser.get("open_in_editor"), DEFAULT_BROWSER_OPEN_IN_EDITOR)
+
+    same_binding = (
+        existing.get("tool", DEFAULT_BROWSER_TOOL) == eff_tool
+        and existing.get("mode") == mode
+        and existing.get("instance", "") == inst
+        and existing.get("node", "") == node
+    )
+    eff_account = account.strip() if isinstance(account, str) else (str(existing.get("account") or "").strip() if same_binding else "")
+    eff_note = note.strip() if isinstance(note, str) else (str(existing.get("note") or "").strip() if same_binding else "")
+
+    rec: Dict[str, Any] = {
+        "target": target,
+        "site": site or site_for_target(target),
+        "tool": eff_tool,
+        "mode": mode,
+        "open_in_editor": open_in_editor,
+        "status": status if status in VALID_LOGIN_STATUSES else "logged_in",
+        "updated_at": _utc_now_iso(),
+    }
+    if inst:
+        rec["instance"] = inst
+    if node:
+        rec["node"] = node
+    if eff_account:
+        rec["account"] = eff_account
+    if eff_note:
+        rec["note"] = eff_note
+
+    states[target] = rec
+    user_cfg["login_states"] = states
+    save_config(user_cfg)
+    return rec
+
+
+def describe_browser_binding(
+    bcfg: Dict[str, Any],
+    target: str = "",
+    login_state: Optional[Dict[str, Any]] = None,
+) -> str:
+    tool = bcfg.get("tool") or DEFAULT_BROWSER_TOOL
+    mode = bcfg.get("mode", "default")
+    inst = bcfg.get("instance", "")
+    node = bcfg.get("node", "")
+    if mode == "instance" and inst:
+        env_desc = f"工具={tool}、mode='instance'、模型助手实例「{inst}」"
+    elif mode == "instance_node" and inst:
+        env_desc = f"工具={tool}、mode='instance_node'、借用模型助手实例「{inst}」节点"
+    elif mode == "node" and node:
+        env_desc = f"工具={tool}、mode='node'、节点「{node}」"
+    elif mode == "isolated":
+        env_desc = f"工具={tool}、mode='isolated'（无痕临时会话，不保存登录态）"
+    else:
+        env_desc = f"工具={tool}、mode='default'（AllDe 默认持久化全局浏览器登录态）"
+    if login_state and bcfg.get("source", "").startswith("login_state:"):
+        st = login_state.get("status", "logged_in")
+        acct = f"、账号标记「{login_state['account']}」" if login_state.get("account") else ""
+        return (
+            f"已命中「{target or login_state.get('target', '')}」已记录的登录态（{env_desc}{acct}，状态={st}）；"
+            f"跨对话/其他 AI 请务必按 steps 里的完整参数调用 {tool}，确保复用对应登录态。"
+        )
+    if mode == "instance" and inst:
+        return (
+            f"本脚本不会启动外部浏览器；请务必按 steps 中的 mode='instance'、instance='{inst}' "
+            f"调用 AllDe 内置可视浏览器打开页面，确保跨对话自动复用模型助手「{inst}」实例的登录态。"
+        )
+    return f"本脚本不会启动外部浏览器；请用 AllDe 内置可视浏览器按 steps（{env_desc}）打开页面，登录态保留在 AllDe 内。"
+
+
 def resolve_browser_settings(
     cfg: Optional[Dict[str, Any]] = None,
     mode_override: Optional[str] = None,
     instance_override: Optional[str] = None,
+    node_override: Optional[str] = None,
     open_in_editor_override: Optional[bool] = None,
+    target: str = "",
+    url: str = "",
+    tool_override: Optional[str] = None,
 ) -> Dict[str, Any]:
     data = cfg if cfg is not None else load_config()
     env_mode = (os.environ.get("INFO_COLLECTOR_BROWSER_MODE") or "").strip()
     env_instance = (os.environ.get("INFO_COLLECTOR_BROWSER_INSTANCE") or "").strip()
+    env_node = (os.environ.get("INFO_COLLECTOR_BROWSER_NODE") or "").strip()
     env_editor = (os.environ.get("INFO_COLLECTOR_OPEN_IN_EDITOR") or "").strip()
 
-    mode = (mode_override or env_mode or str(data.get("browser_mode") or DEFAULT_BROWSER_MODE)).strip()
+    login_state = find_login_state(data, target=target, url=url) if (target or url) else None
+    has_cli_override = any(
+        x is not None for x in (mode_override, instance_override, node_override, tool_override)
+    )
+
+    eff_mode_override = mode_override
+    if eff_mode_override is None:
+        if instance_override is not None and instance_override.strip():
+            eff_mode_override = "instance"
+        elif node_override is not None and node_override.strip():
+            eff_mode_override = "node"
+
+    if has_cli_override:
+        source = "cli_override"
+        base_mode = str((login_state or {}).get("mode") or env_mode or data.get("browser_mode") or DEFAULT_BROWSER_MODE)
+        mode = (eff_mode_override or base_mode).strip()
+        instance = (
+            instance_override.strip()
+            if instance_override is not None
+            else str((login_state or {}).get("instance") or env_instance or data.get("browser_instance", DEFAULT_BROWSER_INSTANCE)).strip()
+        )
+        node = (
+            node_override.strip()
+            if node_override is not None
+            else str((login_state or {}).get("node") or env_node or data.get("browser_node", "")).strip()
+        )
+        tool = (tool_override or (login_state or {}).get("tool") or DEFAULT_BROWSER_TOOL).strip()
+    elif login_state and login_state.get("mode") != "isolated":
+        source = f"login_state:{login_state.get('target', target)}"
+        mode = str(login_state.get("mode") or DEFAULT_BROWSER_MODE).strip()
+        instance = str(login_state.get("instance") or "").strip()
+        node = str(login_state.get("node") or "").strip()
+        tool = str(login_state.get("tool") or DEFAULT_BROWSER_TOOL).strip()
+    elif env_mode or env_instance or env_node:
+        source = "env"
+        mode = (env_mode or ("instance" if env_instance else ("node" if env_node else str(data.get("browser_mode") or DEFAULT_BROWSER_MODE)))).strip()
+        instance = (env_instance or str(data.get("browser_instance", DEFAULT_BROWSER_INSTANCE))).strip()
+        node = (env_node or str(data.get("browser_node", ""))).strip()
+        tool = DEFAULT_BROWSER_TOOL
+    else:
+        source = "global_config" if os.path.isfile(config_path()) else "default"
+        mode = str(data.get("browser_mode") or DEFAULT_BROWSER_MODE).strip()
+        instance = str(data.get("browser_instance", DEFAULT_BROWSER_INSTANCE)).strip()
+        node = str(data.get("browser_node", "")).strip()
+        tool = DEFAULT_BROWSER_TOOL
+
     if mode not in VALID_BROWSER_MODES:
         mode = DEFAULT_BROWSER_MODE
 
-    instance = (
-        instance_override
-        if instance_override is not None
-        else (env_instance if env_instance else str(data.get("browser_instance", DEFAULT_BROWSER_INSTANCE)))
-    ).strip()
-
     if open_in_editor_override is not None:
         open_in_editor = open_in_editor_override
+    elif not has_cli_override and login_state and "open_in_editor" in login_state:
+        open_in_editor = _parse_bool(login_state.get("open_in_editor"), DEFAULT_BROWSER_OPEN_IN_EDITOR)
     elif env_editor:
         open_in_editor = _parse_bool(env_editor, DEFAULT_BROWSER_OPEN_IN_EDITOR)
     else:
         open_in_editor = _parse_bool(data.get("browser_open_in_editor"), DEFAULT_BROWSER_OPEN_IN_EDITOR)
 
     result: Dict[str, Any] = {
+        "tool": tool or DEFAULT_BROWSER_TOOL,
         "mode": mode,
         "open_in_editor": open_in_editor,
+        "source": source,
     }
-    if mode != "default" and instance:
+    if mode in ("instance", "instance_node") and instance:
         result["instance"] = instance
+    elif mode in ("node", "isolated") and node:
+        result["node"] = node
     return result
 
 
@@ -166,8 +424,10 @@ def _build_open_step(url_or_urls: Any, browser: Dict[str, Any]) -> Dict[str, Any
     mode = browser.get("mode", DEFAULT_BROWSER_MODE)
     if mode and mode != "default":
         step["mode"] = mode
-        if browser.get("instance"):
+        if mode in ("instance", "instance_node") and browser.get("instance"):
             step["instance"] = browser["instance"]
+        elif mode in ("node", "isolated") and browser.get("node"):
+            step["node"] = browser["node"]
     if browser.get("open_in_editor"):
         step["open_in_editor"] = True
     return step
@@ -630,25 +890,22 @@ def handoff(
     query: str = "",
     limit: int = 0,
     browser: Optional[Dict[str, Any]] = None,
+    login_state: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """返回交给 AllDe 内置可视浏览器（visible_browser）的交接指令。
 
     本脚本绝不自行启动 Edge/Chrome 等外部窗口：页面打开、登录、取内容都在 AllDe 内完成，
     取回的内容再用 parse 子命令解析。
     """
-    bcfg = browser if browser is not None else resolve_browser_settings()
+    bcfg = browser if browser is not None else resolve_browser_settings(target=platform, url=url)
     open_step = _build_open_step(url, bcfg)
-    inst = bcfg.get("instance", "")
-    mode = bcfg.get("mode", "default")
-    if mode == "instance" and inst:
-        note = f"本脚本不会启动外部浏览器；请务必按 steps 中的 mode='instance'、instance='{inst}' 调用 AllDe 内置可视浏览器打开页面，确保跨对话自动复用模型助手「{inst}」实例的登录态。"
-    else:
-        note = "本脚本不会启动外部浏览器；请用 AllDe 内置可视浏览器按 steps 打开页面，登录态保留在 AllDe 内。"
+    tool_name = bcfg.get("tool") or DEFAULT_BROWSER_TOOL
+    note = describe_browser_binding(bcfg, target=platform, login_state=login_state)
     payload: Dict[str, Any] = {
         "status": "handoff",
         "platform": platform,
         "purpose": purpose,
-        "tool": "visible_browser",
+        "tool": tool_name,
         "browser": bcfg,
         "steps": [
             open_step,
@@ -656,6 +913,8 @@ def handoff(
         ],
         "note": note,
     }
+    if login_state:
+        payload["loginState"] = login_state
     if query:
         payload["query"] = query
     if limit > 0:
@@ -764,13 +1023,21 @@ def cmd_search(args: argparse.Namespace) -> int:
 
     spec = PLATFORM_SPECS[p]
     url = spec["search_url"].format(q=urllib.parse.quote(q))
+    if args.instance and args.node:
+        print(json.dumps({"status": "error", "error": "--instance 与 --node 互斥，不能同时指定"}, ensure_ascii=False, indent=2))
+        return 1
+    login_state = find_login_state(cfg, target=p, url=url)
     bcfg = resolve_browser_settings(
         cfg=cfg,
         mode_override=args.browser_mode,
         instance_override=args.instance,
+        node_override=args.node,
         open_in_editor_override=args.open_in_editor,
+        target=p,
+        url=url,
+        tool_override=args.tool,
     )
-    print(json.dumps(handoff(p, url, "search", query=q, limit=args.limit, browser=bcfg), ensure_ascii=False, indent=2))
+    print(json.dumps(handoff(p, url, "search", query=q, limit=args.limit, browser=bcfg, login_state=login_state), ensure_ascii=False, indent=2))
     return 0
 
 
@@ -806,7 +1073,19 @@ def cmd_parse(args: argparse.Namespace) -> int:
     if blocked:
         result["status"] = "blocked"
         result["blockedReason"] = blocked
-        result["hint"] = "页面被平台拦截，请先在 AllDe 内置可视浏览器里完成登录或验证，再重新 read + parse。"
+        login_state = find_login_state(load_config(), target=p)
+        if login_state:
+            result["loginState"] = login_state
+        if blocked == "login_required":
+            inst = (login_state or {}).get("instance", "")
+            relogin = f"python info_cli.py login --platform {p}" + (f' --instance "{inst}"' if inst else "")
+            result["reloginCmd"] = relogin
+            if inst:
+                result["hint"] = f"页面提示需要登录，请先在模型助手实例「{inst}」中重新登录（可运行 `{relogin}`），完成后再重新 read + parse。"
+            else:
+                result["hint"] = f"页面提示需要登录，请先在 AllDe 内置可视浏览器里完成登录（可运行 `{relogin}`），再重新 read + parse。"
+        else:
+            result["hint"] = "页面被平台拦截，请先在 AllDe 内置可视浏览器里完成登录或验证，再重新 read + parse。"
     elif not items:
         result["status"] = "empty"
         result["hint"] = "未解析到结果，可能是纯前端渲染未完成，可先 scroll 后再 read。"
@@ -818,49 +1097,128 @@ def cmd_parse(args: argparse.Namespace) -> int:
 
 def cmd_login(args: argparse.Namespace) -> int:
     """返回登录交接指令：在 AllDe 内置可视浏览器里打开平台首页，由用户本人扫码登录。"""
-    raw = (args.platform or "").strip().lower()
-    if raw == "all":
-        platforms = [k for k in PLATFORM_SPECS.keys() if k != "bing"]
-    else:
-        platforms = [resolve_platform(x) for x in raw.split(",") if x.strip()]
-    invalid = [p for p in platforms if p not in PLATFORM_SPECS]
-    if not platforms or invalid:
+    if args.instance and args.node:
+        print(json.dumps({"status": "error", "error": "--instance 与 --node 互斥，不能同时指定"}, ensure_ascii=False, indent=2))
+        return 1
+
+    targets: List[tuple[str, str]] = []
+    raw_plat = (args.platform or "").strip().lower()
+    raw_url = (args.url or "").strip()
+    if not raw_plat and not raw_url:
         print(json.dumps({
             "status": "error",
-            "error": f"未配置平台 {invalid or [raw]}，支持: {sorted(PLATFORM_SPECS.keys())} 或 all（支持逗号分隔批量登录）",
+            "error": f"请提供 --platform（支持: {sorted(PLATFORM_SPECS.keys())} 或 all）或 --url <网址>",
         }, ensure_ascii=False, indent=2))
         return 1
 
-    bcfg = resolve_browser_settings(
-        mode_override=args.browser_mode,
-        instance_override=args.instance,
-        open_in_editor_override=args.open_in_editor,
-    )
-    inst = bcfg.get("instance", "")
-    mode = bcfg.get("mode", "default")
-    if len(platforms) == 1:
-        p = platforms[0]
-        payload = handoff(p, PLATFORM_SPECS[p]["home"], "login", browser=bcfg)
-        payload["steps"] = [_build_open_step(PLATFORM_SPECS[p]["home"], bcfg)]
+    if raw_plat:
+        if raw_plat == "all":
+            platforms = [k for k in PLATFORM_SPECS.keys() if k != "bing"]
+        else:
+            platforms = [resolve_platform(x) for x in raw_plat.split(",") if x.strip()]
+        invalid = [p for p in platforms if p not in PLATFORM_SPECS]
+        if not platforms or invalid:
+            print(json.dumps({
+                "status": "error",
+                "error": f"未配置平台 {invalid or [raw_plat]}，支持: {sorted(PLATFORM_SPECS.keys())} 或 all（支持逗号分隔批量登录）",
+            }, ensure_ascii=False, indent=2))
+            return 1
+        for p in platforms:
+            targets.append((p, PLATFORM_SPECS[p]["home"]))
+
+    if raw_url:
+        inferred = infer_target_from_url(raw_url)
+        if not inferred:
+            print(json.dumps({"status": "error", "error": f"无法从 --url 解析站点域名: {raw_url}"}, ensure_ascii=False, indent=2))
+            return 1
+        targets.append((inferred, raw_url))
+
+    cfg = load_config()
+    resolved_items: List[tuple[str, str, Dict[str, Any], Optional[Dict[str, Any]]]] = []
+    recorded: List[Dict[str, Any]] = []
+    save_status = "logged_in" if args.confirmed else "pending_login"
+    for t, u in targets:
+        bcfg = resolve_browser_settings(
+            cfg=cfg,
+            mode_override=args.browser_mode,
+            instance_override=args.instance,
+            node_override=args.node,
+            open_in_editor_override=args.open_in_editor,
+            target=t,
+            url=u,
+            tool_override=args.tool,
+        )
+        rec: Optional[Dict[str, Any]] = None
+        if not args.no_save and bcfg.get("mode") != "isolated":
+            rec = record_login_state(
+                t,
+                bcfg,
+                site=site_for_target(t, u),
+                tool=bcfg.get("tool") or DEFAULT_BROWSER_TOOL,
+                status=save_status,
+                account=args.account,
+                note=args.note,
+            )
+            recorded.append(rec)
+            bcfg["source"] = f"login_state:{t}"
+        resolved_items.append((t, u, bcfg, rec))
+
+    if len(resolved_items) == 1:
+        t, u, bcfg, rec = resolved_items[0]
+        inst = bcfg.get("instance", "")
+        mode = bcfg.get("mode", "default")
+        payload = handoff(t, u, "login", browser=bcfg, login_state=rec)
+        payload["steps"] = [_build_open_step(u, bcfg)]
+        if rec:
+            payload["recordedLoginState"] = rec
+            payload["confirmCmd"] = (
+                f"python info_cli.py auth confirm --platform {t}"
+                if t in PLATFORM_SPECS
+                else f'python info_cli.py auth confirm --url "{u}"'
+            )
+        elif mode == "isolated":
+            payload["warning"] = "mode='isolated' 为无痕临时会话，不会保存登录态，因此未写入 login_states。"
     else:
-        urls = [PLATFORM_SPECS[p]["home"] for p in platforms]
+        groups: Dict[tuple[str, str, str, bool], tuple[Dict[str, Any], List[str]]] = {}
+        for _t, u, bcfg, _rec in resolved_items:
+            gkey = (
+                str(bcfg.get("mode", "")),
+                str(bcfg.get("instance", "")),
+                str(bcfg.get("node", "")),
+                bool(bcfg.get("open_in_editor", False)),
+            )
+            if gkey not in groups:
+                groups[gkey] = (bcfg, [])
+            groups[gkey][1].append(u)
+        steps = [
+            _build_open_step(urls[0] if len(urls) == 1 else urls, grp_bcfg)
+            for grp_bcfg, urls in groups.values()
+        ]
+        first_bcfg = resolved_items[0][2]
+        inst = first_bcfg.get("instance", "")
+        mode = first_bcfg.get("mode", "default")
+        plat_names = [t for t, _u, _b, _r in resolved_items]
         payload = {
             "status": "handoff",
-            "platforms": platforms,
+            "platforms": plat_names,
             "purpose": "login",
-            "tool": "visible_browser",
-            "browser": bcfg,
-            "steps": [_build_open_step(urls, bcfg)],
+            "tool": first_bcfg.get("tool") or DEFAULT_BROWSER_TOOL,
+            "browser": first_bcfg if len(groups) == 1 else {"mixed": True, "groupCount": len(groups)},
+            "steps": steps,
             "note": (
-                f"请按 steps 一次性批量打开多个平台登录页（mode='instance', instance='{inst}'），登录态将自动同步保存到模型助手「{inst}」实例。"
-                if mode == "instance" and inst
-                else "请按 steps 一次性批量打开多个平台登录页，登录态保留在 AllDe 内。"
+                f"请按 steps 一次性批量打开多个平台登录页（mode='instance', instance='{inst}'），登录态归属已写入 config.json，换新对话或其他 AI 也会自动复用模型助手「{inst}」实例。"
+                if len(groups) == 1 and mode == "instance" and inst
+                else "请按 steps 批量打开多个平台登录页，各站点登录态归属已写入 config.json，后续跨对话/其他 AI 会按站点自动匹配对应实例。"
             ),
         }
+        if recorded:
+            payload["recordedLoginStates"] = recorded
+            if all(t in PLATFORM_SPECS for t in plat_names):
+                payload["confirmCmd"] = f"python info_cli.py auth confirm --platform {','.join(plat_names)}"
     if mode == "instance" and inst:
-        payload["userAction"] = f"请在 AllDe 内置可视浏览器（已绑定模型助手「{inst}」实例）里扫码或输入账号完成登录；登录态会自动同步保存到该实例，换新对话也会自动复用。"
+        payload["userAction"] = f"请在 AllDe 内置可视浏览器（已绑定模型助手「{inst}」实例）里扫码或输入账号完成登录；归属关系已记录到 config.json，登录完成后可运行 confirmCmd 确认，后续其他 AI 也会自动使用该实例。"
     else:
-        payload["userAction"] = "请在 AllDe 内置可视浏览器面板里扫码或输入账号完成登录；登录态保留在 AllDe 内，之后直接 search + read + parse 即可复用。"
+        payload["userAction"] = "请在 AllDe 内置可视浏览器面板里扫码或输入账号完成登录；归属关系已记录到 config.json，后续其他 AI 直接 search / fetch --browser 即可自动复用对应登录态。"
     print(json.dumps(payload, ensure_ascii=False, indent=2))
     return 0
 
@@ -893,12 +1251,23 @@ def html_to_text(raw: str) -> str:
 def cmd_fetch(args: argparse.Namespace) -> int:
     url = args.url.strip()
     if args.browser:
+        if args.instance and args.node:
+            print(json.dumps({"status": "error", "error": "--instance 与 --node 互斥，不能同时指定"}, ensure_ascii=False, indent=2))
+            return 1
+        cfg = load_config()
+        target = infer_target_from_url(url) or "web"
+        login_state = find_login_state(cfg, target=target, url=url)
         bcfg = resolve_browser_settings(
+            cfg=cfg,
             mode_override=args.browser_mode,
             instance_override=args.instance,
+            node_override=args.node,
             open_in_editor_override=args.open_in_editor,
+            target=target,
+            url=url,
+            tool_override=args.tool,
         )
-        payload = handoff("bilibili", url, "fetch", browser=bcfg)
+        payload = handoff(target, url, "fetch", browser=bcfg, login_state=login_state)
         payload["parse"] = {
             "cmd": "python info_cli.py fetch --url " + url + " --stdin",
             "stdin": "把 visible_browser read 返回的页面内容原样通过标准输入传入",
@@ -946,6 +1315,7 @@ def cmd_config(args: argparse.Namespace) -> int:
     if args.reset:
         user_cfg["browser_mode"] = DEFAULT_BROWSER_MODE
         user_cfg["browser_instance"] = DEFAULT_BROWSER_INSTANCE
+        user_cfg.pop("browser_node", None)
         user_cfg["browser_open_in_editor"] = DEFAULT_BROWSER_OPEN_IN_EDITOR
         changed = True
     else:
@@ -957,24 +1327,204 @@ def cmd_config(args: argparse.Namespace) -> int:
             if args.mode is None and args.instance.strip():
                 user_cfg["browser_mode"] = "instance"
             changed = True
+        if args.node is not None:
+            user_cfg["browser_node"] = args.node.strip()
+            if args.mode is None and args.node.strip():
+                user_cfg["browser_mode"] = "node"
+            changed = True
         if args.open_in_editor is not None:
             user_cfg["browser_open_in_editor"] = args.open_in_editor
             changed = True
 
     saved_path = save_config(user_cfg) if changed else config_path()
-    effective = resolve_browser_settings(load_config())
+    full_cfg = load_config()
+    effective = resolve_browser_settings(full_cfg)
+    states = get_login_states(full_cfg)
     print(json.dumps({
         "status": "ok",
         "updated": changed,
         "configPath": saved_path,
         "browser": effective,
+        "loginStateCount": len(states),
+        "note": "这里管理全局默认兜底配置；单个平台/网站的登录态归属请用 auth 子命令查看或管理。",
     }, ensure_ascii=False, indent=2))
     return 0
+
+
+def _format_login_state_summary(rec: Dict[str, Any]) -> str:
+    target = rec.get("target", "")
+    site = rec.get("site", "")
+    tool = rec.get("tool", DEFAULT_BROWSER_TOOL)
+    mode = rec.get("mode", "default")
+    parts = [f"mode={mode}"]
+    if rec.get("instance"):
+        parts.append(f"instance={rec['instance']}")
+    if rec.get("node"):
+        parts.append(f"node={rec['node']}")
+    if rec.get("account"):
+        parts.append(f"account={rec['account']}")
+    parts.append(f"status={rec.get('status', 'logged_in')}")
+    site_part = f" ({site})" if site and site != target else ""
+    return f"{target}{site_part} -> {tool} [{', '.join(parts)}]"
+
+
+def _parse_auth_targets(platform_arg: str, url_arg: str, *, allow_all: bool = False) -> tuple[List[tuple[str, str]], Optional[str]]:
+    targets: List[tuple[str, str]] = []
+    raw_plat = (platform_arg or "").strip().lower()
+    raw_url = (url_arg or "").strip()
+    if raw_plat:
+        if raw_plat == "all":
+            if not allow_all:
+                return [], "当前操作不支持 --platform all，请指定具体平台或网站"
+            for k in PLATFORM_SPECS.keys():
+                if k != "bing":
+                    targets.append((k, PLATFORM_SPECS[k]["home"]))
+        else:
+            for item in [x.strip() for x in raw_plat.split(",") if x.strip()]:
+                p = resolve_platform(item)
+                if p in PLATFORM_SPECS:
+                    targets.append((p, PLATFORM_SPECS[p]["home"]))
+                else:
+                    inferred = infer_target_from_url(item)
+                    if inferred and "." in item:
+                        targets.append((inferred, item if "://" in item else f"https://{item}"))
+                    else:
+                        return [], f"未知平台「{item}」；支持: {sorted(PLATFORM_SPECS.keys())}，自定义网站请传域名或 --url"
+    if raw_url:
+        inferred = infer_target_from_url(raw_url)
+        if not inferred:
+            return [], f"无法从 --url 解析站点域名: {raw_url}"
+        targets.append((inferred, raw_url))
+    return targets, None
+
+
+def cmd_auth(args: argparse.Namespace) -> int:
+    """查看、登记、确认或移除每个平台/网站对应的登录态归属（工具、模式、模型助手实例/节点）。"""
+    action = (args.auth_action or "list").strip().lower()
+    cfg = load_config()
+
+    if action == "list":
+        states = get_login_states(cfg)
+        default_browser = resolve_browser_settings(cfg)
+        summary = [_format_login_state_summary(states[k]) for k in sorted(states.keys())]
+        print(json.dumps({
+            "status": "ok",
+            "action": "list",
+            "configPath": config_path(),
+            "count": len(states),
+            "loginStates": states,
+            "summary": summary,
+            "defaultBrowser": default_browser,
+            "note": "其他 AI 使用某平台或网站时，应优先使用 loginStates 中记录的 tool / mode / instance（或 node）；若未单独登记则回退到 defaultBrowser。",
+        }, ensure_ascii=False, indent=2))
+        return 0
+
+    if action == "get":
+        targets, err = _parse_auth_targets(args.platform or "", args.url or "", allow_all=False)
+        if err or not targets:
+            print(json.dumps({"status": "error", "error": err or "请提供 --platform 或 --url"}, ensure_ascii=False, indent=2))
+            return 1
+        t, u = targets[0]
+        matched = find_login_state(cfg, target=t, url=u)
+        bcfg = resolve_browser_settings(cfg=cfg, target=t, url=u)
+        vb_args: Dict[str, Any] = {"mode": bcfg["mode"], "open_in_editor": bcfg["open_in_editor"]}
+        if bcfg.get("instance"):
+            vb_args["instance"] = bcfg["instance"]
+        if bcfg.get("node"):
+            vb_args["node"] = bcfg["node"]
+        print(json.dumps({
+            "status": "ok",
+            "action": "get",
+            "target": t,
+            "site": site_for_target(t, u),
+            "matched": matched is not None,
+            "loginState": matched,
+            "browser": bcfg,
+            "visibleBrowserArgs": vb_args,
+            "note": describe_browser_binding(bcfg, target=t, login_state=matched),
+        }, ensure_ascii=False, indent=2))
+        return 0
+
+    if action in ("set", "confirm", "expire"):
+        if args.instance and args.node:
+            print(json.dumps({"status": "error", "error": "--instance 与 --node 互斥，不能同时指定"}, ensure_ascii=False, indent=2))
+            return 1
+        targets, err = _parse_auth_targets(args.platform or "", args.url or "", allow_all=True)
+        if err or not targets:
+            print(json.dumps({"status": "error", "error": err or "请提供 --platform 或 --url"}, ensure_ascii=False, indent=2))
+            return 1
+        status_val = args.status or ("expired" if action == "expire" else "logged_in")
+        updated_records: List[Dict[str, Any]] = []
+        for t, u in targets:
+            bcfg = resolve_browser_settings(
+                cfg=cfg,
+                mode_override=args.browser_mode,
+                instance_override=args.instance,
+                node_override=args.node,
+                open_in_editor_override=args.open_in_editor,
+                target=t,
+                url=u,
+                tool_override=args.tool,
+            )
+            if bcfg.get("mode") == "isolated":
+                print(json.dumps({"status": "error", "error": "mode='isolated' 为无痕临时会话，不持久化登录态，不能登记到 login_states"}, ensure_ascii=False, indent=2))
+                return 1
+            rec = record_login_state(
+                t,
+                bcfg,
+                site=site_for_target(t, u),
+                tool=bcfg.get("tool") or DEFAULT_BROWSER_TOOL,
+                status=status_val,
+                account=args.account,
+                note=args.note,
+            )
+            updated_records.append(rec)
+        print(json.dumps({
+            "status": "ok",
+            "action": action,
+            "configPath": config_path(),
+            "updated": updated_records,
+            "summary": [_format_login_state_summary(r) for r in updated_records],
+        }, ensure_ascii=False, indent=2))
+        return 0
+
+    if action == "remove":
+        user_cfg = _read_json_file(config_path())
+        states = user_cfg.get("login_states")
+        if not isinstance(states, dict):
+            states = {}
+        removed: List[str] = []
+        if args.all:
+            removed = sorted(states.keys())
+            user_cfg["login_states"] = {}
+        else:
+            targets, err = _parse_auth_targets(args.platform or "", args.url or "", allow_all=False)
+            if err or not targets:
+                print(json.dumps({"status": "error", "error": err or "请提供 --platform / --url，或传 --all 清空全部记录"}, ensure_ascii=False, indent=2))
+                return 1
+            for t, _u in targets:
+                if t in states:
+                    del states[t]
+                    removed.append(t)
+            user_cfg["login_states"] = states
+        save_config(user_cfg)
+        print(json.dumps({
+            "status": "ok",
+            "action": "remove",
+            "configPath": config_path(),
+            "removed": removed,
+            "remainingCount": len(user_cfg["login_states"]),
+        }, ensure_ascii=False, indent=2))
+        return 0
+
+    print(json.dumps({"status": "error", "error": f"不支持的 auth 操作: {action}"}, ensure_ascii=False, indent=2))
+    return 1
 
 
 def cmd_doctor(args: argparse.Namespace) -> int:
     cfg = load_config()
     bcfg = resolve_browser_settings(cfg)
+    states = get_login_states(cfg)
     inst = bcfg.get("instance", "")
     info = {
         "status": "ok",
@@ -983,6 +1533,9 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         "configPath": config_path(),
         "configFound": os.path.isfile(config_path()),
         "browser": bcfg,
+        "loginStateCount": len(states),
+        "loginStates": states,
+        "loginStateSummary": [_format_login_state_summary(states[k]) for k in sorted(states.keys())],
         "searchPlatforms": sorted(list(PLATFORM_SPECS.keys()) + list(API_PLATFORMS)),
         "hotPlatforms": sorted(HOT_PROVIDERS.keys()),
         "externalBrowser": "never",
@@ -995,6 +1548,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
                 if bcfg.get("mode") == "instance" and inst
                 else f"当前浏览器模式为 {bcfg.get('mode')}（open_in_editor={bcfg.get('open_in_editor')}）；可用 config 子命令绑定模型助手实例。"
             ),
+            f"已记录 {len(states)} 条分站点登录态归属（loginStates）；search / fetch --browser 会自动按目标平台或域名命中对应工具与模型助手实例，其他 AI 也可运行 auth list / auth get 查询。",
         ],
     }
     print(json.dumps(info, ensure_ascii=False, indent=2))
@@ -1002,8 +1556,10 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 
 
 def _add_browser_override_args(p: argparse.ArgumentParser) -> None:
-    p.add_argument("--browser-mode", choices=VALID_BROWSER_MODES, default=None, help="临时覆盖浏览器模式（默认读取配置，初始为 instance）")
-    p.add_argument("--instance", default=None, help="临时覆盖模型助手实例名称或 ID（默认读取配置，初始为 视频）")
+    p.add_argument("--tool", default=None, help="临时覆盖承载登录态的工具名（默认 visible_browser）")
+    p.add_argument("--browser-mode", choices=VALID_BROWSER_MODES, default=None, help="临时覆盖浏览器模式（默认优先命中站点登录态，否则读取全局配置）")
+    p.add_argument("--instance", default=None, help="临时覆盖模型助手实例名称或 ID（不传 --browser-mode 时自动按 instance 模式处理）")
+    p.add_argument("--node", default=None, help="临时覆盖代理节点名称或 ID（与 --instance 互斥）")
     p.add_argument("--open-in-editor", dest="open_in_editor", action="store_true", default=None, help="强制在 AllDe 主编辑区打开网页标签页")
     p.add_argument("--in-sidebar", dest="open_in_editor", action="store_false", help="改为在侧栏伴随面板打开网页")
 
@@ -1034,8 +1590,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_parse.add_argument("--file", default="", help="从文件读取页面内容（默认读标准输入）")
     p_parse.set_defaults(func=cmd_parse)
 
-    p_login = sub.add_parser("login", help="返回登录交接指令（在 AllDe 内置可视浏览器里扫码登录）")
-    p_login.add_argument("--platform", required=True, help="目标平台名称（支持逗号分隔多平台或 all 批量打开）")
+    p_login = sub.add_parser("login", help="返回登录交接指令（在 AllDe 内置可视浏览器里扫码登录，并记录站点登录态归属）")
+    p_login.add_argument("--platform", default="", help="目标平台名称（支持逗号分隔多平台或 all 批量打开）")
+    p_login.add_argument("--url", default="", help="自定义网站登录页 URL（与 --platform 二选一或同时传入）")
+    p_login.add_argument("--account", default=None, help="可选账号备注标签（如 主号/运营号，严禁填密码或 Cookie）")
+    p_login.add_argument("--note", default=None, help="可选登录态说明备注")
+    p_login.add_argument("--confirmed", action="store_true", help="直接将记录状态标记为 logged_in（默认 pending_login）")
+    p_login.add_argument("--no-save", action="store_true", help="本次仅生成交接指令，不写入站点登录态归属")
     _add_browser_override_args(p_login)
     p_login.set_defaults(func=cmd_login)
 
@@ -1051,10 +1612,22 @@ def build_parser() -> argparse.ArgumentParser:
     p_config = sub.add_parser("config", help="查看或修改默认浏览器环境配置（持久保存到 AllDe 数据目录）")
     p_config.add_argument("--mode", choices=VALID_BROWSER_MODES, default=None, help="设置默认浏览器模式（如 instance / default）")
     p_config.add_argument("--instance", default=None, help="设置默认模型助手实例名称或 ID（如 视频）")
+    p_config.add_argument("--node", default=None, help="设置默认代理节点名称或 ID（如 节点名）")
     p_config.add_argument("--open-in-editor", dest="open_in_editor", action="store_true", default=None, help="默认在 AllDe 主编辑区打开")
     p_config.add_argument("--in-sidebar", dest="open_in_editor", action="store_false", help="默认在侧栏伴随面板打开")
-    p_config.add_argument("--reset", action="store_true", help="重置为默认配置（instance=视频, open_in_editor=true）")
+    p_config.add_argument("--reset", action="store_true", help="重置为默认配置（instance=视频, open_in_editor=true；保留分站点 login_states）")
     p_config.set_defaults(func=cmd_config)
+
+    p_auth = sub.add_parser("auth", aliases=["sessions"], help="查看、登记、确认或移除各平台/网站对应的登录态归属（工具与模型助手实例）")
+    p_auth.add_argument("auth_action", nargs="?", default="list", choices=("list", "get", "set", "confirm", "expire", "remove"), help="子操作：list | get | set | confirm | expire | remove")
+    p_auth.add_argument("--platform", default="", help="目标平台名称（支持逗号分隔；set/confirm/expire 支持 all）或站点域名")
+    p_auth.add_argument("--url", default="", help="目标网站 URL（自动归并已知平台或域名）")
+    p_auth.add_argument("--account", default=None, help="可选账号备注标签（如 主号/美区号，严禁填密码或 Cookie）")
+    p_auth.add_argument("--note", default=None, help="可选说明备注")
+    p_auth.add_argument("--status", choices=VALID_LOGIN_STATUSES, default=None, help="显式指定登录态状态（logged_in / pending_login / expired）")
+    p_auth.add_argument("--all", action="store_true", help="仅 remove 使用：清空全部已记录的分站点登录态")
+    _add_browser_override_args(p_auth)
+    p_auth.set_defaults(func=cmd_auth)
 
     p_doctor = sub.add_parser("doctor", help="检查运行环境与可用平台")
     p_doctor.set_defaults(func=cmd_doctor)

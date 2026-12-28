@@ -19,6 +19,7 @@
 6. **修复缺陷**：响应体 gzip/deflate 自动解压；百度热榜嵌套 `content` 解析与 pc 接口优先；未配置平台直接报错而非静默退回 Bing；网络异常与 429 重试后转 JSON error；中文 Windows 下强制 UTF-8 输出。
 7. **正文去噪**：静态提取剔除脚本/样式/导航/页脚并优先取 `<article>` / `<main>`。
 8. **跨对话实例绑定**：默认绑定模型助手「视频」实例（`mode="instance"`、`instance="视频"`、`open_in_editor=true`），所有交接指令自动携带这些参数，确保换新对话也能直接复用已保存的平台账号；新增 `config` 子命令将绑定配置持久化到 `%ALLDE_DATA_ROOT%/info-collector/config.json`，并支持 `login --platform a,b,c / all` 批量在主编辑区打开登录页。
+9. **分站点登录态归属台账（跨 AI 共享）**：在 `config.json` 新增 `login_states` 映射表，按平台或网站域名持久化记录承载登录态的工具（`tool`，默认 `visible_browser`）、浏览器模式（`mode`）、模型助手实例（`instance`）或节点（`node`）、主区打开偏好、账号备注与登录状态（不存 Cookie/密码）；`login` 支持 `--url` 并在交接时自动写入归属、`search` 与 `fetch --browser` 按目标平台/域名自动命中对应实例并在 `handoff` 中输出 `loginState`、`parse` 在 `login_required` 时回显对应实例与 `reloginCmd`；新增 `auth`（别名 `sessions`）子命令（`list`/`get`/`set`/`confirm`/`expire`/`remove`）并在 `doctor` 中展示完整归属台账，确保任一 AI 对话都能准确复用指定模型助手实例。
 
 ## 依赖与限制
 

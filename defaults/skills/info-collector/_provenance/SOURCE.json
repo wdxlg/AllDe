@@ -15,7 +15,8 @@
     "Rewritten as a self-contained script under defaults/skills/info-collector/scripts, removing the E:/video-publisher runtime, platforms.base module and external venv dependency.",
     "Added per-platform result/title/link selectors, block detection, login and doctor subcommands.",
     "Fixed gzip/deflate decoding, Baidu hot-list nested parsing, silent Bing fallback, unhandled network errors and GBK stdout encoding.",
-    "Added main-text extraction that strips navigation noise and prefers article/main containers."
+    "Added main-text extraction that strips navigation noise and prefers article/main containers.",
+    "Added per-platform/per-site login_states registry (tool, browser mode, model-assistant instance/node, status) with auth subcommand, automatic login recording, and cross-AI resolution in search/fetch/parse/doctor."
   ],
   "additionalSources": [],
   "upstreamFiles": [
