@@ -37213,8 +37213,8 @@
     },
     {
       "path": "skills/info-collector/ALLDE-NOTES.md",
-      "bytes": 3143,
-      "sha256": "e228e1a898f000497b1b7817668ae5d5e048af1b8f203abefa157fd53f441e10"
+      "bytes": 3315,
+      "sha256": "35b62121fcfac3cab2a910d43f877598e422f0e50260d844d883316673737fbc"
     },
     {
       "path": "skills/info-collector/LICENSE.txt",
@@ -37233,13 +37233,13 @@
     },
     {
       "path": "skills/info-collector/scripts/info_cli.py",
-      "bytes": 38259,
-      "sha256": "a5adc9845bfab8a25e4f5d5e5219cd13c4e4dbad446f1c0411d4133e1e674940"
+      "bytes": 34828,
+      "sha256": "390bb643d9546266798e466b91121c9d967b0710f8c2be06ec388d8c44fa92f7"
     },
     {
       "path": "skills/info-collector/SKILL.md",
-      "bytes": 5119,
-      "sha256": "cedcc432f3998c700186f8d64249c9ecf042cbbd10e41d97b3c346f726f0192f"
+      "bytes": 6107,
+      "sha256": "b3f5dc11d0ec346c876f444f5d1110fb03b84b3bb0595becb390d82b6979d33c"
     },
     {
       "path": "skills/jupyter-notebook/_provenance/SKILL.upstream.md",

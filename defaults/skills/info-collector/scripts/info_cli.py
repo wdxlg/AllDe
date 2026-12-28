@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""info_cli.py - 多平台实时热榜聚合 + 指定平台关键词搜索 + 网页正文提取 + 登录态维护。
+"""info_cli.py - 多平台实时热榜聚合 + 指定平台关键词搜索 + 网页正文提取。
 
-自包含实现，不依赖任何外部项目目录：
-  - 热榜 / GitHub / HackerNews 搜索 / 静态网页提取：仅用 Python 标准库走 HTTP
-  - 社交平台站内搜索 / 动态网页提取：Playwright + 本机 Microsoft Edge（持久化登录态）
+只用 Python 标准库，自包含，不依赖任何外部项目目录。
+本脚本**永远不会**在用户桌面上拉起 Edge / Chrome 等外部浏览器窗口：
+  - 热榜 / GitHub / HackerNews 搜索 / 静态网页提取：直接走 HTTP
+  - 社交平台站内搜索 / 动态页：只输出「交接指令」，由 AllDe 内置可视浏览器
+    （visible_browser 工具）打开页面并读回内容，再交给本脚本的 parse 子命令解析。
 
-登录态与配置统一放在 AllDe 数据目录下：
+配置统一放在 AllDe 数据目录下：
   %ALLDE_DATA_ROOT%/info-collector/  或  %LOCALAPPDATA%/AllDe/Data/info-collector/
 可用环境变量 INFO_COLLECTOR_HOME 覆盖。
 """
@@ -47,14 +49,6 @@ USER_AGENT = (
 CN_PLATFORMS = {"bilibili", "douyin", "kuaishou", "xiaohongshu", "zhihu", "weibo"}
 GLOBAL_PLATFORMS = {"youtube", "tiktok", "instagram"}
 
-EDGE_CANDIDATES = [
-    r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
-    r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
-    "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-    "/usr/bin/microsoft-edge",
-    "/usr/bin/microsoft-edge-stable",
-]
-
 
 # ---------------------------------------------------------------------------
 # 运行目录与配置
@@ -87,23 +81,6 @@ def load_config() -> Dict[str, Any]:
             except Exception:
                 return {}
     return {}
-
-
-def profile_dir(account: str, platform: str) -> str:
-    group = "global" if platform in GLOBAL_PLATFORMS else "cn"
-    path = os.path.join(home_dir(), "profiles", f"{account}_{group}")
-    os.makedirs(path, exist_ok=True)
-    return path
-
-
-def find_edge(cfg: Dict[str, Any]) -> str:
-    configured = (cfg.get("edge_executable") or "").strip()
-    if configured and os.path.isfile(configured):
-        return configured
-    for candidate in EDGE_CANDIDATES:
-        if os.path.isfile(candidate):
-            return candidate
-    return ""
 
 
 # ---------------------------------------------------------------------------
@@ -516,56 +493,6 @@ BLOCK_SIGNALS = [
     ("rate_limited", ["40362", "请求存在异常", "too many requests", "rate limit"]),
 ]
 
-EXTRACT_JS = r"""
-(cfg) => {
-  const out = [];
-  const seen = new Set();
-  const clean = (s) => (s || '').replace(/\s+/g, ' ').trim();
-  const patterns = (cfg.linkPatterns || []).map(p => new RegExp(p, 'i'));
-  const allowed = (url) => !patterns.length || patterns.some(p => p.test(url));
-  const push = (title, url, source) => {
-    if (!url || !/^https?:/i.test(url) || seen.has(url) || !allowed(url)) return;
-    seen.add(url);
-    out.push({ title: clean(title).slice(0, 200), url: url, source: source });
-  };
-  const pickTitle = (root, a) => {
-    for (const sel of (cfg.titleSelectors || [])) {
-      const el = root.querySelector(sel);
-      if (el) {
-        const t = clean(el.getAttribute('title') || el.textContent);
-        if (t && t.length >= 4) return t;
-      }
-    }
-    return clean(a.getAttribute('title') || a.textContent || '');
-  };
-  for (const sel of (cfg.itemSelectors || [])) {
-    for (const root of document.querySelectorAll(sel)) {
-      const a = root.matches('a[href]') ? root : root.querySelector('a[href]');
-      if (!a) continue;
-      push(pickTitle(root, a), a.href, sel);
-      if (out.length >= cfg.limit) break;
-    }
-    if (out.length >= cfg.limit) break;
-  }
-  if (out.length < cfg.limit) {
-    for (const a of document.querySelectorAll('a[href]')) {
-      const t = clean(a.getAttribute('title') || a.textContent || '');
-      if (t.length < 6) continue;
-      push(t, a.href, 'anchor');
-      if (out.length >= cfg.limit) break;
-    }
-  }
-  const body = document.body ? document.body.innerText : '';
-  return {
-    items: out,
-    pageTitle: document.title || '',
-    url: location.href,
-    textSnippet: clean(body).slice(0, 2500),
-  };
-}
-"""
-
-
 def detect_block(page_title: str, url: str, text: str) -> Optional[str]:
     blob = f"{page_title}\n{url}\n{text}".lower()
     for reason, needles in BLOCK_SIGNALS:
@@ -574,101 +501,72 @@ def detect_block(page_title: str, url: str, text: str) -> Optional[str]:
     return None
 
 
-def launch_edge(pw: Any, cfg: Dict[str, Any], account: str, platform: str, headless: bool, proxy_override: Optional[str]):
-    kwargs: Dict[str, Any] = {
-        "user_data_dir": profile_dir(account, platform),
-        "headless": headless,
-        "viewport": {"width": 1440, "height": 900},
-        "args": [
-            "--disable-blink-features=AutomationControlled",
-            "--no-default-browser-check",
-            "--no-first-run",
+def handoff(platform: str, url: str, purpose: str, query: str = "", limit: int = 0) -> Dict[str, Any]:
+    """返回交给 AllDe 内置可视浏览器（visible_browser）的交接指令。
+
+    本脚本绝不自行启动 Edge/Chrome 等外部窗口：页面打开、登录、取内容都在 AllDe 内完成，
+    取回的内容再用 parse 子命令解析。
+    """
+    payload: Dict[str, Any] = {
+        "status": "handoff",
+        "platform": platform,
+        "purpose": purpose,
+        "tool": "visible_browser",
+        "steps": [
+            {"action": "open", "url": url},
+            {"action": "read"},
         ],
+        "note": "本脚本不会启动外部浏览器；请用 AllDe 内置可视浏览器打开页面，登录态保留在 AllDe 内。",
     }
-    edge = find_edge(cfg)
-    if edge:
-        kwargs["executable_path"] = edge
-    else:
-        kwargs["channel"] = cfg.get("edge_channel", "msedge")
-    if platform in GLOBAL_PLATFORMS:
-        proxy_url = proxy_override if proxy_override is not None else (
-            cfg.get("global_proxy") if cfg.get("use_global_proxy", False) else ""
-        )
-        if proxy_url:
-            kwargs["proxy"] = {"server": proxy_url}
-    ctx = pw.chromium.launch_persistent_context(**kwargs)
-    ctx.add_init_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined});")
-    return ctx
+    if query:
+        payload["query"] = query
+    if limit > 0:
+        payload["parse"] = {
+            "cmd": f'python info_cli.py parse --platform {platform} --limit {limit}'
+                   + (f' --query "{query}"' if query else ""),
+            "stdin": "把 visible_browser read 返回的页面内容原样通过标准输入传入",
+        }
+    return payload
 
 
-def import_playwright() -> Any:
-    try:
-        from playwright.sync_api import sync_playwright  # noqa: WPS433
-        return sync_playwright
-    except Exception as e:
-        raise RuntimeError(
-            "未安装 Playwright，无法使用浏览器搜索/渲染。请先执行：pip install playwright"
-            f"（原始错误：{type(e).__name__}: {e}）"
-        )
+A_TAG_RE = re.compile(
+    r'<a\b[^>]*?href\s*=\s*["\']([^"\']+)["\'][^>]*>([\s\S]*?)</a>',
+    re.IGNORECASE,
+)
+URL_RE = re.compile(r"https?://[^\s<>\"'\)\]，。、]+")
+TAG_RE = re.compile(r"<[^>]+>")
 
 
-def search_via_browser(platform: str, query: str, limit: int, headless: bool, proxy_override: Optional[str]) -> Dict[str, Any]:
-    spec = PLATFORM_SPECS[platform]
-    cfg = load_config()
-    sync_playwright = import_playwright()
-    target = spec["search_url"].format(q=urllib.parse.quote(query))
+def parse_snapshot(text: str, spec: Dict[str, Any], limit: int) -> List[Dict[str, str]]:
+    """从 visible_browser 读回的页面内容（HTML 或纯文本快照）里解析出结果条目。"""
+    patterns = [re.compile(p, re.IGNORECASE) for p in spec.get("link_patterns", [])]
+    items: List[Dict[str, str]] = []
+    seen = set()
 
-    with sync_playwright() as pw:
-        ctx = launch_edge(pw, cfg, cfg.get("default_account", "default"), platform, headless, proxy_override)
-        page = ctx.pages[0] if ctx.pages else ctx.new_page()
-        try:
-            page.goto(target, wait_until="domcontentloaded", timeout=45000)
-            try:
-                page.wait_for_selector(spec.get("wait_selector", ""), timeout=12000)
-            except Exception:
-                pass
-            for _ in range(2):
-                try:
-                    page.mouse.wheel(0, 2000)
-                    time.sleep(1.0)
-                except Exception:
-                    break
-            extracted = page.evaluate(
-                EXTRACT_JS,
-                {
-                    "limit": limit,
-                    "itemSelectors": spec.get("item_selectors", []),
-                    "titleSelectors": spec.get("title_selectors", []),
-                    "linkPatterns": spec.get("link_patterns", []),
-                },
-            )
-            blocked = detect_block(extracted.get("pageTitle", ""), extracted.get("url", ""), extracted.get("textSnippet", ""))
-            result: Dict[str, Any] = {
-                "platform": platform,
-                "query": query,
-                "data": extracted,
-                "itemCount": len(extracted.get("items", [])),
-            }
-            if blocked:
-                result["status"] = "blocked"
-                result["blockedReason"] = blocked
-                result["hint"] = (
-                    f"平台返回「{blocked}」页面。请执行 login 子命令在可见窗口中登录一次："
-                    f"info_cli.py login --platform {platform} --wait 180"
-                )
-            elif not extracted.get("items"):
-                result["status"] = "empty"
-                result["hint"] = "页面已打开但未提取到结果，可能是纯前端渲染或选择器已变更。"
-            else:
-                result["status"] = "ok"
-            return result
-        except Exception as e:
-            return {"status": "error", "platform": platform, "query": query, "error": f"{type(e).__name__}: {e}"}
-        finally:
-            try:
-                ctx.close()
-            except Exception:
-                pass
+    def push(title: str, url: str, source: str) -> None:
+        url = url.strip()
+        if not url.lower().startswith("http") or url in seen:
+            return
+        if patterns and not any(p.search(url) for p in patterns):
+            return
+        seen.add(url)
+        items.append({
+            "title": re.sub(r"\s+", " ", title).strip()[:200],
+            "url": url,
+            "source": source,
+        })
+
+    if "<a" in text.lower():
+        for href, inner in A_TAG_RE.findall(text):
+            push(TAG_RE.sub(" ", html.unescape(inner)), href, "anchor")
+            if len(items) >= limit:
+                return items
+    for line in text.splitlines():
+        for url in URL_RE.findall(line):
+            push(URL_RE.sub(" ", line), url, "text")
+            if len(items) >= limit:
+                return items
+    return items
 
 
 def search_github_api(query: str, limit: int = 10, proxy: str = "") -> List[Dict[str, Any]]:
@@ -716,23 +614,27 @@ def cmd_search(args: argparse.Namespace) -> int:
         }, ensure_ascii=False, indent=2))
         return 1
 
-    if p == "github" and not args.browser:
+    if p == "github":
         items = search_github_api(q, args.limit, proxy=proxy)
         print(json.dumps({"status": "ok", "platform": p, "mode": "api", "query": q, "items": items}, ensure_ascii=False, indent=2))
         return 0
 
-    if p == "hackernews" and not args.browser:
+    if p == "hackernews":
         items = search_hackernews_api(q, args.limit, proxy=proxy)
         print(json.dumps({"status": "ok", "platform": p, "mode": "api", "query": q, "items": items}, ensure_ascii=False, indent=2))
         return 0
 
-    res = search_via_browser(p, q, args.limit, headless=not args.headed, proxy_override=args.proxy)
-    print(json.dumps(res, ensure_ascii=False, indent=2))
-    return 0 if res.get("status") == "ok" else 1
+    spec = PLATFORM_SPECS[p]
+    url = spec["search_url"].format(q=urllib.parse.quote(q))
+    print(json.dumps(handoff(p, url, "search", query=q, limit=args.limit), ensure_ascii=False, indent=2))
+    return 0
 
 
-def cmd_login(args: argparse.Namespace) -> int:
-    """打开可见浏览器停在平台首页，供人工扫码/登录，Cookie 落盘后长期复用。"""
+def cmd_parse(args: argparse.Namespace) -> int:
+    """解析 visible_browser 读回的页面内容，输出结构化结果。
+
+    内容从标准输入读入（也可传 --file），支持 HTML 或纯文本快照。
+    """
     p = args.platform.strip().lower()
     if p not in PLATFORM_SPECS:
         print(json.dumps({
@@ -741,36 +643,50 @@ def cmd_login(args: argparse.Namespace) -> int:
         }, ensure_ascii=False, indent=2))
         return 1
 
-    cfg = load_config()
-    sync_playwright = import_playwright()
+    if args.file:
+        with open(args.file, "r", encoding="utf-8", errors="replace") as f:
+            text = f.read()
+    else:
+        text = sys.stdin.read()
+
+    if not text.strip():
+        print(json.dumps({"status": "error", "platform": p, "error": "未读到页面内容"}, ensure_ascii=False, indent=2))
+        return 1
+
     spec = PLATFORM_SPECS[p]
-    with sync_playwright() as pw:
-        ctx = launch_edge(pw, cfg, cfg.get("default_account", "default"), p, headless=False, proxy_override=args.proxy)
-        page = ctx.pages[0] if ctx.pages else ctx.new_page()
-        try:
-            page.goto(spec["home"], wait_until="domcontentloaded", timeout=45000)
-            deadline = time.time() + max(5, args.wait)
-            while time.time() < deadline:
-                time.sleep(2)
-            cookies = ctx.cookies()
-            domains = sorted({c.get("domain", "") for c in cookies})
-            print(json.dumps({
-                "status": "ok",
-                "platform": p,
-                "profileDir": profile_dir(cfg.get("default_account", "default"), p),
-                "cookieCount": len(cookies),
-                "cookieDomains": domains[:40],
-                "hint": "登录完成后重新执行 search 即可复用该登录态。",
-            }, ensure_ascii=False, indent=2))
-            return 0
-        except Exception as e:
-            print(json.dumps({"status": "error", "platform": p, "error": f"{type(e).__name__}: {e}"}, ensure_ascii=False, indent=2))
-            return 1
-        finally:
-            try:
-                ctx.close()
-            except Exception:
-                pass
+    items = parse_snapshot(text, spec, args.limit)
+    blocked = detect_block("", "", text[:4000])
+    result: Dict[str, Any] = {"platform": p, "mode": "visible_browser", "itemCount": len(items), "items": items}
+    if args.query:
+        result["query"] = args.query
+    if blocked:
+        result["status"] = "blocked"
+        result["blockedReason"] = blocked
+        result["hint"] = "页面被平台拦截，请先在 AllDe 内置可视浏览器里完成登录或验证，再重新 read + parse。"
+    elif not items:
+        result["status"] = "empty"
+        result["hint"] = "未解析到结果，可能是纯前端渲染未完成，可先 scroll 后再 read。"
+    else:
+        result["status"] = "ok"
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0 if result["status"] == "ok" else 1
+
+
+def cmd_login(args: argparse.Namespace) -> int:
+    """返回登录交接指令：在 AllDe 内置可视浏览器里打开平台首页，由用户本人扫码登录。"""
+    p = args.platform.strip().lower()
+    if p not in PLATFORM_SPECS:
+        print(json.dumps({
+            "status": "error",
+            "error": f"未配置该平台，支持: {sorted(PLATFORM_SPECS.keys())}",
+        }, ensure_ascii=False, indent=2))
+        return 1
+
+    payload = handoff(p, PLATFORM_SPECS[p]["home"], "login")
+    payload["steps"] = [{"action": "open", "url": PLATFORM_SPECS[p]["home"]}]
+    payload["userAction"] = "请在 AllDe 内置可视浏览器面板里扫码或输入账号完成登录；登录态保留在 AllDe 内，之后直接 search + read + parse 即可复用。"
+    print(json.dumps(payload, ensure_ascii=False, indent=2))
+    return 0
 
 
 # ---------------------------------------------------------------------------
@@ -800,35 +716,27 @@ def html_to_text(raw: str) -> str:
 
 def cmd_fetch(args: argparse.Namespace) -> int:
     url = args.url.strip()
-    cfg = load_config()
     if args.browser:
-        sync_playwright = import_playwright()
-        is_global = any(d in url.lower() for d in ("youtube.com", "tiktok.com", "instagram.com", "reddit.com", "x.com", "twitter.com"))
-        platform = "youtube" if is_global else "bilibili"
-        with sync_playwright() as pw:
-            ctx = launch_edge(pw, cfg, cfg.get("default_account", "default"), platform, headless=not args.headed, proxy_override=args.proxy)
-            page = ctx.pages[0] if ctx.pages else ctx.new_page()
-            try:
-                page.goto(url, wait_until="domcontentloaded", timeout=45000)
-                time.sleep(2.5)
-                title = page.title()
-                text = page.evaluate("() => document.body ? document.body.innerText : ''")
-                print(json.dumps({
-                    "status": "ok",
-                    "url": url,
-                    "mode": "browser",
-                    "title": title,
-                    "content": text[: args.max_chars],
-                }, ensure_ascii=False, indent=2))
-                return 0
-            except Exception as e:
-                print(json.dumps({"status": "error", "url": url, "error": f"{type(e).__name__}: {e}"}, ensure_ascii=False, indent=2))
-                return 1
-            finally:
-                try:
-                    ctx.close()
-                except Exception:
-                    pass
+        payload = handoff("bilibili", url, "fetch")
+        payload["parse"] = {
+            "cmd": "python info_cli.py fetch --url " + url + " --stdin",
+            "stdin": "把 visible_browser read 返回的页面内容原样通过标准输入传入",
+        }
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.stdin:
+        text = sys.stdin.read()
+        title_m = re.search(r"<title[^>]*>(.*?)</title>", text, re.IGNORECASE | re.DOTALL)
+        title = html.unescape(title_m.group(1).strip()) if title_m else ""
+        print(json.dumps({
+            "status": "ok",
+            "url": url,
+            "mode": "visible_browser",
+            "title": title,
+            "content": html_to_text(text)[: args.max_chars],
+        }, ensure_ascii=False, indent=2))
+        return 0
 
     try:
         raw = http_get_text(url, proxy=args.proxy or "")
@@ -852,24 +760,19 @@ def cmd_fetch(args: argparse.Namespace) -> int:
 # ---------------------------------------------------------------------------
 def cmd_doctor(args: argparse.Namespace) -> int:
     cfg = load_config()
-    try:
-        import playwright  # noqa: F401,WPS433
-        playwright_ok = True
-    except Exception:
-        playwright_ok = False
     info = {
         "status": "ok",
         "python": sys.version.split()[0],
         "homeDir": home_dir(),
         "configFound": bool(cfg),
-        "edgeExecutable": find_edge(cfg),
-        "playwrightInstalled": playwright_ok,
         "searchPlatforms": sorted(list(PLATFORM_SPECS.keys()) + list(API_PLATFORMS)),
         "hotPlatforms": sorted(HOT_PROVIDERS.keys()),
+        "externalBrowser": "never",
         "notes": [
-            "热榜、GitHub/HackerNews 搜索、静态网页提取不需要 Playwright。",
-            "社交平台站内搜索与动态页渲染需要 Playwright + 本机 Edge。",
-            "国内平台通常需要先执行 login 子命令完成一次人工登录。",
+            "本脚本只用 Python 标准库，绝不启动 Edge/Chrome 等外部浏览器窗口。",
+            "热榜、GitHub/HackerNews 搜索、静态网页提取直接走 HTTP。",
+            "社交平台站内搜索与动态页：search/login 返回交接指令，由 AllDe 内置可视浏览器打开页面，read 后交给 parse 解析。",
+            "登录在 AllDe 内置可视浏览器里完成，登录态保留在 AllDe 内。",
         ],
     }
     print(json.dumps(info, ensure_ascii=False, indent=2))
@@ -877,7 +780,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="info", description="多平台热榜聚合 + 指定平台搜索 + 网页提取 + 登录态维护")
+    parser = argparse.ArgumentParser(prog="info", description="多平台热榜聚合 + 指定平台搜索 + 网页提取（全程在 AllDe 内完成，不启动外部浏览器）")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_hot = sub.add_parser("hot", help="获取多平台实时热搜榜并支持关键词过滤")
@@ -887,25 +790,28 @@ def build_parser() -> argparse.ArgumentParser:
     p_hot.add_argument("--proxy", default=None, help="可选代理地址")
     p_hot.set_defaults(func=cmd_hot)
 
-    p_search = sub.add_parser("search", help="在指定平台搜索关键词")
+    p_search = sub.add_parser("search", help="返回该平台搜索页的交接指令（由 AllDe 内置可视浏览器打开）")
     p_search.add_argument("--platform", required=True, help="目标平台名称")
     p_search.add_argument("--query", required=True, help="搜索关键词")
     p_search.add_argument("--limit", type=int, default=12, help="最大返回结果数")
-    p_search.add_argument("--browser", action="store_true", help="强制使用浏览器渲染（github/hackernews 默认走 API）")
-    p_search.add_argument("--headed", action="store_true", help="弹出可见浏览器窗口")
     p_search.add_argument("--proxy", default=None, help="可选代理覆盖")
     p_search.set_defaults(func=cmd_search)
 
-    p_login = sub.add_parser("login", help="打开可见浏览器停在平台首页，供人工登录并保存登录态")
+    p_parse = sub.add_parser("parse", help="解析 visible_browser read 读回的页面内容")
+    p_parse.add_argument("--platform", required=True, help="目标平台名称")
+    p_parse.add_argument("--query", default="", help="搜索关键词（仅用于回显）")
+    p_parse.add_argument("--limit", type=int, default=12, help="最大返回结果数")
+    p_parse.add_argument("--file", default="", help="从文件读取页面内容（默认读标准输入）")
+    p_parse.set_defaults(func=cmd_parse)
+
+    p_login = sub.add_parser("login", help="返回登录交接指令（在 AllDe 内置可视浏览器里扫码登录）")
     p_login.add_argument("--platform", required=True, help="目标平台名称")
-    p_login.add_argument("--wait", type=int, default=180, help="保持窗口打开的秒数")
-    p_login.add_argument("--proxy", default=None, help="可选代理覆盖")
     p_login.set_defaults(func=cmd_login)
 
     p_fetch = sub.add_parser("fetch", help="提取指定网页的正文内容")
     p_fetch.add_argument("--url", required=True, help="目标网页 URL")
-    p_fetch.add_argument("--browser", action="store_true", help="使用本机 Edge 渲染动态网页")
-    p_fetch.add_argument("--headed", action="store_true", help="弹出可见浏览器窗口")
+    p_fetch.add_argument("--browser", action="store_true", help="动态页：返回交接指令，改用 AllDe 内置可视浏览器打开")
+    p_fetch.add_argument("--stdin", action="store_true", help="从标准输入读取 visible_browser 读回的页面内容")
     p_fetch.add_argument("--max-chars", type=int, default=6000, help="最大返回正文字符数")
     p_fetch.add_argument("--proxy", default=None, help="可选代理覆盖")
     p_fetch.set_defaults(func=cmd_fetch)
