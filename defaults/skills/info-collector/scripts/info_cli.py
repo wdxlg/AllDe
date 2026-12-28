@@ -572,9 +572,41 @@ PLATFORM_SPECS: Dict[str, Dict[str, Any]] = {
         "link_patterns": [r"^https?://(?!cn\.bing\.com|www\.bing\.com|go\.microsoft\.com|support\.microsoft\.com)"],
         "wait_selector": "li.b_algo",
     },
+    "x": {
+        "group": "global",
+        "search_url": "https://x.com/search?q={q}&src=typed_query&f=top",
+        "home": "https://x.com/home",
+        "item_selectors": ["article[data-testid='tweet']", "[data-testid='cellInnerDiv']"],
+        "title_selectors": ["[data-testid='tweetText']", "div[lang]", "span"],
+        "link_patterns": [r"x\.com/[^/]+/status/", r"twitter\.com/[^/]+/status/"],
+        "wait_selector": "article[data-testid='tweet']",
+        "aliases": ["twitter", "x.com"],
+    },
+    "xianyu": {
+        "group": "cn",
+        "search_url": "https://www.goofish.com/search?q={q}",
+        "home": "https://www.goofish.com/",
+        "item_selectors": ["[class*='search-item']", "[class*='item-card']", "a[href*='/item']"],
+        "title_selectors": ["[class*='title']", "img[alt]", "a[title]", "span"],
+        "link_patterns": [r"goofish\.com/item", r"goofish\.com/page"],
+        "wait_selector": "a[href*='/item']",
+        "aliases": ["goofish", "idlefish", "xy"],
+    },
 }
 
 API_PLATFORMS = {"github", "hackernews"}
+
+
+def resolve_platform(raw: str) -> str:
+    """把用户输入的平台名归一成 PLATFORM_SPECS 里的标准键，支持别名。"""
+    name = (raw or "").strip().lower().replace(" ", "")
+    if name in PLATFORM_SPECS or name in API_PLATFORMS:
+        return name
+    for key, spec in PLATFORM_SPECS.items():
+        aliases = [a.lower() for a in spec.get("aliases", [])]
+        if name in aliases:
+            return key
+    return name
 
 BLOCK_SIGNALS = [
     ("captcha", ["验证码中间页", "请完成下列验证", "安全验证", "人机验证", "captcha"]),
@@ -707,7 +739,7 @@ def search_hackernews_api(query: str, limit: int = 10, proxy: str = "") -> List[
 def cmd_search(args: argparse.Namespace) -> int:
     cfg = load_config()
     proxy = args.proxy if args.proxy is not None else (cfg.get("global_proxy", "") if cfg.get("use_global_proxy") else "")
-    p = args.platform.strip().lower()
+    p = resolve_platform(args.platform)
     q = args.query.strip()
     supported = sorted(list(PLATFORM_SPECS.keys()) + list(API_PLATFORMS))
 
@@ -747,7 +779,7 @@ def cmd_parse(args: argparse.Namespace) -> int:
 
     内容从标准输入读入（也可传 --file），支持 HTML 或纯文本快照。
     """
-    p = args.platform.strip().lower()
+    p = resolve_platform(args.platform)
     if p not in PLATFORM_SPECS:
         print(json.dumps({
             "status": "error",
@@ -786,11 +818,11 @@ def cmd_parse(args: argparse.Namespace) -> int:
 
 def cmd_login(args: argparse.Namespace) -> int:
     """返回登录交接指令：在 AllDe 内置可视浏览器里打开平台首页，由用户本人扫码登录。"""
-    raw = args.platform.strip().lower()
+    raw = (args.platform or "").strip().lower()
     if raw == "all":
         platforms = [k for k in PLATFORM_SPECS.keys() if k != "bing"]
     else:
-        platforms = [x.strip() for x in raw.split(",") if x.strip()]
+        platforms = [resolve_platform(x) for x in raw.split(",") if x.strip()]
     invalid = [p for p in platforms if p not in PLATFORM_SPECS]
     if not platforms or invalid:
         print(json.dumps({

@@ -37228,8 +37228,8 @@
     },
     {
       "path": "skills/info-collector/scripts/info_cli.py",
-      "bytes": 43942,
-      "sha256": "67e0d29bdca8e30d920f1e607850a791efb186979ebe60f0c7c4a5715e474e63"
+      "bytes": 45414,
+      "sha256": "68370092470e08ab47cb2d40acdddc397cbb236eb191a584d9efddbd7d1e01f4"
     },
     {
       "path": "skills/info-collector/scripts/info.cmd",
