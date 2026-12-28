@@ -69,6 +69,158 @@ import { awaitStatsForSession } from "./module-1188.mjs";
 // src/vs/workbench/contrib/chat/common/chatService/chatServiceImpl.ts
 var serializedChatKey = "interactive.sessions";
 
+var OC_WB_SOFT_ERROR_RE = /(?:批量打开\s*0\s*个|失败\s*[1-9]\d*\s*个|ERR_[A-Z0-9_]+|控制通道不可达|已关闭或不再共享|停止共享|^\s*Error:|"ok"\s*:\s*false)/i;
+var OC_WB_REDACT_BEARER = /\bBearer\s+[A-Za-z0-9._~+/=-]+/gi;
+var OC_WB_REDACT_DATA_URL = /data:[^;,\s]+;base64,[A-Za-z0-9+/=]+/gi;
+var OC_WB_REDACT_ASSIGN = /(["']?(?:api[-_]?key|authorization|cookie|password|passwd|secret|access[-_]?token|refresh[-_]?token|private[-_]?key)["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi;
+
+function ocWbRedact(value) {
+  return String(value ?? "")
+    .replace(OC_WB_REDACT_BEARER, "Bearer [redacted]")
+    .replace(OC_WB_REDACT_DATA_URL, "[redacted data URL]")
+    .replace(OC_WB_REDACT_ASSIGN, "$1[redacted]");
+}
+
+function ocWbClip(value, maxLen) {
+  const s = ocWbRedact(value).replace(/\s+/g, " ").trim();
+  if (!s) return "";
+  return s.length > maxLen ? `${s.slice(0, Math.max(0, maxLen - 1))}…` : s;
+}
+
+function ocWbTextOf(val) {
+  if (!val) return "";
+  if (typeof val === "string") return val;
+  if (typeof val.value === "string") return val.value;
+  if (Array.isArray(val)) return val.map(ocWbTextOf).filter(Boolean).join("\n");
+  return "";
+}
+
+function ocHasWorkbenchToolOrThinkingParts(parts) {
+  if (!Array.isArray(parts) || !parts.length) return false;
+  for (const p of parts) {
+    if (!p || typeof p !== "object") continue;
+    if (p.kind === "toolInvocation" || p.kind === "toolInvocationSerialized" || p.kind === "thinking" || p.toolId || p.toolName) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// cancel-summary-20261229: VS Code's toChatHistoryContent() and ExtHost ChatResponsePart.toContent()
+// strip toolInvocation / toolInvocationSerialized / thinking before history reaches extensions.
+// For canceled or unfinished turns without alldeReplay, synthesize a compact, redacted summary
+// directly from the raw response parts while they are still intact in the workbench model.
+function ocBuildWorkbenchInterruptedSummary(parts, isCanceled, errorDetails) {
+  if (!Array.isArray(parts) || !parts.length) return "";
+  const counts = /* @__PURE__ */ new Map();
+  const recentActions = [];
+  const failedActions = [];
+  const seenFailed = /* @__PURE__ */ new Set();
+  const seenCardIds = /* @__PURE__ */ new Set();
+  let lastThink = "";
+  const textParts = [];
+  for (const part of parts) {
+    if (!part || typeof part !== "object") continue;
+    if (part.kind === "thinking") {
+      const tv = ocWbTextOf(part.value);
+      if (tv.trim()) lastThink = tv.replace(/\s+/g, " ").trim();
+      continue;
+    }
+    if (part.kind === "toolInvocation" || part.kind === "toolInvocationSerialized" || part.toolId || part.toolName) {
+      const rawName = String(part.toolName || part.toolId || "").trim();
+      if (!rawName) continue;
+      const canonical = rawName.startsWith("allde_") ? rawName.slice(6) : rawName;
+      const cid = typeof part.toolCallId === "string" ? part.toolCallId.replace(/^allde-card:/, "") : "";
+      if (rawName.startsWith("allde_") && counts.has(canonical)) {
+        const richIn = typeof part.resultDetails?.input === "string" ? ocWbClip(part.resultDetails.input, 110) : "";
+        if (richIn && recentActions.length && !recentActions[recentActions.length - 1].includes("[ERROR]")) {
+          recentActions[recentActions.length - 1] = `${canonical}: ${richIn}`;
+        }
+        continue;
+      }
+      if (cid && seenCardIds.has(cid)) continue;
+      if (cid) seenCardIds.add(cid);
+      counts.set(canonical, (counts.get(canonical) ?? 0) + 1);
+      const st = typeof part.state?.get === "function" ? part.state.get() : void 0;
+      let rawIn = "";
+      if (typeof part.resultDetails?.input === "string" && part.resultDetails.input.trim()) rawIn = part.resultDetails.input;
+      else if (typeof part.toolSpecificData?.input === "string" && part.toolSpecificData.input.trim()) rawIn = part.toolSpecificData.input;
+      else if (part.toolSpecificData?.input && typeof part.toolSpecificData.input === "object") {
+        try { rawIn = JSON.stringify(part.toolSpecificData.input); } catch {}
+      } else if (part.parameters && typeof part.parameters === "object") {
+        try { rawIn = JSON.stringify(part.parameters); } catch {}
+      } else {
+        rawIn = ocWbTextOf(part.pastTenseMessage) || ocWbTextOf(part.invocationMessage);
+      }
+      let rawOut = "";
+      if (typeof part.toolSpecificData?.output === "string") rawOut = part.toolSpecificData.output;
+      else if (Array.isArray(part.toolSpecificData?.output)) rawOut = part.toolSpecificData.output.map((x) => x?.text || x?.value || "").filter(Boolean).join("\n");
+      else if (typeof part.errorMessage === "string") rawOut = part.errorMessage;
+      else if (Array.isArray(part.resultDetails?.output)) rawOut = part.resultDetails.output.map((x) => x?.value || x?.text || "").filter(Boolean).join("\n");
+      else if (Array.isArray(st?.resultDetails?.output)) rawOut = st.resultDetails.output.map((x) => x?.value || x?.text || "").filter(Boolean).join("\n");
+      const isCancelledTool = st?.type === 3 || part.isConfirmed?.type === 0 || part.isConfirmed?.type === 5;
+      const isErr = part.toolSpecificData?.isError === true || part.isError === true || Boolean(part.errorMessage) || part.resultDetails?.isError === true || st?.resultDetails?.isError === true || OC_WB_SOFT_ERROR_RE.test(rawOut.slice(0, 400));
+      const inClip = ocWbClip(rawIn, 110);
+      const outClip = isErr ? ocWbClip(rawOut, 110) : "";
+      const line = isErr
+        ? `${canonical} [ERROR]: ${inClip || "(no input)"}${outClip ? ` => ${outClip}` : ""}`
+        : isCancelledTool
+          ? `${canonical} [cancelled]: ${inClip || "(no input)"}`
+          : inClip ? `${canonical}: ${inClip}` : canonical;
+      recentActions.push(line);
+      if (isErr) {
+        const key = `${canonical}|${outClip || inClip}`;
+        if (!seenFailed.has(key)) {
+          seenFailed.add(key);
+          failedActions.push(line);
+        }
+      }
+      continue;
+    }
+    if (part.kind === "markdownContent" || (!part.kind && typeof part.value === "string")) {
+      const t = ocWbTextOf(part.content ?? part.value);
+      if (t.trim()) textParts.push(t.trim());
+    }
+  }
+  const totalTools = [...counts.values()].reduce((a, b) => a + b, 0);
+  const partialAnswer = textParts.join("\n").trim();
+  const errMsg = ocWbClip(errorDetails?.message || "", 220);
+  if (!totalTools && !partialAnswer && !lastThink && !errMsg) return "";
+  const countLine = [...counts.entries()].map(([k, v]) => `${k}×${v}`).join(", ");
+  const lines = [
+    isCanceled
+      ? "[Previous assistant turn was interrupted/stopped by the user before completing a final reply.]"
+      : "[Previous assistant turn ended before completing a final reply.]"
+  ];
+  if (totalTools) lines.push(`Executed ${totalTools} tool call(s): ${countLine}.`);
+  if (failedActions.length) {
+    lines.push("Failed/errored tool call(s):");
+    for (const act of failedActions.slice(-4)) lines.push(`- ${act}`);
+  }
+  if (recentActions.length) {
+    lines.push("Most recent actions:");
+    for (const act of recentActions.slice(-8)) lines.push(`- ${act}`);
+  }
+  if (errMsg) lines.push(`Stop error: ${errMsg}`);
+  if (lastThink) {
+    const snippet = lastThink.length > 260 ? `…${lastThink.slice(-260)}` : lastThink;
+    lines.push(`Last reasoning state: ${ocWbRedact(snippet)}`);
+  }
+  if (partialAnswer) {
+    const answerSnippet = partialAnswer.length > 1200
+      ? `${partialAnswer.slice(0, 420)}\n…[middle omitted]…\n${partialAnswer.slice(-720)}`
+      : partialAnswer;
+    lines.push(`Partial visible reply (ended here when stopped):\n${ocWbRedact(answerSnippet)}`);
+  }
+  lines.push("Do NOT restart exploration from scratch or repeat already-written output. CRITICAL: Compare the user's next message against the actions and failures above—if the user is correcting, rejecting, or redirecting what you did, briefly acknowledge the mistake and STRICTLY follow their requested target/method (NEVER silently fall back to an approach they rejected; if their requested tool fails, STOP and report the exact error clearly). Only continue seamlessly if the user asks to continue.");
+  const maxTotal = partialAnswer ? 3400 : 2180;
+  const joined = lines.join("\n");
+  if (joined.length <= maxTotal) return joined;
+  const footer = lines[lines.length - 1];
+  const headBudget = Math.max(200, maxTotal - footer.length - 2);
+  return `${lines.slice(0, -1).join("\n").slice(0, headBudget)}\n${footer}`;
+}
+
 var customizationMigrationHintShownStateKey = "customizationMigrationHintShown";
 
 function hasDraftInput(model) {
@@ -2054,7 +2206,25 @@ var ChatService = class extends Disposable {
         modeInstructions: request2.modeInfo?.modeInstructions,
         allDeBranchIntent: request2.allDeBranchIntent
       };
-      history.push({ request: historyRequest, response: toChatHistoryContent(request2.response.response.value), result: request2.response.result ?? {} });
+      const rawResponseParts = request2.response.response.value;
+      const rawResult = request2.response.result ?? {};
+      const isCanceledTurn = Boolean(request2.response.isCanceled || rawResult?.metadata?.canceled === true || rawResult?.errorDetails?.code === "canceled");
+      const hasReplay = Boolean(rawResult?.metadata?.alldeReplay?.messages?.length);
+      let historyResult = rawResult;
+      if (!hasReplay && (isCanceledTurn || ocHasWorkbenchToolOrThinkingParts(rawResponseParts))) {
+        const wbSummary = ocBuildWorkbenchInterruptedSummary(rawResponseParts, isCanceledTurn, rawResult?.errorDetails);
+        if (isCanceledTurn || wbSummary) {
+          historyResult = {
+            ...rawResult,
+            metadata: {
+              ...(rawResult.metadata && typeof rawResult.metadata === "object" ? rawResult.metadata : {}),
+              ...(isCanceledTurn ? { canceled: true } : {}),
+              ...(wbSummary ? { alldeWorkbenchInterruptedSummary: wbSummary } : {})
+            }
+          };
+        }
+      }
+      history.push({ request: historyRequest, response: toChatHistoryContent(rawResponseParts), result: historyResult });
     }
     return history;
   }

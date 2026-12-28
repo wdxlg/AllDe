@@ -171,11 +171,64 @@ function metadataToolContext(turn) {
   return typeof value === "string" && value.trim() ? value.replace(/\r\n/g, "\n").replace(/\r/g, "\n").trim() : void 0;
 }
 
-function ocCompactInterruptedTurnSummary(turn) {
+var OC_SOFT_TOOL_ERROR_RE = /(?:批量打开\s*0\s*个|失败\s*[1-9]\d*\s*个|ERR_[A-Z0-9_]+|控制通道不可达|已关闭或不再共享|停止共享|^\s*Error:|"ok"\s*:\s*false)/i;
+
+function ocTruncateSnippet(text, maxLen) {
+  const clean = String(text ?? "").replace(/\s+/g, " ").trim();
+  if (!clean) return "";
+  return clean.length > maxLen ? `${clean.slice(0, Math.max(0, maxLen - 1))}…` : clean;
+}
+
+function ocFormatInterruptedTurnSummary({ counts, recentActions, failedActions, lastThink, partialAnswer, canceled = true, errorMessage = "" }) {
+  const totalTools = [...counts.values()].reduce((a, b) => a + b, 0);
+  const answer = String(partialAnswer || "").trim();
+  const think = String(lastThink || "").trim();
+  const err = ocTruncateSnippet(errorMessage, 240);
+  if (!totalTools && !answer && !think && !err) return "";
+  const countLine = [...counts.entries()].map(([k, v]) => `${k}×${v}`).join(", ");
+  const lines = [
+    canceled
+      ? "[Previous assistant turn was interrupted/stopped by the user before completing a final reply.]"
+      : "[Previous assistant turn ended before completing a final reply.]"
+  ];
+  if (totalTools) lines.push(`Executed ${totalTools} tool call(s): ${countLine}.`);
+  if (Array.isArray(failedActions) && failedActions.length) {
+    lines.push("Failed/errored tool call(s):");
+    for (const act of failedActions.slice(-4)) lines.push(`- ${act}`);
+  }
+  if (Array.isArray(recentActions) && recentActions.length) {
+    lines.push("Most recent actions:");
+    for (const act of recentActions.slice(-8)) lines.push(`- ${act}`);
+  }
+  if (err) {
+    lines.push(`Stop error: ${err}`);
+  }
+  if (think) {
+    const thinkSnippet = think.length > 260 ? `…${think.slice(-260)}` : think;
+    lines.push(`Last reasoning state: ${thinkSnippet}`);
+  }
+  if (answer) {
+    const answerSnippet = answer.length > 1200
+      ? `${answer.slice(0, 420)}\n…[middle omitted]…\n${answer.slice(-720)}`
+      : answer;
+    lines.push(`Partial visible reply (ended here when stopped):\n${answerSnippet}`);
+  }
+  lines.push("Do NOT restart exploration from scratch or repeat already-written output. CRITICAL: Compare the user's next message against the actions and failures above—if the user is correcting, rejecting, or redirecting what you did, briefly acknowledge the mistake and STRICTLY follow their requested target/method (NEVER silently fall back to an approach they rejected; if their requested tool fails, STOP and report the exact error clearly). Only continue seamlessly if the user asks to continue.");
+  const maxTotal = answer ? 3400 : 2180;
+  const joined = lines.join("\n");
+  if (joined.length <= maxTotal) return joined;
+  const footer = lines[lines.length - 1];
+  const headBudget = Math.max(200, maxTotal - footer.length - 2);
+  return `${lines.slice(0, -1).join("\n").slice(0, headBudget)}\n${footer}`;
+}
+
+function ocCompactInterruptedTurnSummary(turn, options = {}) {
   const response = asRecord5(turn)?.response;
   if (!Array.isArray(response) || !response.length) return "";
   const counts = /* @__PURE__ */ new Map();
   const recentActions = [];
+  const failedActions = [];
+  const seenFailed = /* @__PURE__ */ new Set();
   const seenCardIds = /* @__PURE__ */ new Set();
   let lastThink = "";
   const textParts = [];
@@ -187,7 +240,7 @@ function ocCompactInterruptedTurnSummary(turn) {
       if (tv.trim()) lastThink = tv.replace(/\s+/g, " ").trim();
       continue;
     }
-    if (row.kind === "toolInvocationSerialized" || row.toolId || row.toolName) {
+    if (row.kind === "toolInvocationSerialized" || row.kind === "toolInvocation" || row.toolId || row.toolName) {
       const rawName = String(row.toolName || row.toolId || "").trim();
       if (!rawName) continue;
       // Avoid double-counting paired internal `allde_run_command` and external `run_command` cards for the same step
@@ -205,42 +258,96 @@ function ocCompactInterruptedTurnSummary(turn) {
       if (cid) seenCardIds.add(cid);
       counts.set(canonical, (counts.get(canonical) ?? 0) + 1);
       const richInput = typeof row.resultDetails?.input === "string" ? row.resultDetails.input.trim()
-        : typeof row.toolSpecificData?.input === "string" ? row.toolSpecificData.input.trim() : "";
+        : typeof row.toolSpecificData?.input === "string" ? row.toolSpecificData.input.trim()
+        : row.toolSpecificData?.input && typeof row.toolSpecificData.input === "object" ? JSON.stringify(redactValue(row.toolSpecificData.input))
+        : row.parameters && typeof row.parameters === "object" ? JSON.stringify(redactValue(row.parameters)) : "";
       const msg = typeof row.pastTenseMessage === "string" ? row.pastTenseMessage
         : typeof row.pastTenseMessage?.value === "string" ? row.pastTenseMessage.value
         : typeof row.invocationMessage === "string" ? row.invocationMessage
         : typeof row.invocationMessage?.value === "string" ? row.invocationMessage.value : "";
-      const summary = (richInput || msg).replace(/\s+/g, " ").trim().slice(0, 120);
-      recentActions.push(summary ? `${canonical}: ${summary}` : canonical);
+      const rawOut = typeof row.toolSpecificData?.output === "string" ? row.toolSpecificData.output
+        : mcpOutputText(row.toolSpecificData?.output) || (typeof row.errorMessage === "string" ? row.errorMessage : "");
+      const isErr = row.toolSpecificData?.isError === true || row.isError === true || Boolean(row.errorMessage) || OC_SOFT_TOOL_ERROR_RE.test(rawOut.slice(0, 400));
+      const summary = ocTruncateSnippet(technicalText(richInput || msg), 110);
+      const outSnippet = isErr ? ocTruncateSnippet(technicalText(rawOut), 110) : "";
+      const line = isErr
+        ? `${canonical} [ERROR]: ${summary || "(no input)"}${outSnippet ? ` => ${outSnippet}` : ""}`
+        : summary ? `${canonical}: ${summary}` : canonical;
+      recentActions.push(line);
+      if (isErr) {
+        const dedupeKey = `${canonical}|${outSnippet || summary}`;
+        if (!seenFailed.has(dedupeKey)) {
+          seenFailed.add(dedupeKey);
+          failedActions.push(line);
+        }
+      }
       continue;
     }
     const txt = responsePartText(row);
     if (txt && !row.toolSpecificData) textParts.push(txt.trim());
   }
-  const totalTools = [...counts.values()].reduce((a, b) => a + b, 0);
-  const partialAnswer = textParts.join("\n").trim();
-  if (!totalTools && !partialAnswer && !lastThink) return "";
-  const countLine = [...counts.entries()].map(([k, v]) => `${k}×${v}`).join(", ");
-  const lines = [
-    "[Previous assistant turn was interrupted/stopped before completing a final reply.]"
-  ];
-  if (totalTools) lines.push(`Executed ${totalTools} tool call(s): ${countLine}.`);
-  if (recentActions.length) {
-    lines.push("Most recent actions:");
-    for (const act of recentActions.slice(-8)) lines.push(`- ${act}`);
+  return ocFormatInterruptedTurnSummary({
+    counts,
+    recentActions,
+    failedActions,
+    lastThink,
+    partialAnswer: textParts.join("\n").trim(),
+    canceled: options.canceled !== false,
+    errorMessage: options.errorMessage || turn?.result?.errorDetails?.message || ""
+  });
+}
+
+function ocCompactToolReplaySummary(messages, options = {}) {
+  if (!Array.isArray(messages) || !messages.length) return "";
+  const counts = /* @__PURE__ */ new Map();
+  const recentActions = [];
+  const failedActions = [];
+  const seenFailed = /* @__PURE__ */ new Set();
+  const callsById = /* @__PURE__ */ new Map();
+  let lastThink = "";
+  for (const msg of messages) {
+    if (!msg || typeof msg !== "object") continue;
+    if (msg.role === "assistant") {
+      if (typeof msg.reasoning_content === "string" && msg.reasoning_content.trim()) {
+        lastThink = msg.reasoning_content.replace(/\s+/g, " ").trim();
+      }
+      const calls = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
+      for (const c of calls) {
+        const name = safeToolName(c?.function?.name || "");
+        const id = typeof c?.id === "string" ? c.id : "";
+        const rawArgs = typeof c?.function?.arguments === "string" ? c.function.arguments : JSON.stringify(c?.function?.arguments ?? {});
+        const argSnippet = ocTruncateSnippet(technicalText(rawArgs), 110);
+        const rec = { name, argSnippet, idx: recentActions.length };
+        counts.set(name, (counts.get(name) ?? 0) + 1);
+        recentActions.push(argSnippet && argSnippet !== "{}" ? `${name}: ${argSnippet}` : name);
+        if (id) callsById.set(id, rec);
+      }
+    } else if (msg.role === "tool") {
+      const id = typeof msg.tool_call_id === "string" ? msg.tool_call_id : "";
+      const rec = id ? callsById.get(id) : void 0;
+      const out = typeof msg.content === "string" ? msg.content : "";
+      const isErr = /^\s*Error:/i.test(out) || OC_SOFT_TOOL_ERROR_RE.test(out.slice(0, 400));
+      if (rec && isErr) {
+        const outSnippet = ocTruncateSnippet(technicalText(out), 110);
+        const line = `${rec.name} [ERROR]: ${rec.argSnippet || "(no args)"}${outSnippet ? ` => ${outSnippet}` : ""}`;
+        recentActions[rec.idx] = line;
+        const dedupeKey = `${rec.name}|${outSnippet || rec.argSnippet}`;
+        if (!seenFailed.has(dedupeKey)) {
+          seenFailed.add(dedupeKey);
+          failedActions.push(line);
+        }
+      }
+    }
   }
-  if (lastThink) {
-    const thinkSnippet = lastThink.length > 320 ? `…${lastThink.slice(-320)}` : lastThink;
-    lines.push(`Last reasoning state: ${thinkSnippet}`);
-  }
-  if (partialAnswer) {
-    const answerSnippet = partialAnswer.length > 1600
-      ? `${partialAnswer.slice(0, 500)}\n…[middle omitted]…\n${partialAnswer.slice(-1000)}`
-      : partialAnswer;
-    lines.push(`Partial visible reply (ended here when stopped):\n${answerSnippet}`);
-  }
-  lines.push("Do NOT restart exploration from scratch or repeat already-written output. If the user asks to continue, pick up seamlessly from the exact end of the partial reply / completed actions; if they ask for status or redirect you, address it directly first.");
-  return lines.join("\n").slice(0, 3600);
+  return ocFormatInterruptedTurnSummary({
+    counts,
+    recentActions,
+    failedActions,
+    lastThink,
+    partialAnswer: options.plainAnswer || "",
+    canceled: options.canceled !== false,
+    errorMessage: options.errorMessage || ""
+  });
 }
 function assistantHistoryContent(turn) {
   const response = asRecord5(turn)?.response;
@@ -299,8 +406,48 @@ var ToolHistoryContextCollector = class {
     }
     return JSON.stringify(out).length <= 8e6 ? out : void 0;
   }
+  compactSummary(options = {}) {
+    const counts = /* @__PURE__ */ new Map();
+    const recentActions = [];
+    const failedActions = [];
+    const seenFailed = /* @__PURE__ */ new Set();
+    for (const entry of this.structured) {
+      const name = safeToolName(entry.name);
+      counts.set(name, (counts.get(name) ?? 0) + 1);
+      const argSnippet = ocTruncateSnippet(technicalText(entry.args || ""), 110);
+      const outText = String(entry.output || "");
+      const isErr = entry.isError === true || /^\s*Error:/i.test(outText) || OC_SOFT_TOOL_ERROR_RE.test(outText.slice(0, 400));
+      const outSnippet = isErr ? ocTruncateSnippet(technicalText(outText), 110) : "";
+      const line = isErr
+        ? `${name} [ERROR]: ${argSnippet && argSnippet !== "{}" ? argSnippet : "(no args)"}${outSnippet ? ` => ${outSnippet}` : ""}`
+        : argSnippet && argSnippet !== "{}" ? `${name}: ${argSnippet}` : name;
+      recentActions.push(line);
+      if (isErr) {
+        const dedupeKey = `${name}|${outSnippet || argSnippet}`;
+        if (!seenFailed.has(dedupeKey)) {
+          seenFailed.add(dedupeKey);
+          failedActions.push(line);
+        }
+      }
+    }
+    for (const pending of this.calls.values()) {
+      const name = safeToolName(pending.name);
+      counts.set(name, (counts.get(name) ?? 0) + 1);
+      const argSnippet = ocTruncateSnippet(technicalText(pending.input || ""), 110);
+      recentActions.push(`${name} [interrupted while running]: ${argSnippet || "(no args)"}`);
+    }
+    return ocFormatInterruptedTurnSummary({
+      counts,
+      recentActions,
+      failedActions,
+      lastThink: options.lastThink || "",
+      partialAnswer: options.plainAnswer || "",
+      canceled: options.canceled !== false,
+      errorMessage: options.errorMessage || ""
+    });
+  }
   serialize() {
     return formatToolContext(this.resultBlocks);
   }
 };
-export { ocReplayToolId, ocCompactInterruptedTurnSummary, /* replay-fix-20261208:export */ asRecord5, redactValue, technicalText, boundedTechnicalText, boundedHistoryText, safeToolName, escapeToolContextBoundary, toolResultBlock, formatToolContext, responsePartText, mcpOutputText, toolCardBlock, fallbackToolContext, metadataToolContext, assistantHistoryContent, MAX_TECHNICAL_TEXT, SENSITIVE_KEY, BEARER_TOKEN, DATA_URL, LONG_BASE64, SENSITIVE_ASSIGNMENT, SENSITIVE_QUERY, TOOL_CONTEXT_OPEN, TOOL_CONTEXT_CLOSE, ALLDE_TOOL_CONTEXT_METADATA_KEY, ToolHistoryContextCollector };
+export { ocReplayToolId, ocCompactInterruptedTurnSummary, ocCompactToolReplaySummary, /* replay-fix-20261208:export */ asRecord5, redactValue, technicalText, boundedTechnicalText, boundedHistoryText, safeToolName, escapeToolContextBoundary, toolResultBlock, formatToolContext, responsePartText, mcpOutputText, toolCardBlock, fallbackToolContext, metadataToolContext, assistantHistoryContent, MAX_TECHNICAL_TEXT, SENSITIVE_KEY, BEARER_TOKEN, DATA_URL, LONG_BASE64, SENSITIVE_ASSIGNMENT, SENSITIVE_QUERY, TOOL_CONTEXT_OPEN, TOOL_CONTEXT_CLOSE, ALLDE_TOOL_CONTEXT_METADATA_KEY, ToolHistoryContextCollector };

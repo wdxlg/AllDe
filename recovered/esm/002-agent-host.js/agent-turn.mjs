@@ -261,6 +261,7 @@ function buildFreshTurnMessages(messages, env, deps) {
           ...!lightweight ? [
             OC_REPLY_FORMAT_GUIDE,
             "Work efficiently: batch independent searches, file reads, and edits in parallel in the same turn instead of one-by-one round trips; stop investigating as soon as you have enough facts to act or answer.",
+            "User corrections & explicit constraints: when the user interrupts, rejects, or corrects your previous approach (e.g. requiring a specific tool, built-in browser/editor tab, instance, window, or file), inspect what was actually done, briefly acknowledge the mistake, and strictly follow their requested target/method—if that requested tool or target fails, STOP and report the exact error clearly instead of silently falling back to an alternative the user rejected.",
             ...availableToolNames.has("set_todos") ? [
               "Task checklist (`set_todos` — Steps): skip for greetings, Q&A, 1-2 step tasks, single-file fixes, or open-ended exploration before a plan is clear (never invent steps just to fill a card). Once committed to 3+ distinct phases, group them into 3-8 plain-language Simplified Chinese steps and call `set_todos` IN PARALLEL with your first work tool (no extra turn; just pass `task_title` and `todos`). Update in parallel when transitioning phases (briefly tell the user in 1-2 sentences what finished and what comes next) and mark all done / close honestly before your final reply."
             ] : [],

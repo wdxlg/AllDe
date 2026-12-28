@@ -5,7 +5,7 @@ import { startResidentReceipt } from './resident-recovery.mjs';
 import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { ocParamRunFields } from "./model-param-config.mjs";
 import { BRIDGE_TOOL_DEFINITIONS, CHAT_BRIDGE_CONTROL_TOOL_NAMES, OC_PERMISSION_CATEGORY_LABELS, ocDangerDecision, ocDangerExplicit, ocDangerousCustomToolReason, ocDangerousToolCall, readOcChatPermissionSettings, resolveOcChatToolPermission } from "./module-0140.mjs";
-import { ocReplayToolId, ocCompactInterruptedTurnSummary, /* replay-fix-20261208:import */ ALLDE_TOOL_CONTEXT_METADATA_KEY, ToolHistoryContextCollector, assistantHistoryContent, responsePartText, mcpOutputText, redactValue, technicalText } from "./module-0179.mjs";
+import { ocReplayToolId, ocCompactInterruptedTurnSummary, ocCompactToolReplaySummary, /* replay-fix-20261208:import */ ALLDE_TOOL_CONTEXT_METADATA_KEY, ToolHistoryContextCollector, assistantHistoryContent, responsePartText, mcpOutputText, redactValue, technicalText } from "./module-0179.mjs";
 import { ALLDE_BRANCH_GROUP_METADATA_KEY, branchGroupMetadata } from "./module-0163.mjs";
 import { buildMergePrompt, resolveMergeModelReference } from "./module-0181.mjs";
 import { CODE_STRUCTURE_GUIDANCE, TASK_PLANNING_PRIORITY } from "./module-0043.mjs";
@@ -404,9 +404,26 @@ function promptWithReferences(prompt, references, pathFor, explicitPeerMeta) {
   ].join("\n");
 }
 
+// cancel-summary-20261229: 内存级中断轮次摘要缓存（按 requestId 索引，最多 64 条），
+// 即使 VS Code 在 Cancel 时丢弃 participant result.metadata 且过滤掉 tool/thinking 响应分片，下一轮仍能完整得知上轮干了什么。
+const ocInterruptedTurnCache = /* @__PURE__ */ new Map();
+function ocRecordInterruptedTurn(requestId, entry) {
+  if (typeof requestId !== "string" || !requestId) return;
+  const summary = typeof entry?.summary === "string" ? entry.summary.trim() : "";
+  const canceled = entry?.canceled === true;
+  if (!summary && !canceled) return;
+  ocInterruptedTurnCache.delete(requestId);
+  ocInterruptedTurnCache.set(requestId, { summary, canceled, ts: Date.now() });
+  while (ocInterruptedTurnCache.size > 64) {
+    const oldest = ocInterruptedTurnCache.keys().next().value;
+    if (oldest === void 0) break;
+    ocInterruptedTurnCache.delete(oldest);
+  }
+}
+
 // dsh-context-align item1: 把上一轮保存的真实消息（metadata.alldeReplay）挂到历史条目上，agent-host 按它原样重放；
 // 同时把对应用户条目换成当时实际发出的提示词（含附加的规则、记忆增量等）。没有记录的旧轮次照旧用文字历史。
-function ocPushAssistantHistory(result, turn) {
+function ocPushAssistantHistory(result, turn, requestId = "") {
   const content = assistantHistoryContent(turn);
   const replay = turn?.result?.metadata?.alldeReplay;
   const usable = replay && typeof replay === "object" && replay.version === 1 && Array.isArray(replay.messages) && replay.messages.length > 0;
@@ -418,39 +435,46 @@ function ocPushAssistantHistory(result, turn) {
     return;
   }
   const response = Array.isArray(turn?.response) ? turn.response : [];
-  const plainAnswer = response.filter((part) => !(part && typeof part === "object" && (part.toolSpecificData || part.kind === "thinking" || part.kind === "toolInvocationSerialized"))).map(responsePartText).filter(Boolean).join("\n").replace(/\r\n/g, "\n").replace(/\r/g, "\n").trim();
-  const hasToolParts = response.some((p) => p && typeof p === "object" && (p.kind === "toolInvocationSerialized" || p.toolSpecificData || p.toolId));
+  const plainAnswer = response.filter((part) => !(part && typeof part === "object" && (part.toolSpecificData || part.kind === "thinking" || part.kind === "toolInvocationSerialized" || part.kind === "toolInvocation"))).map(responsePartText).filter(Boolean).join("\n").replace(/\r\n/g, "\n").replace(/\r/g, "\n").trim();
+  const hasToolParts = response.some((p) => p && typeof p === "object" && (p.kind === "toolInvocationSerialized" || p.kind === "toolInvocation" || p.toolSpecificData || p.toolId));
   const hasThinkingParts = response.some((p) => p && typeof p === "object" && p.kind === "thinking");
+  const wbSummary = typeof turn?.result?.metadata?.alldeWorkbenchInterruptedSummary === "string" ? turn.result.metadata.alldeWorkbenchInterruptedSummary.trim() : "";
+  const cached = requestId ? ocInterruptedTurnCache.get(requestId) : void 0;
+  const cachedSummary = typeof cached?.summary === "string" ? cached.summary.trim() : "";
   const metadataDiscarded = turn?.result?.metadata?.allde !== true;
-  const isCanceledOrUnfinished = Boolean(turn?.result?.metadata?.canceled === true || (metadataDiscarded && (hasToolParts || hasThinkingParts || Boolean(plainAnswer))) || (!plainAnswer && (hasToolParts || hasThinkingParts)));
-  // replay-fix-20261208 + cancel-summary-20261226: 失败/中断轮次没有 alldeReplay：
-  // 若被中断且工具回放体积过大，改用紧凑中断摘要（≤2.2KB），避免撑爆历史预算被整段驱逐导致下一轮失忆重跑。
+  const wasCanceled = Boolean(turn?.result?.metadata?.canceled === true || cached?.canceled === true);
+  const isCanceledOrUnfinished = Boolean(wasCanceled || Boolean(wbSummary) || Boolean(cachedSummary) || (metadataDiscarded && (hasToolParts || hasThinkingParts || Boolean(plainAnswer))) || (!plainAnswer && (hasToolParts || hasThinkingParts)));
+  // replay-fix-20261208 + cancel-summary-20261226/20261229: 失败/中断轮次没有 alldeReplay：
+  // 若被中断且工具回放体积过大，改用紧凑中断摘要（含失败工具报错与最近动作），避免撑爆历史预算或因 VS Code 剥离 tool/thinking 而失忆。
   const toolReplay = turn?.result?.metadata?.alldeToolReplay;
   if (toolReplay && typeof toolReplay === "object" && toolReplay.version === 1 && Array.isArray(toolReplay.messages) && toolReplay.messages.length) {
     const approxSize = JSON.stringify(toolReplay.messages).length;
+    const failed = turn?.result?.errorDetails?.message;
     if (isCanceledOrUnfinished && (approxSize > 24e3 || toolReplay.messages.length > 24)) {
-      const compact = ocCompactInterruptedTurnSummary(turn);
+      const compact = wbSummary || cachedSummary || ocCompactToolReplaySummary(toolReplay.messages, { canceled: wasCanceled || isCanceledOrUnfinished, plainAnswer, errorMessage: failed }) || ocCompactInterruptedTurnSummary(turn, { canceled: wasCanceled || isCanceledOrUnfinished, errorMessage: failed });
       if (compact) {
         result.push({ role: "assistant", content: compact });
         return;
       }
     }
-    const failed = turn?.result?.errorDetails?.message;
-    const cancelNote = isCanceledOrUnfinished ? "[This turn was interrupted by the user before finishing. Continue seamlessly from where it stopped or address the user's follow-up directly instead of restarting from scratch.]" : "";
+    const cancelNote = isCanceledOrUnfinished
+      ? "[This turn was interrupted/stopped by the user before finishing. CRITICAL: Compare the user's next message against the tool actions and errors above—if the user is correcting, rejecting, or redirecting your approach, briefly acknowledge what went wrong and STRICTLY follow their requested target/method (NEVER silently fall back to an approach they rejected; if their requested tool fails, STOP and report the exact error clearly). Otherwise continue seamlessly without restarting from scratch.]"
+      : "";
     const tail = [plainAnswer, failed ? `[This turn stopped with an error: ${String(failed).slice(0, 300)}]` : "", cancelNote].filter(Boolean).join("\n\n");
-    result.push({ role: "assistant", content: plainAnswer || ocCompactInterruptedTurnSummary(turn) || "(empty answer)", replay: [...toolReplay.messages, ...tail ? [{ role: "assistant", content: tail }] : []], replayModel: typeof toolReplay.model === "string" ? toolReplay.model : void 0 });
+    const fallbackSummary = wbSummary || cachedSummary || ocCompactToolReplaySummary(toolReplay.messages, { canceled: wasCanceled || isCanceledOrUnfinished, plainAnswer, errorMessage: failed }) || ocCompactInterruptedTurnSummary(turn, { canceled: wasCanceled || isCanceledOrUnfinished, errorMessage: failed });
+    result.push({ role: "assistant", content: plainAnswer || fallbackSummary || "(empty answer)", replay: [...toolReplay.messages, ...tail ? [{ role: "assistant", content: tail }] : []], replayModel: typeof toolReplay.model === "string" ? toolReplay.model : void 0 });
     return;
   }
-  // When VS Code discards participant metadata on Cancel (turn.result === {}), preserve a compact summary
-  // instead of stuffing hundreds of KB of raw tool outputs into synthetic replay (which overflows historyBudget and gets evicted).
+  // When VS Code discards participant metadata on Cancel (turn.result === {}) or strips tool/thinking parts from turn.response,
+  // preserve the workbench/cached/turn compact summary so the next turn knows exactly what happened and can obey user corrections.
   if (isCanceledOrUnfinished) {
-    const compact = ocCompactInterruptedTurnSummary(turn);
+    const compact = wbSummary || cachedSummary || ocCompactInterruptedTurnSummary(turn, { canceled: wasCanceled || isCanceledOrUnfinished, errorMessage: turn?.result?.errorDetails?.message });
     if (compact) {
       result.push({ role: "assistant", content: compact });
       return;
     }
-    if (turn?.result?.metadata?.canceled === true) {
-      result.push({ role: "assistant", content: "[This turn was stopped by the user before any output was produced.]" });
+    if (wasCanceled) {
+      result.push({ role: "assistant", content: "[Previous assistant turn was stopped/canceled by the user before any output was recorded. Check the user's next message carefully—if they are correcting or redirecting your approach, strictly follow their requested target/method directly.]" });
       return;
     }
   }
@@ -504,8 +528,10 @@ function ocSyntheticReplay(turn) {
 }
 async function toAgentHistory(context) {
   const result = [];
+  let lastRequestId = "";
   for (const turn of Array.isArray(context?.history) ? context.history : []) {
     if (typeof turn?.prompt === "string") {
+      lastRequestId = typeof turn?.id === "string" ? turn.id : "";
       if (turn?.allDeBranchIntent) continue;
       if (isAllDeCompactPrompt(turn)) continue;
       result.push({ role: "user", content: promptWithReferences(turn.prompt, turn.references) });
@@ -513,7 +539,8 @@ async function toAgentHistory(context) {
     }
     if (Array.isArray(turn?.response)) {
       if (turn?.result?.metadata?.alldeCompactTurn) continue;
-      ocPushAssistantHistory(result, turn);
+      ocPushAssistantHistory(result, turn, lastRequestId);
+      lastRequestId = "";
     }
   }
   return result;
@@ -683,9 +710,11 @@ async function buildCanonicalAgentHistory(context, branchStore) {
     }
   }
   const result = [];
+  let lastRequestId = "";
   for (let index = 0; index < history.length; index += 1) {
     const turn = history[index];
     if (typeof turn?.prompt === "string") {
+      lastRequestId = typeof turn?.id === "string" ? turn.id : "";
       if (turn?.allDeBranchIntent) {
         continue;
       }
@@ -701,11 +730,13 @@ async function buildCanonicalAgentHistory(context, branchStore) {
     const group = responseGroup[index];
     if (group) {
       if (group.variantId !== canonical2.get(group.groupId)) continue;
-      ocPushAssistantHistory(result, turn);
+      ocPushAssistantHistory(result, turn, lastRequestId);
+      lastRequestId = "";
       continue;
     }
     if (Array.isArray(turn?.response)) {
-      ocPushAssistantHistory(result, turn);
+      ocPushAssistantHistory(result, turn, lastRequestId);
+      lastRequestId = "";
     }
   }
   return result;
@@ -5594,6 +5625,14 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     const useAllDeStyle = vscode19.workspace.getConfiguration("allde").get("chat.bridgeStyleUI", true);
     const ocTextToolFilter = ocCreateTextToolFilter(); // leak-guard
     const toolHistory = new ToolHistoryContextCollector();
+    const ocCancelSnapshotSub = token?.onCancellationRequested?.(() => {
+      try {
+        ocRecordInterruptedTurn(request?.id, {
+          canceled: true,
+          summary: toolHistory.compactSummary({ canceled: true })
+        });
+      } catch {}
+    });
     const serializedToolHistory = (ocHasReplay = false) => {
       const toolContext = toolHistory.serialize();
       // replay-fix-20261208:meta 结构化工具记录；成功轮次已有 alldeReplay 时不重复保存
@@ -6900,6 +6939,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         }
         if (typeof request?.id === "string" && request.id) {
           try { chatTaskBridge?.dispatcher?.taskStore?.cancelTasksForChatRequest?.(request.id); } catch {}
+          try { ocRecordInterruptedTurn(request.id, { canceled: true, summary: toolHistory.compactSummary({ canceled: true }) }); } catch {}
         }
         await checkpointStore.delete(checkpointId);
         return {
@@ -7099,6 +7139,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         }
         if (typeof request?.id === "string" && request.id) {
           try { chatTaskBridge?.dispatcher?.taskStore?.cancelTasksForChatRequest?.(request.id); } catch {}
+          try { ocRecordInterruptedTurn(request.id, { canceled: true, summary: toolHistory.compactSummary({ canceled: true }) }); } catch {}
         }
         await checkpointStore.delete(checkpointId);
         output2.appendLine("[native-chat] canceled by user");
@@ -7126,6 +7167,9 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       if (!ocKeepCheckpoint && (!resumedCheckpoint || checkpointAccepted)) await checkpointStore.delete(checkpointId);
       const manualResume = ocKeepCheckpoint && !restoringQuestion && await bindInterruption();
       output2.appendLine(`[native-chat] failed: ${message2}${ocKeepCheckpoint ? ` (retryable, checkpoint=${checkpointId} kept)` : ""}`);
+      if (typeof request?.id === "string" && request.id) {
+        try { ocRecordInterruptedTurn(request.id, { canceled: false, summary: toolHistory.compactSummary({ canceled: false, errorMessage: message2 }) }); } catch {}
+      }
       ocLiveTurnUsage.delete(ocLive.key);
       // AllDe: 失败只通过 errorDetails 显示一次，不再额外输出“AllDe failed”文字
       return {
@@ -7152,6 +7196,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       try { if (ocThisSessionRes) globalThis.__ocSenderExchangeHandlers?.delete?.(ocThisSessionRes); if (chatTaskOwnerId) globalThis.__ocSenderExchangeHandlers?.delete?.(chatTaskOwnerId); } catch {}
       try { ocCostFinish(ocLive.key); } catch {} // hark-turn-cost-20261214
       try { ocDutyCancelSub?.dispose?.(); } catch {}
+      try { ocCancelSnapshotSub?.dispose?.(); } catch {}
       try { ocDutyTurnUse?.dispose?.(); } catch {}
       for (const l of ocDutySubLeases) { try { l?.dispose?.(); } catch {} }
       try {

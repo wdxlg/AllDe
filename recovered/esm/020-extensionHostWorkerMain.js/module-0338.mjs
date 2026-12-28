@@ -877,7 +877,7 @@ var ExtHostChatAgents2 = class _ExtHostChatAgents2 extends Disposable {
         stream.apiObject,
         token
       );
-      return await raceCancellationWithTimeout(1e3, Promise.resolve(task).then((result) => {
+      return await raceCancellationWithTimeout(4e3, Promise.resolve(task).then((result) => {
         if (result?.metadata) {
           try {
             JSON.stringify(result.metadata);
