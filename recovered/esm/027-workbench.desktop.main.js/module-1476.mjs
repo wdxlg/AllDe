@@ -5355,14 +5355,14 @@ false && MenuRegistry.appendMenuItem(MenuId.CommandCenter, { command: { id: "_al
 // 每个按钮第一次打开时记住它打开的是哪个编辑器（typeId|viewType|resource），存到应用级存储，重启后照样识别。
 var OC_PAGE_TOGGLE_STORAGE_KEY = "allde.pageToggle.editorKeys";
 var OC_PAGE_TOGGLES = [
-  { name: "mcp", command: AICustomizationManagementCommands2.OpenEditor, title: "MCP", icon: Codicon.mcp ?? Codicon.server, order: 6 },
-  { name: "market", command: "allde.openMarket", title: "\u5E02\u573A", icon: Codicon.cloudDownload ?? Codicon.package ?? Codicon.extensions, order: 8 },
-  { name: "memory", command: "allde.openMemory", title: "\u8BB0\u5FC6\u5E93", icon: Codicon.database ?? Codicon.archive ?? Codicon.book, order: 9 },
-  { name: "rules", command: "allde.rules.open", title: "\u89C4\u5219\u4E2D\u5FC3", icon: Codicon.law, order: 9.2 },
-  { name: "collaboration", command: "allde.collaboration.open", title: "\u591A\u667A\u80FD\u4F53\u534F\u4F5C", icon: Codicon.organization, order: 9.5 },
-  { name: "work", command: "allde.work.open", title: "\u5DE5\u4F5C", icon: { id: "allde-work" }, order: 10 },
-  { name: "automations", command: "allde.automations.open", title: "\u81EA\u52A8\u5316", icon: { id: "allde-automations" }, order: 11 },
-  { name: "workflows", command: "allde.workflows.open", title: "蓝图", icon: { id: "allde-workflows" }, order: 11.5 }
+  { name: "mcp", command: AICustomizationManagementCommands2.OpenEditor, title: "MCP", typeId: "workbench.input.aiCustomizationManagement", icon: Codicon.mcp ?? Codicon.server, order: 6 },
+  { name: "market", command: "allde.openMarket", title: "\u5E02\u573A", viewType: "mainThreadWebview-allde.market", icon: Codicon.cloudDownload ?? Codicon.package ?? Codicon.extensions, order: 8 },
+  { name: "memory", command: "allde.openMemory", title: "\u8BB0\u5FC6\u5E93", viewType: "mainThreadWebview-allde.memory", icon: Codicon.database ?? Codicon.archive ?? Codicon.book, order: 9 },
+  { name: "rules", command: "allde.rules.open", title: "\u89C4\u5219\u4E2D\u5FC3", viewType: "mainThreadWebview-allde.rules", icon: Codicon.law, order: 9.2 },
+  { name: "collaboration", command: "allde.collaboration.open", title: "\u591A\u667A\u80FD\u4F53\u534F\u4F5C", altTitles: ["\u56E2\u961F\u534F\u4F5C"], viewType: "mainThreadWebview-allde.collaboration", icon: Codicon.organization, order: 9.5 },
+  { name: "work", command: "allde.work.open", title: "\u5DE5\u4F5C", viewType: "mainThreadWebview-allde.work", icon: { id: "allde-work" }, order: 10 },
+  { name: "automations", command: "allde.automations.open", title: "\u81EA\u52A8\u5316", viewType: "mainThreadWebview-allde.automations", icon: { id: "allde-automations" }, order: 11 },
+  { name: "workflows", command: "allde.workflows.open", title: "蓝图", viewType: "mainThreadWebview-allde.workflows", icon: { id: "allde-workflows" }, order: 11.5 }
 ];
 var ocPageToggleController;
 // allde-ui-borders-20261217: 按用户要求撤回 ui-unify 的「更多页面」收纳，所有页面按钮恢复平铺在顶部（样式仍是单色灰、同尺寸）；单个按钮仍可用 allde.titleBar.buttons.<名字>=false 隐藏
@@ -5471,8 +5471,9 @@ function ocPageDockIcon(editor, name) {
   try {
     const key = ocPageEditorKey(editor);
     const keys = ocPageToggleController?.keys || {};
+    for (const p of OC_PAGE_TOGGLES) if (ocPageMatchesEditor(p, editor)) return p.icon;
     for (const p of OC_PAGE_TOGGLES) if (keys[p.name] && keys[p.name] === key) return p.icon;
-    for (const p of OC_PAGE_TOGGLES) if (p.title === name) return p.icon;
+    for (const p of OC_PAGE_TOGGLES) if (p.title === name || p.altTitles?.includes(name)) return p.icon;
     const ic = editor?.getIcon?.();
     if (ThemeIcon.isThemeIcon(ic)) return ic;
   } catch {
@@ -5490,10 +5491,15 @@ function ocPageEditorKey(editor) {
 function ocPageOpenContextKey(name) {
   return `alldePageOpen.${name}`;
 }
-// Blueprints have a stable view type. An unrelated editor (for example a
-// terminal activated while the extension starts) must never become their key.
-function isBlueprintPageInput(input) {
-  return input?.viewType === "mainThreadWebview-allde.workflows";
+// Built-in AllDe pages have stable viewType/typeId. Match them deterministically so
+// random webview panel UUIDs or unrelated active editors can never hijack or break toggling.
+function ocPageMatchesEditor(page, input) {
+  if (!page || !input) return false;
+  let viewType = "";
+  try { viewType = input.viewType ?? input.webview?.viewType ?? ""; } catch {}
+  if (page.viewType) return viewType === page.viewType;
+  if (page.typeId) return input.typeId === page.typeId;
+  return false;
 }
 var AllDePageToggleController = class extends Disposable {
   constructor(editorService, storageService, contextKeyService) {
@@ -5521,24 +5527,25 @@ var AllDePageToggleController = class extends Disposable {
   matching(name) {
     const key = this.keys[name];
     const all = this.editorService.getEditors(0 /* MOST_RECENTLY_ACTIVE */);
-    if (name === "workflows") return all.filter(id => isBlueprintPageInput(id.editor));
+    const t = OC_PAGE_TOGGLES.find((p) => p.name === name);
+    if (t && (t.viewType || t.typeId)) return all.filter((id2) => ocPageMatchesEditor(t, id2.editor));
     if (key) return all.filter((id2) => ocPageEditorKey(id2.editor) === key);
     // 还没记住是哪个编辑器（从别处打开的）：按页面名字认
-    const t = OC_PAGE_TOGGLES.find((p) => p.name === name);
     if (!t) return [];
-    return all.filter((id2) => { try { return id2.editor?.getName?.() === t.title; } catch { return false; } });
+    return all.filter((id2) => { try { const nm = id2.editor?.getName?.(); return nm === t.title || Boolean(t.altTitles?.includes(nm)); } catch { return false; } });
   }
   // AllDe ae-fix23: 已经停靠成窗口的页面也算打开
   docked(name) {
     const key = this.keys[name];
+    const t = OC_PAGE_TOGGLES.find((p) => p.name === name);
     const out = [];
     for (const [viewId, e] of OC_PAGE_DOCK) {
-      if (name === "workflows") {
-        if (isBlueprintPageInput(e.input)) out.push(viewId);
+      if (t && (t.viewType || t.typeId)) {
+        if (ocPageMatchesEditor(t, e.input)) out.push(viewId);
         continue;
       }
-      const t = OC_PAGE_TOGGLES.find((p) => p.name === name);
-      if ((key && ocPageEditorKey(e.input) === key) || (!key && t && (e.name ?? e.input?.getName?.()) === t.title)) out.push(viewId);
+      const nm = e.name ?? e.input?.getName?.();
+      if ((key && ocPageEditorKey(e.input) === key) || (!key && t && (nm === t.title || t.altTitles?.includes(nm)))) out.push(viewId);
     }
     return out;
   }
@@ -5617,7 +5624,7 @@ var AllDePageToggleController = class extends Disposable {
       for (const v of docked) ocPageDockClose(v);
     }
     this.contextKeys.get(page.name)?.set(true);
-    if (page.name === "workflows") {
+    if (page.viewType || page.typeId) {
       try { await commandService.executeCommand(page.command); }
       finally { this.update(); }
       return;
