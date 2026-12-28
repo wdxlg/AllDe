@@ -845,6 +845,11 @@ function ocHideInlineDupMedia(part) {
   const root = host?.closest?.(".interactive-item-container") || host?.parentElement;
   if (!root) return;
   const keys = new Set((part._artifacts || []).filter((a) => a?.uri && !a.unavailable).map((a) => ocMediaPathKey(a.uri.fsPath || a.uri.path)).filter((k) => k.length > 3));
+  const htmlKeys = new Set((part._artifacts || []).filter((a) => {
+    if (!a?.uri || a.unavailable) return false;
+    const ext = ocArtifactExt(a.name || a.uri.path || "");
+    return OC_ART_HTML_EXT.has(ext) || ext === "svg";
+  }).map((a) => ocMediaPathKey(a.uri.fsPath || a.uri.path)).filter((k) => k.length > 3));
   const apply = () => {
     let changed = false;
     for (const el of root.querySelectorAll("a")) {
@@ -864,10 +869,25 @@ function ocHideInlineDupMedia(part) {
         else if (p.dataset.ocDupMediaWrap === "1") { delete p.dataset.ocDupMediaWrap; p.style.display = ""; }
       }
     }
+    for (const liveCard of root.querySelectorAll(".oc-inline-live-html[data-oc-live-html-path]")) {
+      const k = ocMediaPathKey(liveCard.dataset.ocLiveHtmlPath || "");
+      const dup = !!k && htmlKeys.has(k);
+      const was = liveCard.classList.contains("is-superseded-by-artifact");
+      if (dup === was) continue;
+      changed = true;
+      liveCard.classList.toggle("is-superseded-by-artifact", dup);
+      if (dup) liveCard._ocSuspendPreview?.();
+      else liveCard._ocResumePreview?.();
+      const visualBox = liveCard.closest(".oc-activity-inline-visual");
+      if (visualBox) {
+        const hasVisible = [...visualBox.children].some((child) => !child.classList.contains("is-superseded-by-artifact") && child.style.display !== "none");
+        visualBox.style.display = hasVisible ? "" : "none";
+      }
+    }
     if (changed) part._notifyHeightChanged?.();
   };
   apply();
-  if (!keys.size) return;
+  if (!keys.size && !htmlKeys.size) return;
   if (!part._ocDupMediaObs) {
     const win = root.ownerDocument?.defaultView;
     if (!win?.MutationObserver) return;

@@ -619,6 +619,7 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
       ".allde-chat-activity.kind-search > summary.allde-chat-activity-header > .allde-chat-activity-meta { flex: none !important; margin-left: auto !important; white-space: nowrap !important; }",
       ".allde-chat-activity-body > .oc-inline-domain-strip { margin-bottom: 4px; }",
       ".oc-inline-live-html { border-radius: 6px; border: 1px solid var(--vscode-chat-requestBorder, rgba(128,128,128,0.26)); background: var(--vscode-editor-background, #18181b); overflow: hidden; max-width: 640px; }",
+      ".oc-inline-live-html.is-superseded-by-artifact { display: none !important; }",
       ".oc-inline-live-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 27px; padding: 0 8px 0 10px; border-bottom: 1px solid rgba(128,128,128,0.16); background: color-mix(in srgb, var(--vscode-sideBar-background, #1f1f23) 70%, transparent); font-size: 11.5px; color: var(--vscode-descriptionForeground); }",
       ".oc-inline-live-title { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; }",
       ".oc-inline-live-dot { width: 6px; height: 6px; border-radius: 50%; background: #3fb950; flex: none; }",
@@ -779,6 +780,7 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
       const baseName = decodeURIComponent(uri.path.slice(uri.path.lastIndexOf("/") + 1)) || uri.path;
       const dirUri = uri.with({ path: uri.path.slice(0, uri.path.lastIndexOf("/") + 1) || "/", query: "", fragment: "" });
       const liveCard = append(box, $(".oc-inline-live-html"));
+      liveCard.dataset.ocLiveHtmlPath = uri.fsPath || uri.path || "";
       markPreviewResource(liveCard, uri, true);
       const head = append(liveCard, $(".oc-inline-live-head"));
       const titleWrap = append(head, $(".oc-inline-live-title"));
@@ -806,6 +808,8 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
         })
       }));
       const mountOrReload = () => { void preview.reload(); };
+      liveCard._ocSuspendPreview = () => { try { preview.suspend(); } catch {} };
+      liveCard._ocResumePreview = () => { try { preview.remount(); } catch {} };
       if (this._previewEvents?.onRemount) this._register(this._previewEvents.onRemount(() => preview.remount()));
       if (this._previewEvents?.onVisibility) this._register(this._previewEvents.onVisibility((visible) => { if (visible) preview.remount(); }));
 

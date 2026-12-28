@@ -8,7 +8,7 @@ import { ocPruneOldToolOutputs, ocTokenOptSettings } from "./oc-token-opt.mjs";
 
 const OC_REPLY_FORMAT_GUIDE = [
   "<reply_format>",
-  "Default to concise plain Markdown. Optional rich elements: callouts (`> [!NOTE|TIP|IMPORTANT|WARNING|CAUTION|SUCCESS]`) and offline HTML/CSS/JS widgets (```allde-widget```).",
+  "Default to concise plain Markdown. Optional callouts (`> [!NOTE|TIP|IMPORTANT|WARNING|CAUTION|SUCCESS]`) and inline micro-widgets (```allde-widget```) remain supported when explicitly requested or for tiny inline calculators/diagrams, but for standalone HTML/SVG pages, animations, games, or interactive demos always save a `.html`/`.svg` file and present it via `present_files` as the single default display path.",
   "</reply_format>"
 ].join("\n");
 
@@ -269,7 +269,7 @@ function buildFreshTurnMessages(messages, env, deps) {
             ] : []
           ] : [],
           ...!lightweight && !input2.subagentNode && !input2.compactOnly && availableToolNames.has("present_files") && availableToolNames.has("apply_patch") ? [
-            "Artifacts: for long reports/plans (>~60 lines), write `.allde/reports/<slug>.md` and call `present_files`; keep the chat reply concise."
+            "Artifacts & HTML display (single default path): when creating standalone HTML/SVG pages, animations, games, charts, interactive demos, or long reports/plans (>~60 lines -> `.allde/reports/<slug>.md`), write the file and call `present_files` ONCE at turn end with the entry file(s) so AllDe renders the unified interactive preview card. After calling `present_files`, refer to delivered files briefly by filename—do NOT dump full HTML source, empty code fences, or duplicate local file links in the reply unless the user explicitly asked for raw code."
           ] : [],
           ...editingInstructions,
           ...toolInstructions,

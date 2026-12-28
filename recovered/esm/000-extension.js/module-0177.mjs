@@ -1705,6 +1705,246 @@ function ocCreateTurnChangeTracker(output2, onUpdate) {
   return api;
 }
 
+var OC_AUTO_PRESENT_DENY_DIR_RE = /(?:^|\/)(?:node_modules|\.git|\.hg|\.svn|\.vscode|\.idea|\.allde|\.next|\.nuxt|\.vite|\.cache|dist|build|out|target|coverage|__tests__|__fixtures__|__snapshots__|tests?|specs?|fixtures?|mocks?|e2e|tmp|temp|vendor|third_party|recovered|standalone|resources\/app)(?:\/|$)/i;
+var OC_AUTO_PRESENT_DENY_FILE_RE = /(?:\.(?:test|spec|fixture|mock|min)|^coverage)\.(?:html?|svg)$/i;
+var OC_AUTO_PRESENT_SVG_ICON_DIR_RE = /(?:^|\/)(?:icons?|avatars?(?:-md)?|favicons?)(?:\/|$)/i;
+var OC_AUTO_PRESENT_CODE_EXT_RE = /\.(?:tsx?|jsx?|mjs|cjs|vue|svelte|py|go|rs|java|kt|cs|cpp|cc|c|h|hpp|php|rb|swift|dart|scala|sh|ps1|bat|cmd)$/i;
+var OC_AUTO_PRESENT_ENTRY_NAME_RE = /^(?:index|main|app|demo|preview|play|game)\.html?$/i;
+
+function ocCollectPreviouslyPresentedKeys(chatHistory) {
+  const keys = /* @__PURE__ */ new Set();
+  const hist = Array.isArray(chatHistory) ? chatHistory : [];
+  for (const turn of hist) {
+    const parts = Array.isArray(turn?.response) ? turn.response : [];
+    for (const part of parts) {
+      const data = part?.toolSpecificData;
+      if (!data || data.kind !== "simpleToolInvocation" || data.presentationKind !== "artifacts" || !Array.isArray(data.items)) continue;
+      for (const it of data.items) {
+        const raw = String(it?.resource?.fsPath || it?.resource?.path || it?.label || "").trim();
+        if (raw) keys.add(raw.replace(/\\/g, "/").toLowerCase());
+      }
+    }
+  }
+  return keys;
+}
+
+function ocAutoPresentHtmlDeliverables({ trace, toolCalls, turnChanges, chatHistory, workspaceRoot, workspaceRoots, stream, useAllDeStyle, output }) {
+  const traceArr = Array.isArray(trace) ? trace : [];
+  if (Array.isArray(toolCalls) && toolCalls.includes("present_files")) return [];
+  // Also check if present_files was called inside bridge_batch or with host: prefix.
+  for (const ev of traceArr) {
+    if (ev?.type !== "tool_call" && ev?.type !== "tool_result") continue;
+    const nm = String(ev?.data?.name || "").replace(/^host:/, "").toLowerCase();
+    if (nm === "present_files" || nm === "present_file") return [];
+    if (nm === "bridge_batch") {
+      const rawArgs = ev?.data?.raw_input ?? ev?.data?.arguments;
+      let calls = rawArgs?.calls;
+      if (!calls && typeof rawArgs === "string") {
+        try { calls = JSON.parse(rawArgs)?.calls; } catch {}
+      }
+      if (Array.isArray(calls) && calls.some((c) => /^(?:host:)?present_files?$/i.test(String(c?.tool ?? c?.name ?? "")))) return [];
+    }
+  }
+
+  const fsMod = import_node_fs_mm.default;
+  const pathMod = import_node_path_mm.default;
+  const baseRoot = typeof workspaceRoot === "string" ? workspaceRoot : String(workspaceRoot?.fsPath || workspaceRoot?.path || "");
+  const normKey = (p) => String(p || "").replace(/\\/g, "/").toLowerCase();
+  const resolveAbs = (raw) => {
+    const s = String(raw || "").trim().replace(/^"(.*)"$/, "$1");
+    if (!s) return "";
+    if (pathMod.isAbsolute(s)) return pathMod.normalize(s);
+    return baseRoot ? pathMod.resolve(baseRoot, s) : "";
+  };
+  const parseJsonLine = (raw) => {
+    const s = String(raw ?? "").trim();
+    if (!s) return "";
+    if (s.startsWith('"') && s.endsWith('"')) {
+      try { return String(JSON.parse(s)); } catch { return s.slice(1, -1); }
+    }
+    return s;
+  };
+
+  // Map<normKey, { path, action: 'created'|'updated'|'deleted' }>
+  const touched = /* @__PURE__ */ new Map();
+  const recordTouch = (rawPath, action) => {
+    const abs = resolveAbs(rawPath);
+    if (!abs) return;
+    const k = normKey(abs);
+    const prev = touched.get(k);
+    if (action === "deleted") {
+      touched.set(k, { path: abs, action: "deleted" });
+    } else if (!prev || prev.action === "deleted") {
+      touched.set(k, { path: abs, action });
+    } else if (prev.action !== "created" && action === "created") {
+      touched.set(k, { path: abs, action: "created" });
+    }
+  };
+  const parseBlocksFromText = (subTool, text) => {
+    if (typeof text !== "string" || !text) return;
+    if (subTool === "write_files" && !/^\s*=== WRITE_FILES BEGIN ===\r?\nstatus: (?:success|partial)\r?\n/m.test(text.slice(0, 256))) return;
+    if (subTool === "apply_patch" && !/^\s*=== APPLY_PATCH BEGIN ===\r?\nstatus: success\r?\n/m.test(text.slice(0, 512))) return;
+    const chunks = text.split(/^--- FILE ---\r?\n/m).slice(1);
+    for (const chunk of chunks) {
+      const stopIdx = chunk.search(/^--- (?:CANONICAL|FAILED)|^=== (?:APPLY_PATCH|WRITE_FILES) END/m);
+      const body = stopIdx >= 0 ? chunk.slice(0, stopIdx) : chunk;
+      const actM = /^action:\s*(\S+)\s*$/m.exec(body);
+      const absM = /^absolute_path:\s*(.+)$/m.exec(body);
+      const dstM = /^destination_path:\s*(.+)$/m.exec(body);
+      const pathM = /^path:\s*(.+)$/m.exec(body);
+      const actRaw = String(actM?.[1] || "").toLowerCase();
+      const absPath = parseJsonLine(absM?.[1] || "");
+      const dstPath = parseJsonLine(dstM?.[1] || "");
+      const relPath = parseJsonLine(pathM?.[1] || "");
+      const targetPath = absPath || dstPath || relPath;
+      if (!targetPath) continue;
+      if (actRaw === "delete" || actRaw === "deleted") {
+        recordTouch(targetPath, "deleted");
+      } else if (actRaw === "create" || actRaw === "created" || actRaw === "add" || actRaw === "added" || actRaw === "move") {
+        recordTouch(targetPath, "created");
+      } else {
+        recordTouch(targetPath, "updated");
+      }
+    }
+  };
+
+  for (const ev of traceArr) {
+    if (ev?.type !== "tool_result") continue;
+    const d = ev.data || {};
+    const nm = String(d.name || "").replace(/^host:/, "").toLowerCase();
+    const text = typeof d.text === "string" && d.text ? d.text : typeof d.output === "string" ? d.output : "";
+    if (nm === "bridge_batch" && text) {
+      const sections = text.split(/^=== \[(?=\d+\/\d+\] )/m).slice(1, 21);
+      for (let part of sections) {
+        const header = /^(\d+)\/\d+\] (apply_patch|write_files)(?: \([^\r\n]*\))? \[OK\] ===\r?\n/.exec(part);
+        if (!header) continue;
+        parseBlocksFromText(header[2], part.slice(header[0].length));
+      }
+    } else if ((nm === "write_files" || nm === "apply_patch") && !d.isError && !d.is_error) {
+      parseBlocksFromText(nm, text);
+    } else if ((nm === "write_file" || nm === "create_file") && !d.isError && !d.is_error) {
+      const rawArgs = d.raw_input ?? d.arguments;
+      const fp = typeof rawArgs?.path === "string" ? rawArgs.path : typeof rawArgs?.file_path === "string" ? rawArgs.file_path : "";
+      if (fp) recordTouch(fp, nm === "create_file" ? "created" : "updated");
+    }
+  }
+
+  // Also inspect unreported shell-created files from turnChanges (e.g., python/node script writing demo.html)
+  try {
+    const meta = turnChanges?.editMetadata?.();
+    const statFiles = Array.isArray(meta?.alldeEditStats?.files) ? meta.alldeEditStats.files : [];
+    for (const sf of statFiles) {
+      const fp = sf?.absolutePath || sf?.path;
+      if (!fp) continue;
+      const abs = resolveAbs(fp);
+      if (!abs) continue;
+      const k = normKey(abs);
+      if (!touched.has(k) && sf.added > 0 && sf.removed === 0) {
+        recordTouch(abs, "created");
+      }
+    }
+  } catch {}
+
+  const activeEntries = [...touched.values()].filter((e) => e.action !== "deleted");
+  if (!activeEntries.length) return [];
+
+  const codeFileCount = activeEntries.filter((e) => OC_AUTO_PRESENT_CODE_EXT_RE.test(e.path)).length;
+  const prevPresented = ocCollectPreviouslyPresentedKeys(chatHistory);
+  const allowedNormRoots = (Array.isArray(workspaceRoots) && workspaceRoots.length ? workspaceRoots : (baseRoot ? [baseRoot] : [])).map((r) => normKey(r).replace(/\/+$/, ""));
+
+  const candidates = [];
+  for (const entry of activeEntries) {
+    const ext = pathMod.extname(entry.path).toLowerCase();
+    if (ext !== ".html" && ext !== ".htm" && ext !== ".svg") continue;
+    const norm = normKey(entry.path);
+    if (allowedNormRoots.length && !allowedNormRoots.some((r) => norm === r || norm.startsWith(r + "/"))) continue;
+    const relNorm = (() => {
+      for (const r of allowedNormRoots) {
+        if (norm.startsWith(r + "/")) return norm.slice(r.length + 1);
+      }
+      return norm;
+    })();
+    if (OC_AUTO_PRESENT_DENY_DIR_RE.test(relNorm)) continue;
+    const base = pathMod.basename(entry.path);
+    if (OC_AUTO_PRESENT_DENY_FILE_RE.test(base)) continue;
+    if (ext === ".svg" && OC_AUTO_PRESENT_SVG_ICON_DIR_RE.test(relNorm)) continue;
+
+    // Created vs updated qualification to prevent false positives on repo source edits
+    if (entry.action === "created") {
+      const isEntry = OC_AUTO_PRESENT_ENTRY_NAME_RE.test(base) || !relNorm.includes("/");
+      if (codeFileCount >= 4 && !isEntry) continue;
+    } else {
+      const wasPresentedBefore = prevPresented.has(norm);
+      const inAppSourceDir = /(?:^|\/)(?:src|public|templates|views|pages|components|app)(?:\/|$)/i.test(relNorm);
+      const focusedWebEdit = activeEntries.length <= 3 && codeFileCount === 0 && !inAppSourceDir;
+      if (!wasPresentedBefore && !focusedWebEdit) continue;
+    }
+
+    // Verify file exists, non-empty, <= 15MB, and contains renderable HTML/SVG content
+    let stat;
+    try {
+      stat = fsMod.statSync(entry.path);
+      if (!stat.isFile() || stat.size <= 0 || stat.size > 15 * 1024 * 1024) continue;
+      const fd = fsMod.openSync(entry.path, "r");
+      let head = "";
+      try {
+        const buf = Buffer.alloc(Math.min(4096, stat.size));
+        const n = fsMod.readSync(fd, buf, 0, buf.length, 0);
+        head = buf.subarray(0, n).toString("utf8");
+      } finally {
+        fsMod.closeSync(fd);
+      }
+      if (ext === ".svg") {
+        if (!/<svg\b/i.test(head)) continue;
+      } else {
+        if (!/(?:<!doctype\s+html|<html\b|<head\b|<body\b|<svg\b|<canvas\b|<style\b|<script\b)/i.test(head)) continue;
+        if (/(?:<\?php|\{%[\s\S]*?%\})/i.test(head)) continue;
+        if (/<template\b/i.test(head) && !/(?:<!doctype\s+html|<html\b)/i.test(head)) continue;
+      }
+    } catch {
+      continue;
+    }
+
+    const depth = relNorm.split("/").length;
+    const score = (OC_AUTO_PRESENT_ENTRY_NAME_RE.test(base) ? 100 : 0)
+      + (ext === ".html" || ext === ".htm" ? 20 : 0)
+      + (entry.action === "created" ? 10 : 0)
+      - depth;
+    candidates.push({ path: entry.path, size: stat.size, score });
+  }
+
+  if (!candidates.length) return [];
+  candidates.sort((a, b) => b.score - a.score);
+  const picked = candidates.slice(0, 3);
+
+  const lines = ["=== PRESENT_FILES BEGIN ===", "status: success", `presented: ${picked.length}`, "failed: 0"];
+  for (const item of picked) {
+    lines.push("--- FILE ---", `path: ${JSON.stringify(item.path)}`, `size_bytes: ${item.size}`);
+  }
+  lines.push("=== PRESENT_FILES END ===");
+  const syntheticText = lines.join("\n");
+  const invocation = {
+    toolName: "present_files",
+    args: { files: picked.map((p) => ({ path: p.path })) }
+  };
+  const presentation = createToolPresentation(invocation, syntheticText, {
+    isComplete: true,
+    isError: false,
+    workspaceRoot,
+    useAllDeStyle
+  });
+  const part = new vscode19.ChatToolInvocationPart("present_files", `allde-auto-present:${import_node_crypto25.randomUUID()}`);
+  part.enablePartialUpdate = true;
+  part.isComplete = true;
+  part.isError = false;
+  part.invocationMessage = presentation.title;
+  part.pastTenseMessage = presentation.title;
+  part.toolSpecificData = presentation.data;
+  stream.push(part);
+  output?.appendLine?.(`[native-chat] auto-presented ${picked.length} HTML/SVG deliverable(s): ${picked.map((p) => pathMod.basename(p.path)).join(", ")}`);
+  return picked.map((p) => p.path);
+}
+
 function pushNativeToolCard(stream, item, toolInputs, useAllDeStyle, workspaceRoot3) {
   if (item.type !== "tool_call_delta" && item.type !== "tool_call" && item.type !== "tool_output_delta" && item.type !== "tool_result") return;
   const data = dataRecord(item);
@@ -1736,6 +1976,7 @@ function pushNativeToolCard(stream, item, toolInputs, useAllDeStyle, workspaceRo
       isStreamingArgs: true,
       streamingArgsText: bestRawArgs,
       _lastDeltaPushAt: existing?._lastDeltaPushAt || 0,
+      _lastDeltaSig: existing?._lastDeltaSig || "",
       _deltaTimer: existing?._deltaTimer || null
     };
     toolInputs.set(toolCallId, invocationDelta);
@@ -1751,6 +1992,9 @@ function pushNativeToolCard(stream, item, toolInputs, useAllDeStyle, workspaceRo
         workspaceRoot: workspaceRoot3,
         useAllDeStyle
       });
+      const deltaSig = `${presentationDelta.title || ""}\u0000${presentationDelta.data?.kind || ""}\u0000${presentationDelta.data?.presentationKind || ""}`;
+      if (cur._lastDeltaSig && cur._lastDeltaSig === deltaSig) return;
+      cur._lastDeltaSig = deltaSig;
       const partDelta = new vscode19.ChatToolInvocationPart(toolName, presentationToolCallId);
       partDelta.enablePartialUpdate = true;
       partDelta.isComplete = false;
@@ -1759,11 +2003,11 @@ function pushNativeToolCard(stream, item, toolInputs, useAllDeStyle, workspaceRo
       stream.push(partDelta);
     };
     const elapsed = now - invocationDelta._lastDeltaPushAt;
-    if (!existing || elapsed >= 80) {
+    if (!existing || elapsed >= 500) {
       if (invocationDelta._deltaTimer) { clearTimeout(invocationDelta._deltaTimer); invocationDelta._deltaTimer = null; }
       emitDelta();
     } else if (!invocationDelta._deltaTimer) {
-      invocationDelta._deltaTimer = setTimeout(emitDelta, 80 - elapsed);
+      invocationDelta._deltaTimer = setTimeout(emitDelta, 500 - elapsed);
     }
     return;
   }
@@ -6707,6 +6951,24 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       }
       if (!result?.answerStreamed) {
         if (result?.answer) { const ocF = ocCreateTextToolFilter(); const ocS = ocF.push(result.answer) + ocF.flush(); if (ocS) { stream.markdown(ocS); if (ocS.trim()) ocEmittedTurnMarkdown = true; } } // leak-guard
+      }
+      if (!token.isCancellationRequested && result?.status === "completed" && !codeWorktree && !backgroundRun && !ocIsFloatBallTemp && !ocDutyTurn && !textMerge && !ocCompactOnly && !bpTurn && !collabTurn) {
+        try {
+          const ocAutoPresented = ocAutoPresentHtmlDeliverables({
+            trace: result?.trace,
+            toolCalls,
+            turnChanges: ocTurnChanges,
+            chatHistory: chatContext?.history,
+            workspaceRoot: ocEffectiveWorkspaceUri(),
+            workspaceRoots,
+            stream,
+            useAllDeStyle,
+            output: output2
+          });
+          if (ocAutoPresented.length) toolCalls.push("present_files");
+        } catch (ocAutoErr) {
+          output2.appendLine(`[native-chat] auto-present fallback error: ${ocAutoErr instanceof Error ? ocAutoErr.message : String(ocAutoErr)}`);
+        }
       }
       const ocLastFinishReason = (() => {
         const arr = Array.isArray(result?.trace) ? result.trace : [];

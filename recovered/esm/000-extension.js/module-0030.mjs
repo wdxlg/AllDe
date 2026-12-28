@@ -498,7 +498,7 @@ var SEE_NOW_TOOL = {
 var PRESENT_FILES_TOOL = {
   name: "present_files",
   title: "Present Files",
-  description: "Render final deliverable files (reports, plans, docs, pages, images, archives) as interactive artifact cards beneath your reply. Call once near turn end with deliverables only—never intermediate or ordinary edited source files; refer to presented files by basename instead of repeating full paths.",
+  description: "Single default display path for final deliverable files (standalone HTML/SVG pages, animations, games, interactive demos, reports, plans, docs, images, archives), rendering interactive preview/artifact cards beneath your reply. Call once near turn end with entry deliverable(s) only—never intermediate or ordinary edited repo source files; refer to presented files briefly by basename instead of repeating full HTML source, empty code fences, or duplicate local file links.",
   inputSchema: {
     type: "object",
     properties: {
@@ -573,7 +573,7 @@ function formatPresentFilesForModel(result) {
   for (const item of result.failures) {
     lines.push("--- FAILED ---", `path: ${JSON.stringify(item.path)}`, `error_code: ${item.error_code}`, `message: ${String(item.message).replace(/[\r\n]+/g, " ")}`);
   }
-  lines.push(result.presented.length ? "NOTE: these files are now shown to the user as artifact cards; refer to them by name instead of repeating full paths." : "NOTE: nothing was presented; fix the paths (they must be existing files inside allowed roots) and retry.");
+  lines.push(result.presented.length ? "NOTE: these files are now shown to the user as interactive artifact/preview cards; refer to them briefly by name without repeating full paths, raw HTML source, or duplicate file links." : "NOTE: nothing was presented; fix the paths (they must be existing files inside allowed roots) and retry.");
   lines.push("=== PRESENT_FILES END ===");
   return lines.join("\n");
 }
