@@ -5,7 +5,7 @@ import { backend } from './arena-client.mjs';
 
 export const visibleBrowserTool = {
   name: 'visible_browser',
-  description: 'AllDe 内置可视浏览器（人与 AI 可随时协同操作，闲置 10 分钟自动关闭，可用 idle_minutes / set_idle_timeout 调整）。open(url 或 urls) 默认去重复用当前对话同环境已有标签页（单页复用跳转；批量 urls=[...] 默认对重复网址去重并复用已开的同网址/同站点标签页，避免重复弹出一堆页面）；若需关闭去重强制新开独立标签页，显式传 new_tab=true；传 open_in_editor=true 直接在 AllDe 主编辑区以独立网页标签页打开（不塞进侧栏），可配合 mode/instance。新建页可选 mode：default 默认、instance 复用模型助手实例登录态与代理、instance_node 借用实例节点、node 指定节点、isolated 无痕。支持 navigate / list_pages / read(page_id, ref?) / hover / click / fill（禁填密码或银行卡） / scroll / back / forward / reload / close / close_all；单页时 page_id 可省略，操作失败先 read 核实最新 ref。',
+  description: 'AllDe 内置可视浏览器（人与 AI 可随时协同操作，闲置 10 分钟自动关闭，可用 idle_minutes / set_idle_timeout 调整）。open(url 或 urls) 默认去重复用当前对话同环境已有标签页（单页复用跳转；批量 urls=[...] 默认对重复网址去重并复用已开的同网址/同站点标签页，避免重复弹出一堆页面）；若需关闭去重强制新开独立标签页，显式传 new_tab=true；传 open_in_editor=true 直接在 AllDe 主编辑区以独立网页标签页打开（不塞进侧栏），可配合 mode/instance。新建页可选 mode：default 默认（持久化全局登录态、直连，关闭重开不丢登录）、instance 复用模型助手实例登录态与代理、instance_node 借用实例节点、node 指定节点、isolated 无痕（临时会话不保存登录）。支持 navigate / list_pages / read(page_id, ref?) / hover / click / fill（禁填密码或银行卡） / scroll / back / forward / reload / close / close_all；单页时 page_id 可省略，操作失败先 read 核实最新 ref。',
   inputSchema: {
     type:'object', additionalProperties:false, required:['action'],
     properties: {

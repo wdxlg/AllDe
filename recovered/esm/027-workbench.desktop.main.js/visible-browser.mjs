@@ -324,7 +324,12 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
     const proxyLease = typeof item.proxyLease === 'string' && /^arena-[0-9a-f-]{36}$/.test(item.proxyLease) ? item.proxyLease : undefined;
     const arenaProfile = item.arenaProfile && typeof item.arenaProfile === 'object' ? item.arenaProfile : undefined;
     const baseDefaults = getAgentBrowserViewCreationDefaults(sid);
-    const viewSession = arenaProfile?.instanceId ? {scope:'arenaInstance',affinity:String(arenaProfile.instanceId)} : baseDefaults.session;
+    const isIsolated = envKey === 'isolated' || String(envKey || '').startsWith('isolated:');
+    const viewSession = arenaProfile?.instanceId
+      ? { scope: 'arenaInstance', affinity: String(arenaProfile.instanceId) }
+      : (!proxyInfo && !isIsolated)
+        ? { scope: 'global' }
+        : baseDefaults.session;
     const useCompanion = Boolean(chat && !openInEditor);
     const input = await views.createBrowserView({...baseDefaults,session:viewSession,openSource:'cdpCreated',proxyInfo,arenaProfile}, undefined);
     const rec = {
