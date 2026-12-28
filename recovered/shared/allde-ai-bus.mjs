@@ -314,6 +314,7 @@ export function createAllDeAiBus(deps = {}) {
         surfaceLabel: "团队协作",
         teamId: collabMember.teamId || "",
         memberId: collabMember.memberId || "",
+        channel: ch,
         name: `${teamName} · ${memberLabel}`,
         sessionId: `collab:${collabMember.teamId}:${ch}`,
         model: String(callCtx.model || collabMember.model || ""),
@@ -808,6 +809,14 @@ export function createAllDeAiBus(deps = {}) {
 
         if (targetInfo.id === caller.sessionId && waitForReply) {
           throw new Error("不能向当前自己所在的同一会话同步发消息（会导致自身等待自身死锁）。请指定其他已有会话 ID，或传 create_new=true 新建对话。");
+        }
+        if (caller.surface === "collab" && caller.channel && !String(caller.channel).startsWith("dm:") && targetInfo.surface === "collab" && targetInfo.teamId === caller.teamId && String(targetInfo.channel || "").startsWith("dm:")) {
+          const tdMap = globalThis.__ocCollabTurnDelegations;
+          const delegatedSet = tdMap instanceof Map ? tdMap.get(`${caller.teamId}|${caller.channel}|${caller.memberId}`) : null;
+          const targetMemberId = String(targetInfo.channel).slice(3);
+          if (delegatedSet && delegatedSet.has(targetMemberId)) {
+            throw new Error("你已在本轮群聊/话题中通过 team_assign 给该成员派发任务，禁止再用 allde_ai_chat 私聊下达或催促任务。请直接结束本轮回复，系统会立即在当前群聊/话题内执行该成员并自动唤回你。");
+          }
         }
 
         const exId = `ax_${crypto.randomUUID().slice(0, 8)}`;

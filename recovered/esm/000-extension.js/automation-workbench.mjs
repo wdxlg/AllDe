@@ -993,7 +993,7 @@ export function registerAutomationWorkbench(context,bridge,output){
     const delegatable=[...rel.peers,...rel.down].map(x=>allMembers.find(m=>m.id===x)).filter(m=>m&&m.enabled&&m.kind==='api').map(m=>'@'+m.name+'（'+m.roleName+'）').join('、')||'无';
     const rules=dm
       ? `私聊规则：仅以「${eff.name}」身份简洁作答，直接调用可用工具完成工作；给其他成员发消息、转达通知、沟通或同步反馈时，必须使用 \`allde_ai_chat\`（action="send"，传 member="对方名字" 或 target），消息会直接送达对方真实聊天窗口并拿到对方真实回复，禁止用 \`team_assign\` 代替发消息；需要查看群聊或话题记录时可按需调用 \`team_inspect(channel="group")\`。`
-      : `群聊规则：\n- 仅以「${eff.name}」身份简洁作答，不替他人发言；直接使用可用工具完成工作。\n- 给其他成员发私信、转达通知、沟通或跨会话发消息时，必须使用 \`allde_ai_chat\`（action="send"，传 member="对方名字" 或 target），不要用 \`team_assign\` 代替发消息。\n- 用 @名字 或 \`team_assign\` 指派 API 成员执行开发/文件工作任务会在本轮并行执行并自动回传结果。${isLeader?`\n- 你负责统筹与收尾：简单问答或单人可直接处理的事直接完成；涉及多环节的研发/创作任务，按团队规则与岗位职责把必要环节分别交给对应专职成员（可指派：${delegatable}，互不依赖的环节可同轮并行指派），不要自己代劳专职环节，也不必硬派无关岗位。`:''}`;
+      : `群聊规则：\n- 仅以「${eff.name}」身份简洁作答，不替他人发言；直接使用可用工具完成工作。\n- 本群/话题内指派同团队 API 成员执行开发/设计/审查/测试/文档等任务，统一用 \`team_assign\`（或 @名字）并在派工后直接结束本轮回复，被指派成员会立即在当前群/话题内并行执行并自动唤回你；禁止用 \`allde_ai_chat\` 私聊同团队成员来派发或催促任务。\n- \`allde_ai_chat\` 仅用于跨模块联系主对话/蓝图/悬浮球，或用户明确要求给某成员发私信传话时使用。${isLeader?`\n- 你负责统筹与收尾：简单问答或单人可直接处理的事直接完成；涉及多环节的研发/创作任务，按团队规则与岗位职责把必要环节分别交给对应专职成员（可指派：${delegatable}，互不依赖的环节可同轮并行指派），不要自己代劳专职环节，也不必硬派无关岗位。`:''}`;
     // 静态身份与团队结构留在 instructions（<runtime_context>），保证多轮前缀缓存稳定；
     // 会每轮变化的近期群聊/本轮指派/回调说明放进 extraPromptContext（附在本轮 user 消息末尾）。
     const instructions=[
@@ -1042,8 +1042,9 @@ export function registerAutomationWorkbench(context,bridge,output){
             const existing=turnDelegations.find(d=>d.target.id===target.id);
             if(existing){existing.title+=' / '+title;existing.goal+='\n\n补充任务「'+title+'」：'+goal;}
             else turnDelegations.push({target,title,goal});
+            try{const tdMap=globalThis.__ocCollabTurnDelegations||(globalThis.__ocCollabTurnDelegations=new Map());const tdKey=`${tid}|${ch}|${eff.id}`;const tdSet=tdMap.get(tdKey)||new Set();tdSet.add(target.id);tdMap.set(tdKey,tdSet);}catch{}
             try{pushEvent(tCur,{kind:'dispatch',from:eff.id,to:target.id,channel:ch,text:`${title}`});teamSave(tid,tCur);}catch{}
-            const payload={ok:true,mode:'in_turn_parallel',assignee:target.name,title,note:'已加入本轮同对话并行执行队列：你结束本段派工说明后，被指派成员会立即在当前对话内并行开工并实时展示完整过程；全部完成后会自动在同一轮内唤回你核对进度，决定继续派下一环节、返工或最终收尾。'};
+            const payload={ok:true,mode:'in_turn_parallel',assignee:target.name,title,note:'已加入本轮同对话并行执行队列：请勿再调用 allde_ai_chat 给对方发私信或催促，现在直接结束本轮回复即可立即触发被指派成员在当前群聊/话题内并行开工并实时展示完整过程；全部完成后会自动在同一轮内唤回你核对进度，决定继续派下一环节、返工或最终收尾。'};
             return {content:[{type:'text',text:JSON.stringify(payload,null,1)}],structuredContent:payload};
           }
         }
@@ -1147,6 +1148,7 @@ export function registerAutomationWorkbench(context,bridge,output){
       allowTool,
       onTrace,
       onFinish:async({answer,canceled,error,result})=>{
+        try{globalThis.__ocCollabTurnDelegations?.delete(`${tid}|${ch}|${eff.id}`);}catch{}
         try{const LM=globalThis.__ocTeamLive;if(LM instanceof Map){LM.delete(liveKey);LM.delete(eff.id);}}catch{}
         for(const tr of turnTrace){if(tr.status==='running')tr.status=error?'error':'ok';}
         const editFiles=Array.isArray(result?.metadata?.alldeEditStats?.files)?result.metadata.alldeEditStats.files:[];
