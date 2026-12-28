@@ -331,9 +331,10 @@ function ocAutoRetryable(error2) {
   if (!error2 || error2?.code === "OC_REPEAT_LOOP" || error2?.code === "OC_RETRY_LIMIT" || error2.name === "AbortError") return false;
   if (error2 instanceof ModelStreamTimeoutError) return true;
   if (error2.quotaExhausted === true || error2.gatewayRetried === true || isModelQuotaExhausted(error2.message)) return false;
+  const message = error2 instanceof Error ? error2.message : String(error2);
+  if (/GX_PRE_EMIT_STALL/i.test(message)) return false;
   const status = Number(error2?.status);
   if (Number.isFinite(status) && status > 0) return retryableHttpStatus(status);
-  const message = error2 instanceof Error ? error2.message : String(error2);
   return !/non-JSON|missing message|Check the API Base URL|invalid[_ ]api[_ ]key|incorrect api key|unauthori[sz]ed|authenticat|permission denied|forbidden|model[_ ]not[_ ]found|request incomplete|content[_ ]policy|exceeds the configured context window/i.test(message);
 }
 function ocAutoRetryDelayMs(attempt, error2) {
