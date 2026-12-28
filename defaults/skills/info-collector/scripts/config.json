@@ -1,0 +1,7 @@
+{
+  "default_account": "default",
+  "use_global_proxy": false,
+  "global_proxy": "",
+  "edge_channel": "msedge",
+  "edge_executable": ""
+}

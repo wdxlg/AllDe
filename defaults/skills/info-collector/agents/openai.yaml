@@ -1,0 +1,4 @@
+interface:
+  display_name: "Info Collector"
+  short_description: "多平台热榜聚合、指定平台关键词搜索与网页正文提取"
+  default_prompt: "拉取多平台实时热榜，或去指定平台搜索关键词并提取正文。"
