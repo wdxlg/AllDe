@@ -137,6 +137,14 @@ export function registerWorkAndAutomations(context, bridge, output) {
   const activeSkillRun = () => [...skillRuns.values()].filter(r => r.status === 'running' || r.status === 'waiting').sort((a, b) => b.touchedAt - a.touchedAt)[0] || null;
   const touch = r => { r.touchedAt = Date.now(); postFlows(); };
   globalThis.__ocSkillFlow = {
+    hasActive(name) {
+      const target = str(name).trim().toLowerCase();
+      if (!target) return false;
+      for (const r of skillRuns.values()) {
+        if (r.skill.toLowerCase() === target && (r.status === 'running' || r.status === 'waiting')) return true;
+      }
+      return false;
+    },
     // skill 工具加载某个 Skill 时调用：返回追加给 AI 的步骤清单与汇报方式
     loaded(skill) {
       if (headless || !skill?.file) return null;

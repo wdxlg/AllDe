@@ -375,9 +375,12 @@ export function prepareSkillTool(workspaceRoot, log) {
     const skill = active.find((s) => s.name.toLowerCase() === want) ?? active.find((s) => path.basename(s.dir).toLowerCase() === want);
     if (!skill) return { text: `没有名为 ${args?.name ?? ""} 的 Skill（或已被关闭）。可用：${active.map((s) => s.name).join(", ")}`, isError: true };
     // Skill 可视化：带 step / status 的调用只是进度汇报，交给工作流页面记录（不重新加载 Skill）
+    // 兼容：若模型首次加载 Skill 时误传 status="start"/"running" 且未传 step、当前无活跃运行，则直接按正常加载返回 SKILL.md 正文
     const stepVal = String(args?.step ?? "").trim();
     const statusVal = String(args?.status ?? "").trim();
-    if (statusVal || stepVal) {
+    const statusLow = statusVal.toLowerCase();
+    const isInitialStartLoad = !stepVal && (statusLow === "start" || statusLow === "running") && !globalThis.__ocSkillFlow?.hasActive?.(skill.name);
+    if ((statusVal || stepVal) && !isInitialStartLoad) {
       try { const r = globalThis.__ocSkillFlow?.step?.({ name: skill.name, step: stepVal, status: statusVal, note: args?.note }); if (r) return { text: r.text, isError: !!r.isError }; } catch (e) { log?.(`[skills] progress ${e?.message ?? e}`); }
       return { text: "已记录。", isError: false };
     }

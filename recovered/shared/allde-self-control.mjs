@@ -2694,27 +2694,59 @@ export function createAllDeSelfControlHost(deps = {}) {
       // ==================== 11. STORAGE & WORKBENCH_COMMAND (万能逃生舱) ====================
       if (domain === "storage") {
         if (!context) throw new Error("扩展上下文不可用。");
-        const storeScope = args.scope === "workspace" ? "workspace" : "global";
-        const memento = storeScope === "workspace" ? context.workspaceState : context.globalState;
+        const rawScope = String(args.scope || "").trim().toLowerCase();
+        const storeScope = rawScope === "workspace" ? "workspace" : rawScope === "all" ? "all" : "global";
         const sKey = String(args.key || "").trim();
-        if (!sKey) throw new Error("请提供存储键 key（如 allde.xxx）。");
-        if (SECRET_KEY_RE.test(sKey)) throw new Error("安全限制：禁止通过通用存储接口直接读写密钥项。");
 
         if (isAllDeControlReadAction(action)) {
+          if (!sKey) {
+            const filter = String(args.filter || args.query || args.name || "").trim().toLowerCase();
+            const listKeys = (m) => {
+              const all = typeof m?.keys === "function" ? m.keys() : [];
+              return all.filter((k) => !SECRET_KEY_RE.test(k) && (!filter || String(k).toLowerCase().includes(filter)));
+            };
+            if (storeScope === "all") {
+              const globalKeys = listKeys(context.globalState);
+              const workspaceKeys = listKeys(context.workspaceState);
+              return okResult({
+                scope: "all",
+                global: { total: globalKeys.length, keys: globalKeys.slice(0, 200) },
+                workspace: { total: workspaceKeys.length, keys: workspaceKeys.slice(0, 200) }
+              }, "已列出非敏感存储键（传入 key 可读取对应键值）。");
+            }
+            const memento = storeScope === "workspace" ? context.workspaceState : context.globalState;
+            const keys = listKeys(memento);
+            return okResult({ scope: storeScope, total: keys.length, keys: keys.slice(0, 200) }, "已列出非敏感存储键（传入 key 可读取对应键值）。");
+          }
+          if (SECRET_KEY_RE.test(sKey)) throw new Error("安全限制：禁止通过通用存储接口直接读写密钥项。");
+          if (storeScope === "all") {
+            return okResult({
+              scope: "all",
+              key: sKey,
+              global: redactSecrets(context.globalState.get(sKey)),
+              workspace: redactSecrets(context.workspaceState.get(sKey))
+            });
+          }
+          const memento = storeScope === "workspace" ? context.workspaceState : context.globalState;
           return okResult({ scope: storeScope, key: sKey, value: redactSecrets(memento.get(sKey)) });
         }
+
+        if (!sKey) throw new Error("请提供存储键 key（如 allde.xxx）。");
+        if (SECRET_KEY_RE.test(sKey)) throw new Error("安全限制：禁止通过通用存储接口直接读写密钥项。");
+        const writeScope = storeScope === "workspace" ? "workspace" : "global";
+        const memento = writeScope === "workspace" ? context.workspaceState : context.globalState;
 
         const prevVal = memento.get(sKey);
         const nextVal = action === "delete" ? undefined : args.value;
         await requireApproval(callCtx, {
           domain,
-          title: `${action === "delete" ? "清除" : "修改"} AllDe 内部状态键：${sKey}（${storeScope}）`,
+          title: `${action === "delete" ? "清除" : "修改"} AllDe 内部状态键：${sKey}（${writeScope}）`,
           reason,
-          changes: [{ label: `${storeScope}State[${sKey}]`, before: redactSecrets(prevVal), after: redactSecrets(nextVal) }],
+          changes: [{ label: `${writeScope}State[${sKey}]`, before: redactSecrets(prevVal), after: redactSecrets(nextVal) }],
           signal
         });
         await memento.update(sKey, nextVal);
-        return okResult({ scope: storeScope, key: sKey, value: redactSecrets(memento.get(sKey)) }, `用户已批准，状态存储 ${sKey} 已更新。`);
+        return okResult({ scope: writeScope, key: sKey, value: redactSecrets(memento.get(sKey)) }, `用户已批准，状态存储 ${sKey} 已更新。`);
       }
 
       if (domain === "workbench_command") {
