@@ -343,12 +343,20 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
     if (trackActiveJob) job.pageId = input.id;
     pages.set(input.id, rec);
     let sharing, navSyncSub, syncCookieTimer;
+    let activitySyncSub, activityCookieTimer, periodicCookieTimer;
+    let lastCookieSig = '';
     const snapshotCookies = async pushNow => {
       if (!rec.isInstanceSession || !rec.proxyLease || typeof views.exportSessionCookies !== 'function') return;
       const exported = await views.exportSessionCookies(input.id).catch(() => null);
       if (Array.isArray(exported) && exported.length) {
         rec.cachedCookies = exported;
-        if (pushNow) void commandService.executeCommand('_allde.syncProxyLeaseCookies', rec.proxyLease, exported).catch(() => {});
+        if (pushNow) {
+          const sig = `${exported.length}:${exported.slice(0, 60).map(c => `${c.domain}|${c.name}|${c.expires || 0}`).join(';')}`;
+          if (sig !== lastCookieSig) {
+            lastCookieSig = sig;
+            void commandService.executeCommand('_allde.syncProxyLeaseCookies', rec.proxyLease, exported).catch(() => {});
+          }
+        }
       }
     };
     if (rec.isInstanceSession) {
@@ -356,12 +364,25 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
         clearTimeout(syncCookieTimer);
         syncCookieTimer = setTimeout(() => { void snapshotCookies(true); }, 900);
       });
+      if (typeof input.model.onDidUserActivity === 'function') {
+        activitySyncSub = input.model.onDidUserActivity(() => {
+          clearTimeout(activityCookieTimer);
+          activityCookieTimer = setTimeout(() => { void snapshotCookies(true); }, 3000);
+        });
+      }
+      periodicCookieTimer = setInterval(() => {
+        if (pages.get(input.id) !== rec) { clearInterval(periodicCookieTimer); return; }
+        void snapshotCookies(true);
+      }, 20000);
     }
     const forget = () => {
       if (pages.get(input.id) !== rec) return;
       pages.delete(input.id);
       clearTimeout(syncCookieTimer);
+      clearTimeout(activityCookieTimer);
+      clearInterval(periodicCookieTimer);
       navSyncSub?.dispose();
+      activitySyncSub?.dispose();
       sharing?.dispose();
       rec.idle?.dispose();
       void driver.disposeSession(sid).catch(() => {});
@@ -440,7 +461,7 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
       const openInEditor = args.open_in_editor === true;
       const opened = [];
       const failed = [];
-      const settled = await Promise.allSettled(items.map(async item => {
+      const processBatchItem = async item => {
         if (typeof item.reuse_page_id === 'string' && item.reuse_page_id) {
           const rec = pages.get(item.reuse_page_id);
           if (!rec || rec.session !== session || rec.chat !== chat || rec.input.model?.sharingState !== 'shared') {
@@ -480,7 +501,12 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
         const { rec, pageFinish } = await createManagedPage(item, { openInEditor, envKey, waitMs: 3500, trackActiveJob: false });
         try {
           if (rec.isInstanceSession) {
-            void views.exportSessionCookies?.(rec.input.id).then(list => { if (Array.isArray(list) && list.length) rec.cachedCookies = list; }).catch(() => {});
+            void views.exportSessionCookies?.(rec.input.id).then(list => {
+              if (Array.isArray(list) && list.length) {
+                rec.cachedCookies = list;
+                if (rec.proxyLease) void commandService.executeCommand('_allde.syncProxyLeaseCookies', rec.proxyLease, list).catch(() => {});
+              }
+            }).catch(() => {});
           }
           return {
             page_id: rec.input.id,
@@ -495,6 +521,20 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
         } finally {
           rec.idle?.end();
           pageFinish?.();
+        }
+      };
+      // Bounded concurrency (3) avoids slamming 10+ simultaneous editor opens, cookie hydrations, and CDP sessions.
+      const settled = new Array(items.length);
+      let cursor = 0;
+      const workerCount = Math.min(3, items.length);
+      await Promise.all(Array.from({ length: workerCount }, async () => {
+        while (cursor < items.length) {
+          const idx = cursor++;
+          try {
+            settled[idx] = { status: 'fulfilled', value: await processBatchItem(items[idx]) };
+          } catch (reason) {
+            settled[idx] = { status: 'rejected', reason };
+          }
         }
       }));
       for (let i = 0; i < settled.length; i++) {
@@ -623,7 +663,18 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
       }
     }
     ensureVisible();
-    const snapshot = await driver.getSummary(sid,input.id);
+    let snapshot;
+    try {
+      snapshot = await driver.getSummary(sid,input.id);
+    } catch (snapErr) {
+      if (action === 'open' && pages.get(input.id) === record && input.model?.sharingState === 'shared') {
+        const currentUrl = input.model?.url || input.url || args.url || '';
+        const currentTitle = input.model?.title || input.title || '';
+        snapshot = `页面已打开（${currentTitle || currentUrl}），内容仍在加载中，可稍后用 read 获取完整页面快照。`;
+      } else {
+        throw snapErr;
+      }
+    }
     if (record.isInstanceSession && (action === 'click' || action === 'fill' || action === 'open' || action === 'navigate')) {
       void views.exportSessionCookies?.(input.id).then(list => { if (Array.isArray(list) && list.length) record.cachedCookies = list; }).catch(() => {});
     }

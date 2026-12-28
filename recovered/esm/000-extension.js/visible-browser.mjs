@@ -92,18 +92,34 @@ function ensureProxyReleaseCommand() {
   try { vscode.commands.registerCommand('_allde.syncProxyLeaseCookies', (leaseKey, cookies) => syncLeaseCookies(String(leaseKey || ''), cookies)); } catch {}
 }
 
-async function resolveUniqueInstanceId(call, instance, signal) {
+async function resolveUniqueInstance(call, instance, signal) {
   const list = await call('/instances', undefined, signal);
   const exact = list.filter(i => i.id === instance);
   const matches = exact.length ? exact : list.filter(i => i.name === instance || i.displayName === instance);
   if (matches.length !== 1 || !matches[0].id) throw Error('实例名称不存在或不唯一，请用 instances 查询后指定 ID');
-  return matches[0].id;
+  return {
+    id: matches[0].id,
+    name: matches[0].name || matches[0].displayName || instance,
+    running: matches[0].running !== false,
+    controllable: matches[0].controllable !== false,
+  };
+}
+
+async function resolveUniqueInstanceId(call, instance, signal) {
+  const info = await resolveUniqueInstance(call, instance, signal);
+  return info.id;
 }
 
 async function acquireProxyLease(selected, call, resolvedInstance, instance, node, idle, targetEnvKey, signal, extra = {}) {
   if (selected === 'instance') {
+    if (extra?.instanceMeta && extra.instanceMeta.running === false) {
+      try {
+        await call('/instance_start', { instance: resolvedInstance, background: true, force: true }, signal);
+        await new Promise((resolve) => setTimeout(resolve, 1200));
+      } catch {}
+    }
     let lease, acquired, lastErr;
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (let attempt = 0; attempt < 2; attempt++) {
       if (signal?.aborted) throw new Error('网页操作已取消。');
       lease = 'arena-' + randomUUID();
       try {
@@ -115,8 +131,13 @@ async function acquireProxyLease(selected, call, resolvedInstance, instance, nod
         await call('/release', { lease }, AbortSignal.timeout(3000)).catch(() => {});
         const msg = String(err?.message || err || '');
         const retryable = /实例控制通道不可达|发送请求时出错|尚未就绪|连接中断|ECONNRESET|EPIPE/i.test(msg);
-        if (!retryable || attempt >= 2 || signal?.aborted) throw err;
-        await new Promise((resolve) => setTimeout(resolve, 800 * (attempt + 1)));
+        if (!retryable || attempt >= 1 || signal?.aborted) {
+          if (retryable && !signal?.aborted) {
+            throw new Error(`模型助手实例「${extra?.instanceMeta?.name || instance || resolvedInstance}」控制通道不可达或尚未就绪（${msg}）。请先确认该实例已就绪，或停止后重新启动该实例再试。`);
+          }
+          throw err;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1000));
       }
     }
     if (lastErr) throw lastErr;
@@ -139,6 +160,8 @@ async function acquireProxyLease(selected, call, resolvedInstance, instance, nod
       openInEditor: extra?.openInEditor !== false,
       visitedUrls,
       pageIds: new Set(),
+      createdAt: Date.now(),
+      consecutiveStopped: 0,
     };
     if (Array.isArray(acquired.cookies) && acquired.cookies.length) {
       try {
@@ -158,14 +181,24 @@ async function acquireProxyLease(selected, call, resolvedInstance, instance, nod
       try {
         const st = await call('/lease_status', { lease }, AbortSignal.timeout(3500));
         if (st && st.instanceRunning === false) {
-          clearInterval(watch);
-          proxyLeases.delete(lease);
-          for (const pid of entry.pageIds) {
-            if (proxyByPage.get(pid) === lease) proxyByPage.delete(pid);
+          // Grace window while initial open is still hydrating/loading, and require 2 consecutive
+          // stopped readings (8s) so a transient startup status never kills a newly opened tab.
+          if (entry.pageIds.size === 0 && Date.now() - entry.createdAt < 15000) {
+            return;
           }
-          entry.pageIds.clear();
-          clearInterval(timer);
-          await vscode.commands.executeCommand('_allde.closeInstanceBrowserViews', instId, false).catch(() => {});
+          entry.consecutiveStopped = (entry.consecutiveStopped || 0) + 1;
+          if (entry.consecutiveStopped >= 2) {
+            clearInterval(watch);
+            proxyLeases.delete(lease);
+            for (const pid of entry.pageIds) {
+              if (proxyByPage.get(pid) === lease) proxyByPage.delete(pid);
+            }
+            entry.pageIds.clear();
+            clearInterval(timer);
+            await vscode.commands.executeCommand('_allde.closeInstanceBrowserViews', instId, false).catch(() => {});
+          }
+        } else if (st) {
+          entry.consecutiveStopped = 0;
         }
       } catch {}
     }, 4000);
@@ -260,22 +293,23 @@ export async function runVisibleBrowser(args, actor, owner, signal, resource, tu
     if(!visibleBrowserTool.inputSchema.properties.mode.enum.includes(selected))throw Error('浏览器环境类型无效');
     if(effectiveInstance!=null&&node!=null)throw Error('请只选择实例或节点之一');
     if(selected==='default'&&(effectiveInstance!=null||node!=null))selected=effectiveInstance!=null?'instance':'node';
-    let call, resolvedInstance;
+    let call, resolvedInstance, resolvedInstanceMeta;
     if (mode == null && effectiveInstance == null && node == null && typeof requestArgs.url === 'string' && !Array.isArray(batchUrls)) {
       try {
         const saved = lookupSiteLoginState(requestArgs.url);
         if (saved && saved.status !== 'expired' && saved.mode === 'instance' && (saved.instance || saved.instance_id)) {
           const tryCall = await backend(signal);
-          let matchedId;
+          let matchedMeta;
           if (saved.instance) {
-            matchedId = await resolveUniqueInstanceId(tryCall, saved.instance, signal).catch(() => undefined);
+            matchedMeta = await resolveUniqueInstance(tryCall, saved.instance, signal).catch(() => undefined);
           }
-          if (!matchedId && saved.instance_id) {
-            matchedId = await resolveUniqueInstanceId(tryCall, saved.instance_id, signal).catch(() => undefined);
+          if (!matchedMeta && saved.instance_id) {
+            matchedMeta = await resolveUniqueInstance(tryCall, saved.instance_id, signal).catch(() => undefined);
           }
-          if (matchedId) {
+          if (matchedMeta?.id) {
             call = tryCall;
-            resolvedInstance = matchedId;
+            resolvedInstance = matchedMeta.id;
+            resolvedInstanceMeta = matchedMeta;
             effectiveInstance = saved.instance || saved.instance_id;
             selected = 'instance';
             targetEnvKey = 'instance:' + resolvedInstance.toLowerCase();
@@ -294,7 +328,10 @@ export async function runVisibleBrowser(args, actor, owner, signal, resource, tu
     if(selected==='instance'){
       if(!effectiveInstance)throw Error('需要指定实例');
       if(!call)call=await backend(signal);
-      if(!resolvedInstance)resolvedInstance=await resolveUniqueInstanceId(call,effectiveInstance,signal);
+      if(!resolvedInstance){
+        resolvedInstanceMeta=await resolveUniqueInstance(call,effectiveInstance,signal);
+        resolvedInstance=resolvedInstanceMeta.id;
+      }
       targetEnvKey='instance:'+resolvedInstance.toLowerCase();
     }else if(selected!=='default'){
       if(selected==='instance_node'&&!effectiveInstance)throw Error('需要指定实例');
@@ -338,6 +375,7 @@ export async function runVisibleBrowser(args, actor, owner, signal, resource, tu
         }
         const claimedPageIds=new Set();
         let sharedBatchLeaseInfo=null;
+        let hydratedCookiesAssigned=false;
         for(const entry of effectiveEntries){
           let matched, isExact=false;
           if(dedupe&&candidatePages.length){
@@ -350,18 +388,30 @@ export async function runVisibleBrowser(args, actor, owner, signal, resource, tu
           }
           if(matched){
             claimedPageIds.add(matched.page.page_id);
+            if(proxyByPage.has(matched.page.page_id)){
+              const leaseEntry=proxyLeases.get(proxyByPage.get(matched.page.page_id));
+              if(leaseEntry?.visitedUrls)leaseEntry.visitedUrls.add(entry.raw);
+            }
             items.push({url:entry.raw,reuse_page_id:matched.page.page_id,already_at_url:isExact});
           }else{
             if(sharedBatchLeaseInfo===null){
-              sharedBatchLeaseInfo=await acquireProxyLease(selected,call,resolvedInstance,effectiveInstance,node,idle,targetEnvKey,signal,{openInEditor,initialUrls:effectiveEntries.map(e=>e.raw)})??undefined;
+              sharedBatchLeaseInfo=await acquireProxyLease(selected,call,resolvedInstance,effectiveInstance,node,idle,targetEnvKey,signal,{openInEditor,initialUrls:effectiveEntries.map(e=>e.raw),instanceMeta:resolvedInstanceMeta})??undefined;
               if(sharedBatchLeaseInfo?.lease)acquiredLeases.push(sharedBatchLeaseInfo.lease);
             }
             const info=sharedBatchLeaseInfo;
+            let itemArenaProfile=info?.arenaProfile;
+            if(itemArenaProfile){
+              if(hydratedCookiesAssigned){
+                itemArenaProfile={...itemArenaProfile,cookies:[]};
+              }else{
+                hydratedCookiesAssigned=true;
+              }
+            }
             items.push({
               url:entry.raw,
               ...(info?.proxy?{proxyUrl:info.proxy}:{}),
               ...(info?.lease?{proxyLease:info.lease}:{}),
-              ...(info?.arenaProfile?{arenaProfile:info.arenaProfile}:{})
+              ...(itemArenaProfile?{arenaProfile:itemArenaProfile}:{})
             });
           }
         }
@@ -422,7 +472,7 @@ export async function runVisibleBrowser(args, actor, owner, signal, resource, tu
     }
     if(requestArgs.action==='open'){
       const idle=requestArgs.idle_minutes??5;
-      proxyLeaseInfo=await acquireProxyLease(selected,call,resolvedInstance,effectiveInstance,node,idle,targetEnvKey,signal,{openInEditor,initialUrls:requestArgs.url?[requestArgs.url]:[]});
+      proxyLeaseInfo=await acquireProxyLease(selected,call,resolvedInstance,effectiveInstance,node,idle,targetEnvKey,signal,{openInEditor,initialUrls:requestArgs.url?[requestArgs.url]:[],instanceMeta:resolvedInstanceMeta});
     }
   }else if(requestArgs.action==='list_pages'||requestArgs.action==='close_all'){
     if(requestArgs.action==='close_all'&&instance!=null){
