@@ -375,12 +375,12 @@ const ballViz=(${ocfbInstallPerimeterViz.toString()})(b,{shape:"circle",ocfb:win
 let ignoreMouse=true;
 function setIgnore(v){const next=!!v;if(next===ignoreMouse)return;ignoreMouse=next;window.ocfb.setIgnoreMouse(next);}
 function hitBall(x,y){if(down)return true;if(b.classList.contains("out")||b.classList.contains("stage"))return false;const r=b.getBoundingClientRect();if(r.width<2||r.height<2)return false;const cx=r.left+r.width/2,cy=r.top+r.height/2,rad=Math.min(r.width,r.height)/2+1,dx=x-cx,dy=y-cy;return dx*dx+dy*dy<=rad*rad;}
-window.addEventListener("mousemove",e=>setIgnore(!hitBall(e.clientX,e.clientY)),{passive:true});
-document.addEventListener("mouseleave",()=>{if(!down)setIgnore(true);});
-window.addEventListener("blur",()=>{if(!down)setIgnore(true);});
+window.addEventListener("mousemove",e=>{const inside=hitBall(e.clientX,e.clientY);setIgnore(!inside);if(!inside&&tipTimer)clearBallTip();},{passive:true});
+document.addEventListener("mouseleave",()=>{clearBallTip();if(!down)setIgnore(true);});
+window.addEventListener("blur",()=>{clearBallTip();if(!down)setIgnore(true);});
 function clearBallTip(){clearTimeout(tipTimer);tipTimer=0;window.ocfb.tipHide();}
 function setPalette(pl){if(!pl)return;const r=document.documentElement.style;for(const k of ["bg","hv","bd","fg","mu","ac","sh","shSm"])if(pl[k])r.setProperty("--"+k,pl[k]);}
-b.addEventListener("pointerenter",()=>{if(!b.classList.contains("out")&&!b.classList.contains("stage"))setIgnore(false);if(down||menuOpen)return;clearTimeout(tipTimer);tipTimer=setTimeout(()=>{if(down||menuOpen)return;const r=b.getBoundingClientRect();window.ocfb.tipShow({kind:"simple",title:liveVoice?"AllDe · 实时语音已开启":"AllDe",hint:liveVoice?"直接说话即可操控 · 右键菜单可关":"单击展开对话 · 右键菜单",rect:{x:r.left,y:r.top,w:r.width,h:r.height}});},360);});
+b.addEventListener("pointerenter",()=>{if(b.classList.contains("out")||b.classList.contains("stage"))return;setIgnore(false);if(down||menuOpen)return;clearTimeout(tipTimer);tipTimer=setTimeout(()=>{tipTimer=0;if(down||menuOpen||ignoreMouse||b.classList.contains("out")||b.classList.contains("stage")||!b.matches(":hover"))return;const r=b.getBoundingClientRect();window.ocfb.tipShow({kind:"simple",title:liveVoice?"AllDe · 实时语音已开启":"AllDe",hint:liveVoice?"直接说话即可操控 · 右键菜单可关":"单击展开对话 · 右键菜单",rect:{x:r.left,y:r.top,w:r.width,h:r.height}});},360);});
 b.addEventListener("pointerleave",()=>{clearBallTip();if(!down)setIgnore(true);});
 b.addEventListener("pointerdown",e=>{clearBallTip();if(e.button!==0)return;e.preventDefault();down=true;setIgnore(false);try{b.setPointerCapture(e.pointerId);}catch{}b.classList.add("drag");window.ocfb.ballDown();});
 const up=e=>{if(!down||(e&&e.button!==0))return;down=false;b.classList.remove("drag");window.ocfb.ballUp();};
@@ -1108,7 +1108,7 @@ function ocfbStart() {
 
   // ---- 透明边鼠标穿透（避免 OCFB_PAD 阴影留白区挡住其他软件点击） ----
   const ignoreState = new WeakMap();
-  let mouseGuardTimer = 0;
+  let mouseGuardTimer = 0, tipAnchor = null;
   const cursorInBounds = (c, b) => !!b && c.x >= b.x && c.x < b.x + b.width && c.y >= b.y && c.y < b.y + b.height;
   const cursorInBallCircle = (c) => {
     if (!alive(ball) || !ball.isVisible()) return false;
@@ -1150,10 +1150,18 @@ function ocfbStart() {
       else if (!menu.isVisible() || menuClosing || menuOpening || !cursorInBounds(c, menu.getBounds())) applyIgnoreMouse(menu, true);
       else need = true;
     }
+    if (tipAnchor && tipAnchor.source === "ball") {
+      if (!ballVisible() || dragStart || panelOpening || panelVisible() || (alive(menu) && menu.isVisible() && !menuClosing) || !cursorInBallCircle(c)) {
+        hideTip();
+        if (canShowVoiceCaption()) syncVoiceCaptionTip();
+      } else {
+        need = true;
+      }
+    }
     if (!need && mouseGuardTimer) { clearInterval(mouseGuardTimer); mouseGuardTimer = 0; }
   };
   const syncMouseGuard = () => {
-    const active = (alive(ball) && ignoreState.get(ball) === false) || (alive(panel) && (panelVisible() || ignoreState.get(panel) === false)) || (alive(menu) && ignoreState.get(menu) === false);
+    const active = (alive(ball) && ignoreState.get(ball) === false) || (alive(panel) && (panelVisible() || ignoreState.get(panel) === false)) || (alive(menu) && ignoreState.get(menu) === false) || !!(tipAnchor && tipAnchor.source === "ball");
     if (active && !mouseGuardTimer) { mouseGuardTimer = setInterval(tickMouseGuard, 60); try { mouseGuardTimer.unref?.(); } catch {} }
     else if (!active && mouseGuardTimer) { clearInterval(mouseGuardTimer); mouseGuardTimer = 0; }
   };
@@ -1596,7 +1604,7 @@ function ocfbStart() {
   };
 
   // ---- VS Code 简约矢量风格悬停浮层（独立穿透透明窗口，避免被窄菜单裁剪且绝不抢焦点） ----
-  let tipReadyLoaded = false, tipSeq = 0, tipAnchor = null, voiceCaption = null;
+  let tipReadyLoaded = false, tipSeq = 0, voiceCaption = null;
   const ensureTip = () => {
     if (alive(tip)) return tip;
     tipReadyLoaded = false;
@@ -1645,6 +1653,7 @@ function ocfbStart() {
     if (!srcWin || !srcWin.isVisible()) { hideTip(); return; }
     if (srcWin === menu && menuClosing) { hideTip(); return; }
     if (srcWin === ball && canShowVoiceCaption()) { syncVoiceCaptionTip(); return; }
+    if (srcWin === ball && (!ballVisible() || dragStart || panelOpening || panelVisible() || (alive(menu) && menu.isVisible() && !menuClosing) || !cursorInBallCircle())) { hideTip(); return; }
     const t = ensureTip();
     const seq = ++tipSeq;
     const wb = srcWin.getBounds();
@@ -1665,6 +1674,7 @@ function ocfbStart() {
   };
   const positionAndRevealTip = (sz) => {
     if (!sz || sz.seq !== tipSeq || !tipAnchor || !alive(tip)) return;
+    if (tipAnchor.source === "ball" && (!ballVisible() || dragStart || panelOpening || panelVisible() || (alive(menu) && menu.isVisible() && !menuClosing) || !cursorInBallCircle())) { hideTip(); return; }
     const cardW = Math.min(316, Math.max(40, Math.ceil(Number(sz.w) || 120)));
     const cardH = Math.min(280, Math.max(24, Math.ceil(Number(sz.h) || 32)));
     const W = cardW + OCFB_PAD * 2, H = cardH + OCFB_PAD * 2;
@@ -1693,6 +1703,7 @@ function ocfbStart() {
     tip.setOpacity(1);
     if (!tip.isVisible()) tip.showInactive();
     try { tip.moveTop(); } catch {}
+    if (tipAnchor.source === "ball") syncMouseGuard();
   };
 
   // ---- 右键菜单（预热常驻自绘窗口，稳定外框尺寸，列表 ⇄ 保存模式纯 CSS 丝滑过渡 + 真实收起动画） ----
