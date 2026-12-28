@@ -115,10 +115,10 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
   // ---------- 页面切换 ----------
   const PAGES=['canvas','members','chat','activity'];
   const isCanvasVisible=()=>page==='canvas';
-  let memberScopeFilter='all',editorClosedByUser=false,lastCollabViewSig='';
+  let memberScopeFilter='all',editorClosedByUser=false,lastCollabViewSig='',panelVisible=true;
   function syncCollabViewState(){
     if(!data?.workspaceId)return;
-    const vis=!document.hidden,foc=vis&&(typeof document.hasFocus==='function'?document.hasFocus():true);
+    const vis=panelVisible&&!document.hidden,foc=vis&&(typeof document.hasFocus==='function'?document.hasFocus():true);
     const activeCh=page==='chat'?String(channel||'group'):'';
     const sig=JSON.stringify([data.workspaceId,page,activeCh,vis,foc]);
     if(sig===lastCollabViewSig)return;
@@ -128,7 +128,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
   window.addEventListener('focus',syncCollabViewState);
   window.addEventListener('blur',syncCollabViewState);
   // collab-slot-keepalive-20261228: 切出编辑器标签页时不再主动销毁 ChatWidget 槽位，交由工作台 syncHostVisibility 零延迟同步显隐；切回时仅做轻量对齐/兜底认领
-  document.addEventListener('visibilitychange',()=>{syncCollabViewState();if(!document.hidden){lastSlotKey=undefined;syncChatSlot(true);}});
+  document.addEventListener('visibilitychange',()=>{syncCollabViewState();if(panelVisible&&!document.hidden){lastSlotKey=undefined;syncChatSlot(true);requestAnimationFrame(()=>syncChatSlot());}});
   function syncStandaloneHead(){
     if(!standalone)return;
     const h1=document.querySelector('.tc-head h1');
@@ -2295,10 +2295,10 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     cancelAnimationFrame(slotFrame);
     const measure=()=>{
       slotFrame=undefined;
-      if(document.hidden)return;
+      if(document.hidden||!panelVisible)return;
       const slot=$('tc-chat-slot');
       const chatPane=document.querySelector('#page-chat .tc-chat');
-      const wantSlot=Boolean(data&&page==='chat'&&!document.hidden&&slot&&chatPane&&!$('page-chat').hidden&&!noConvNow());
+      const wantSlot=Boolean(data&&page==='chat'&&panelVisible&&!document.hidden&&slot&&chatPane&&!$('page-chat').hidden&&!noConvNow());
       const r0=slot?.getBoundingClientRect();
       const r=r0&&slotShift?new DOMRect(r0.left+slotShift,r0.top,r0.width-slotShift,r0.height):r0;
       const pane=chatPane?.getBoundingClientRect();
@@ -2502,7 +2502,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
   {const titleWrap=document.querySelector('#page-chat .tc-chat-title');if(titleWrap&&!standalone){titleWrap.title='中键在新页面打开此对话';titleWrap.addEventListener('mousedown',e=>{if(e.button===1)e.preventDefault();});titleWrap.addEventListener('auxclick',e=>{if(e.button!==1)return;e.preventDefault();e.stopPropagation();openStandaloneConv(channel);});}}
   $('refresh').onclick=()=>act('refresh',{},$('refresh')).catch(()=>{});
   let lastStateSig='';
-  window.addEventListener('message',event=>{const message=event.data;if(!message||typeof message!=='object')return;if(message.type==='restoreView'){const nextPage=standalone?(['chat','canvas','activity'].includes(message.page)?message.page:page):(['chat','members','activity','canvas'].includes(message.page)?message.page:page);page=nextPage;if(!standalone&&typeof message.channel==='string'&&message.channel)channel=message.channel;lastChatKey='';lastConvKey='';remember();if(data){try{render(data);}catch{}}return;}if(message.type==='selectChannel'&&message.channel){let nextCh=String(message.channel);if(nextCh.startsWith('dm:')&&data){const raw=nextCh.slice(3).replace(/^@/,'').trim();const hit=members().find(m=>m.id===raw||m.name===raw)||agents().find(a=>a.id===raw||a.memberId===raw||a.name===raw);if(hit)nextCh=dmFor(hit.memberId||hit.id);}page='chat';channel=nextCh;lastChatKey='';lastConvKey='';remember();if(data){try{render(data);}catch{}}return;}if(message.type==='state'){const sig=JSON.stringify(message.value);if(sig===lastStateSig)return;lastStateSig=sig;render(message.value);return;}if(message.type==='error'){notice(message.message,true);return;}if(message.type==='result'){const entry=pending.get(message.id);if(!entry)return;pending.delete(message.id);if(message.error)entry.reject(Error(message.error));else entry.resolve(message.value);}});
+  window.addEventListener('message',event=>{const message=event.data;if(!message||typeof message!=='object')return;if(message.type==='panelVisibility'){panelVisible=!!message.visible;syncCollabViewState();if(panelVisible){lastSlotKey=undefined;syncChatSlot(true);requestAnimationFrame(()=>syncChatSlot());}return;}if(message.type==='restoreView'){const nextPage=standalone?(['chat','canvas','activity'].includes(message.page)?message.page:page):(['chat','members','activity','canvas'].includes(message.page)?message.page:page);page=nextPage;if(!standalone&&typeof message.channel==='string'&&message.channel)channel=message.channel;lastChatKey='';lastConvKey='';remember();if(data){try{render(data);}catch{}}return;}if(message.type==='selectChannel'&&message.channel){let nextCh=String(message.channel);if(nextCh.startsWith('dm:')&&data){const raw=nextCh.slice(3).replace(/^@/,'').trim();const hit=members().find(m=>m.id===raw||m.name===raw)||agents().find(a=>a.id===raw||a.memberId===raw||a.name===raw);if(hit)nextCh=dmFor(hit.memberId||hit.id);}page='chat';channel=nextCh;lastChatKey='';lastConvKey='';remember();if(data){try{render(data);}catch{}}return;}if(message.type==='state'){const sig=JSON.stringify(message.value);if(sig===lastStateSig)return;lastStateSig=sig;render(message.value);return;}if(message.type==='error'){notice(message.message,true);return;}if(message.type==='result'){const entry=pending.get(message.id);if(!entry)return;pending.delete(message.id);if(message.error)entry.reject(Error(message.error));else entry.resolve(message.value);}});
   if(window.__ALLDE_BOOT__?.state){try{lastStateSig=JSON.stringify(window.__ALLDE_BOOT__.state);render(window.__ALLDE_BOOT__.state);}catch{}}
   vscode.postMessage({type:'ready'});
 })();

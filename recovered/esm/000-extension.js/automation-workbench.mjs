@@ -3124,7 +3124,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
     panel.onDidChangeViewState(e=>{
       const prev=collabPanelViews.get(viewType)||{teamId:tid,page:'chat',channel:ch};
       collabPanelViews.set(viewType,{...prev,visible:!!e.webviewPanel.visible});
-      if(!e.webviewPanel.visible)void bridge.collabChat?.layout?.({panelKey:viewType}).catch(()=>{});
+      try{e.webviewPanel.webview.postMessage({type:'panelVisibility',visible:!!e.webviewPanel.visible});}catch{}
       syncCollabSurfaceStatus();
     });
     panel.onDidDispose(()=>{
@@ -3154,7 +3154,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
       panel.onDidChangeViewState(e=>{
         const prev=collabPanelViews.get('allde.collaboration')||{teamId:selected.collaboration,page:'canvas',channel:'group'};
         collabPanelViews.set('allde.collaboration',{...prev,visible:!!e.webviewPanel.visible});
-        if(!e.webviewPanel.visible)void bridge.collabChat?.layout?.({panelKey:'allde.collaboration'}).catch(()=>{});
+        try{e.webviewPanel.webview.postMessage({type:'panelVisibility',visible:!!e.webviewPanel.visible});}catch{}
         syncCollabSurfaceStatus();
       });
     }
