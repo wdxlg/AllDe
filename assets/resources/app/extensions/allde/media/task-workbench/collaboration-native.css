@@ -1276,7 +1276,13 @@ html body.tc-body.oc-rd #page-members .tc-mrow-top {
   flex-wrap: wrap;
 }
 html body.tc-body.oc-rd #page-members .tc-mrow:is(:hover, :focus-within, .active) .tc-mrow-top {
-  padding-right: 84px;
+  padding-right: 94px;
+}
+html body.tc-body.oc-rd #page-members .tc-mrow:is(:hover, :focus-within, .active):has(.tc-mrow-acts > :nth-child(3)) .tc-mrow-top {
+  padding-right: 132px;
+}
+html body.tc-body.oc-rd #page-members .tc-mrow:is(:hover, :focus-within, .active):has(.tc-mrow-acts > :nth-child(4)) .tc-mrow-top {
+  padding-right: 170px;
 }
 html body.tc-body.oc-rd #page-members .tc-mrow-name {
   font-size: 13px;
