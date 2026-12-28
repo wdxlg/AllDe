@@ -86,7 +86,7 @@ export const ALLDE_AI_CHAT_TOOL_DEFINITION = {
       },
       open_in_ui: {
         type: "boolean",
-        description: "是否在界面中自动打开/切换到目标对话面板（默认 true，方便用户在接收端直接看到对话）。"
+        description: "是否在界面中自动打开/切换到目标对话面板（默认 false，不打断用户当前页面；仅当用户明确要求跳转查看时传 true）。"
       },
       wait_for_reply: {
         type: "boolean",
@@ -652,7 +652,7 @@ export function createAllDeAiBus(deps = {}) {
   async function createConversation(surface, args, caller) {
     const wsRoot = args.workspace || deps.defaultWorkspace?.() || "";
     const personaId = resolvePersonaId(args.persona);
-    const openInUi = args.open_in_ui !== false;
+    const openInUi = args.open_in_ui === true;
 
     if (surface === "chat") {
       const title = String(args.title || (caller ? `与 ${caller.name} 的对话` : "AI 新建对话")).trim();
@@ -796,7 +796,7 @@ export function createAllDeAiBus(deps = {}) {
         }
 
         const waitForReply = args.wait_for_reply !== false;
-        const openInUi = args.open_in_ui !== false;
+        const openInUi = args.open_in_ui === true;
         let targetInfo = await resolveTarget(args, caller);
         let createdNew = false;
 
