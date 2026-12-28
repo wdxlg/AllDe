@@ -5,17 +5,19 @@ import { backend } from './arena-client.mjs';
 
 export const visibleBrowserTool = {
   name: 'visible_browser',
-  description: 'AllDe 内置可视浏览器（人与 AI 可随时协同操作，闲置 10 分钟自动关闭，可用 idle_minutes / set_idle_timeout 调整）。open(url) 默认复用当前对话同环境标签页跳转（另开新页传 new_tab=true；新建页可选 mode：default 默认、instance 复用模型助手实例登录态与代理、instance_node 借用实例节点、node 指定节点、isolated 无痕）。支持 navigate / list_pages / read(page_id, ref?) / hover / click / fill（禁填密码或银行卡） / scroll / back / forward / reload / close / close_all；单页时 page_id 可省略，操作失败先 read 核实最新 ref。',
+  description: 'AllDe 内置可视浏览器（人与 AI 可随时协同操作，闲置 10 分钟自动关闭，可用 idle_minutes / set_idle_timeout 调整）。open(url 或 urls) 默认在侧栏复用当前对话同环境标签页跳转；传 new_tab=true 新建独立标签页，传 open_in_editor=true 直接在 AllDe 主编辑区以独立网页标签页打开（不塞进侧栏），传 urls=[...] 可一次批量并发打开多个独立标签页（可配合 open_in_editor=true 与 mode/instance）。新建页可选 mode：default 默认、instance 复用模型助手实例登录态与代理、instance_node 借用实例节点、node 指定节点、isolated 无痕。支持 navigate / list_pages / read(page_id, ref?) / hover / click / fill（禁填密码或银行卡） / scroll / back / forward / reload / close / close_all；单页时 page_id 可省略，操作失败先 read 核实最新 ref。',
   inputSchema: {
     type:'object', additionalProperties:false, required:['action'],
     properties: {
       action:{type:'string',enum:['open','navigate','list_pages','read','hover','click','fill','scroll','set_idle_timeout','back','forward','reload','close','close_all']},
       idle_minutes:{type:'integer',minimum:1,maximum:1440,description:'open/navigate 可选，set_idle_timeout 必填。按最后一次操作重计，10 恢复默认。'},
       new_tab:{type:'boolean',description:'仅 open 可选：默认 false 时优先在当前对话已打开的同环境标签页内直接跳转新网址；设为 true 时强制新建独立标签页。'},
+      open_in_editor:{type:'boolean',description:'仅 open 可选：设为 true 时直接在 AllDe 主编辑区以独立网页标签页打开（不塞进侧栏）；默认 false 保持在侧栏伴随面板打开。'},
       mode:{type:'string',enum:['default','instance','instance_node','node','isolated'],description:'仅 open 新建页面。isolated 可选用明确授权的节点或实例绑定节点，不继承登录。'},
       instance:{type:'string',maxLength:160,description:'open 或 close_all 时指定实例 ID 或唯一名称；instance_node 只借节点。'},
       node:{type:'string',maxLength:160,description:'指定节点 ID 或唯一名称，与 instance 互斥。'},
-      url:{type:'string',maxLength:4096,description:'open / navigate 必填，完整 HTTP(S) 网址'},
+      url:{type:'string',maxLength:4096,description:'open（单页时必填，与 urls 二选一）/ navigate 必填，完整 HTTP(S) 网址'},
+      urls:{type:'array',items:{type:'string',maxLength:4096},minItems:1,maxItems:12,description:'仅 open 可选：批量并发打开多个完整 HTTP(S) 网址（每个新建独立标签页，与 url 二选一，可配合 open_in_editor=true 与 mode/instance）。'},
       page_id:{type:'string',maxLength:100,description:'open 返回的页面 ID（单页时可省略自动绑定；open 带 page_id 等同在该页 navigate）'},
       ref:{type:'string',maxLength:48,description:'hover/click/fill 必填，read 检查具体元素时传入，如 e1_0 或 e12'},
       text:{type:'string',maxLength:2000,description:'仅 fill 使用，支持填写普通文本、邮箱或验证码/2FA 动态码，禁止填写密码或银行卡'},
@@ -65,6 +67,65 @@ async function resolveUniqueInstanceId(call, instance, signal) {
   return matches[0].id;
 }
 
+async function acquireProxyLease(selected, call, resolvedInstance, instance, node, idle, targetEnvKey, signal) {
+  if (selected === 'instance') {
+    const lease = 'arena-' + randomUUID();
+    const acquired = await call('/instance_session_lease', { lease, instance: resolvedInstance, idle_minutes: idle + 2 }, signal);
+    if (!acquired?.direct && !/^(?:http|socks5):\/\/127\.0\.0\.1:\d+$/i.test(acquired?.proxy || '')) {
+      await call('/release', { lease }, AbortSignal.timeout(5000)).catch(() => {});
+      throw Error('未能获取实例绑定的可用代理通道');
+    }
+    const instId = acquired.instanceId || resolvedInstance;
+    const instName = acquired.instanceName || instance;
+    const timer = setInterval(() => {
+      void call('/renew', { lease, idle_minutes: idle + 2 }, AbortSignal.timeout(5000)).then(r => { if (r?.ok === false) void releaseProxy(lease); }).catch(() => releaseProxy(lease));
+    }, 120000);
+    timer.unref?.();
+    const entry = { lease, call, timer, idle, isInstanceSession: true, instanceId: instId };
+    const watch = setInterval(async () => {
+      if (!proxyLeases.has(lease)) { clearInterval(watch); return; }
+      try {
+        const st = await call('/lease_status', { lease }, AbortSignal.timeout(3500));
+        if (st && st.instanceRunning === false) {
+          clearInterval(watch);
+          proxyLeases.delete(lease);
+          if (entry.pageId) proxyByPage.delete(entry.pageId);
+          clearInterval(timer);
+          await vscode.commands.executeCommand('_allde.closeInstanceBrowserViews', instId, false).catch(() => {});
+        }
+      } catch {}
+    }, 4000);
+    watch.unref?.();
+    entry.watch = watch;
+    proxyLeases.set(lease, entry);
+    return {
+      lease,
+      proxy: acquired.direct ? undefined : acquired.proxy,
+      selected: 'instance',
+      isInstanceSession: true,
+      instance,
+      envKey: targetEnvKey,
+      arenaProfile: {
+        instanceId: instId,
+        instanceName: instName,
+        userAgent: acquired.userAgent || '',
+        acceptLanguage: acquired.language || '',
+        cookies: Array.isArray(acquired.cookies) ? acquired.cookies : []
+      }
+    };
+  }
+  if (selected !== 'default' && (instance != null || node != null)) {
+    const lease = 'arena-' + randomUUID();
+    const acquired = await call('/proxy_lease', { lease, instance: resolvedInstance, node, temporary: false, idle_minutes: idle + 2 }, signal);
+    if (!/^(?:http|socks5):\/\/127\.0\.0\.1:\d+$/i.test(acquired?.proxy || '')) throw Error('未能获取可用代理通道');
+    const timer = setInterval(() => { void call('/renew', { lease, idle_minutes: idle + 2 }, AbortSignal.timeout(5000)).catch(() => releaseProxy(lease)); }, 120000);
+    timer.unref?.();
+    proxyLeases.set(lease, { lease, call, timer, idle });
+    return { lease, proxy: acquired.proxy, selected, instance, node, envKey: targetEnvKey };
+  }
+  return undefined;
+}
+
 export async function runVisibleBrowser(args, actor, owner, signal, resource, turnId) {
   if (!vscode.workspace.isTrusted) throw new Error('可视浏览器需要受信任的工作区。');
   if (signal?.aborted) throw new Error('网页操作已取消。');
@@ -75,11 +136,22 @@ export async function runVisibleBrowser(args, actor, owner, signal, resource, tu
     throw new Error('没有可绑定的浏览器会话。');
   }
   const session = createHmac('sha256',key).update(JSON.stringify([actor.kind,actor.id,scope])).digest('hex');
-  const {mode,instance,node,new_tab:forceNewTab,...requestArgs}=args;
+  const {mode,instance,node,new_tab:forceNewTab,open_in_editor:openInEditor,urls:batchUrls,...requestArgs}=args;
+  if(openInEditor!=null&&typeof openInEditor!=='boolean')throw Error('open_in_editor 需为布尔值');
+  if(openInEditor!=null&&args.action!=='open')throw Error('仅 open 支持 open_in_editor 参数');
+  if(batchUrls!=null){
+    if(args.action!=='open')throw Error('仅 open 支持 urls 批量打开参数');
+    if(args.page_id!=null)throw Error('批量打开 urls 时不能同时指定 page_id');
+    if(args.url!=null)throw Error('请只传 url 或 urls 之一');
+    if(!Array.isArray(batchUrls)||batchUrls.length===0||batchUrls.length>12||batchUrls.some(u=>typeof u!=='string'||!u.trim()||u.length>4096)){
+      throw Error('urls 需为 1 到 12 个完整 HTTP(S) 网址的数组');
+    }
+  }
   let proxyLeaseInfo, targetEnvKey = 'default';
   if(args.action==='open'&&args.page_id!=null){
     requestArgs.action='navigate';
   }
+  if(openInEditor===true)requestArgs.open_in_editor=true;
   if(requestArgs.action==='open'){
     const selected=mode??(instance!=null?'instance':node!=null?'node':'default');
     if(!visibleBrowserTool.inputSchema.properties.mode.enum.includes(selected))throw Error('浏览器环境类型无效');
@@ -102,72 +174,72 @@ export async function runVisibleBrowser(args, actor, owner, signal, resource, tu
         targetEnvKey=selected;
       }
     }
+    if(Array.isArray(batchUrls)){
+      const idle=requestArgs.idle_minutes??10;
+      const acquiredLeases=[];
+      const items=[];
+      try{
+        for(const rawUrl of batchUrls){
+          const info=await acquireProxyLease(selected,call,resolvedInstance,instance,node,idle,targetEnvKey,signal);
+          if(info)acquiredLeases.push(info.lease);
+          items.push({
+            url:rawUrl.trim(),
+            ...(info?.proxy?{proxyUrl:info.proxy}:{}),
+            ...(info?.lease?{proxyLease:info.lease}:{}),
+            ...(info?.arenaProfile?{arenaProfile:info.arenaProfile}:{})
+          });
+        }
+        const batchArgs={
+          action:'open_batch',
+          items,
+          envKey:targetEnvKey,
+          ...(requestArgs.idle_minutes!==undefined?{idle_minutes:requestArgs.idle_minutes}:{}),
+          ...(openInEditor===true?{open_in_editor:true}:{})
+        };
+        const request=randomUUID();
+        const cancel=()=>{void vscode.commands.executeCommand(command,session,request,null).then(undefined,()=>{});};
+        signal?.addEventListener?.('abort',cancel,{once:true});
+        try{
+          const result=await vscode.commands.executeCommand(command,session,request,batchArgs,chat,chat&&turnId?String(turnId):'',actor.browserOperator);
+          const opened=Array.isArray(result?.pages)?result.pages:[];
+          const failed=Array.isArray(result?.failed)?result.failed:[];
+          const boundLeases=new Set();
+          for(const p of opened){
+            if(p.proxyLease&&p.page_id){
+              const entry=proxyLeases.get(p.proxyLease);
+              if(entry){entry.pageId=p.page_id;proxyByPage.set(p.page_id,p.proxyLease);boundLeases.add(p.proxyLease);}
+            }
+          }
+          for(const l of acquiredLeases){
+            if(!boundLeases.has(l))await releaseProxy(l);
+          }
+          const lines=[result?.status||`已批量打开 ${opened.length} 个标签页${failed.length?`，失败 ${failed.length} 个`:''}。`];
+          for(const p of opened)lines.push(`- ${p.page_id}${p.openedInEditor?' [主区]':' [侧栏]'}${p.instance?` [实例:${p.instance}]`:''} ${p.title||''} (${p.url||''})`);
+          for(const f of failed)lines.push(`- [失败] ${f.url||''}: ${f.error||'打开失败'}`);
+          const cleanPages=opened.map(({proxyLease:_,...rest})=>rest);
+          return {content:[{type:'text',text:lines.join('\n')}],structuredContent:{pages:cleanPages,failed,opened_count:cleanPages.length,failed_count:failed.length,status:lines[0]}};
+        }finally{
+          signal?.removeEventListener?.('abort',cancel);
+        }
+      }catch(err){
+        for(const l of acquiredLeases)await releaseProxy(l);
+        throw err;
+      }
+    }
     if(!forceNewTab&&selected!=='isolated'){
       try{
         const existingRes=await vscode.commands.executeCommand(command,session,randomUUID(),{action:'list_pages'},chat,'',actor.browserOperator);
         const existingPages=Array.isArray(existingRes?.pages)?existingRes.pages:[];
-        const reusable=[...existingPages].reverse().find(p=>(p.envKey||'default')===targetEnvKey);
+        const reusable=[...existingPages].reverse().find(p=>(p.envKey||'default')===targetEnvKey&&(!openInEditor||p.openedInEditor));
         if(reusable?.page_id){
           requestArgs.action='navigate';
           requestArgs.page_id=reusable.page_id;
         }
       }catch{}
     }
-    if(requestArgs.action==='open'&&selected==='instance'){
-      const lease='arena-'+randomUUID();
+    if(requestArgs.action==='open'){
       const idle=requestArgs.idle_minutes??10;
-      const acquired=await call('/instance_session_lease',{lease,instance:resolvedInstance,idle_minutes:idle+2},signal);
-      if(!acquired?.direct&&!/^(?:http|socks5):\/\/127\.0\.0\.1:\d+$/i.test(acquired?.proxy||'')){
-        await call('/release',{lease},AbortSignal.timeout(5000)).catch(()=>{});
-        throw Error('未能获取实例绑定的可用代理通道');
-      }
-      const instId=acquired.instanceId||resolvedInstance;
-      const instName=acquired.instanceName||instance;
-      const timer=setInterval(()=>{void call('/renew',{lease,idle_minutes:idle+2},AbortSignal.timeout(5000)).then(r=>{if(r?.ok===false)void releaseProxy(lease);}).catch(()=>releaseProxy(lease));},120000);
-      timer.unref?.();
-      const entry={lease,call,timer,idle,isInstanceSession:true,instanceId:instId};
-      const watch=setInterval(async()=>{
-        if(!proxyLeases.has(lease)){clearInterval(watch);return;}
-        try{
-          const st=await call('/lease_status',{lease},AbortSignal.timeout(3500));
-          if(st&&st.instanceRunning===false){
-            clearInterval(watch);
-            proxyLeases.delete(lease);
-            if(entry.pageId)proxyByPage.delete(entry.pageId);
-            clearInterval(timer);
-            await vscode.commands.executeCommand('_allde.closeInstanceBrowserViews',instId,false).catch(()=>{});
-          }
-        }catch{}
-      },4000);
-      watch.unref?.();
-      entry.watch=watch;
-      proxyLeaseInfo={
-        lease,
-        proxy:acquired.direct?undefined:acquired.proxy,
-        selected:'instance',
-        isInstanceSession:true,
-        instance,
-        envKey:targetEnvKey,
-        arenaProfile:{
-          instanceId:instId,
-          instanceName:instName,
-          userAgent:acquired.userAgent||'',
-          acceptLanguage:acquired.language||'',
-          cookies:Array.isArray(acquired.cookies)?acquired.cookies:[]
-        }
-      };
-      proxyLeases.set(lease,entry);
-    }else if(requestArgs.action==='open'&&selected!=='default'){
-      if(instance!=null||node!=null){
-        const lease='arena-'+randomUUID();
-        const idle=requestArgs.idle_minutes??10;
-        const acquired=await call('/proxy_lease',{lease,instance:resolvedInstance,node,temporary:false,idle_minutes:idle+2},signal);
-        if(!/^(?:http|socks5):\/\/127\.0\.0\.1:\d+$/i.test(acquired?.proxy||''))throw Error('未能获取可用代理通道');
-        const timer=setInterval(()=>{void call('/renew',{lease,idle_minutes:idle+2},AbortSignal.timeout(5000)).catch(()=>releaseProxy(lease));},120000);
-        timer.unref?.();
-        proxyLeaseInfo={lease,proxy:acquired.proxy,selected,instance,node,envKey:targetEnvKey};
-        proxyLeases.set(lease,{lease,call,timer,idle});
-      }
+      proxyLeaseInfo=await acquireProxyLease(selected,call,resolvedInstance,instance,node,idle,targetEnvKey,signal);
     }
   }else if(requestArgs.action==='list_pages'||requestArgs.action==='close_all'){
     if(mode!=null||node!=null||(requestArgs.action==='list_pages'&&instance!=null))throw Error('list_pages 不接受环境筛选参数；close_all 仅可选传 instance');
@@ -202,7 +274,7 @@ export async function runVisibleBrowser(args, actor, owner, signal, resource, tu
     if (args.action === 'list_pages') {
       const pagesList = Array.isArray(result?.pages) ? result.pages : [];
       const lines = [result?.status || `当前共有 ${pagesList.length} 个打开的浏览器标签页。`];
-      for (const p of pagesList) lines.push(`- ${p.page_id}${p.instance ? ` [实例:${p.instance}]` : ''} ${p.title || ''} (${p.url || ''})`);
+      for (const p of pagesList) lines.push(`- ${p.page_id}${p.openedInEditor ? ' [主区]' : ' [侧栏]'}${p.instance ? ` [实例:${p.instance}]` : ''} ${p.title || ''} (${p.url || ''})`);
       return {content:[{type:'text',text:lines.join('\n')}],structuredContent:{pages:pagesList,status:lines[0]}};
     }
     if (args.action === 'close_all') {

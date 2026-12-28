@@ -9,7 +9,7 @@ import { IPlaywrightService } from './module-3939.mjs';
 import { browserZoomDefaultIndex, getAgentBrowserViewCreationDefaults } from './module-1237.mjs';
 
 const labels = new Map([
-  ['open', ''], ['navigate', '正在跳转网页'], ['read', '正在阅读页面'],
+  ['open', ''], ['open_batch', ''], ['navigate', '正在跳转网页'], ['read', '正在阅读页面'],
   ['hover', '正在悬停'], ['click', '正在点击'], ['fill', '正在填写'], ['scroll', '正在滚动'],
   ['back', '正在后退'], ['forward', '正在前进'], ['reload', '正在刷新'], ['close', '']
 ]);
@@ -275,6 +275,7 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
         envKey: r.envKey || 'default',
         instanceId: r.instanceId || undefined,
         instance: r.instanceLabel || undefined,
+        openedInEditor: Boolean(r.openedInEditor),
         idle_minutes: r.idle?.minutes ?? defaultIdleMinutes
       })),
       status: `当前共有 ${owned.length} 个打开的浏览器标签页。`
@@ -292,7 +293,7 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
     if (pending) throw new Error('请等待当前可视浏览器操作完成。');
   }
   const minutes = args.idle_minutes;
-  if ((configure || minutes !== undefined) && ((!configure && action !== 'open' && action !== 'navigate') || !Number.isInteger(minutes) || minutes < 1 || minutes > 1440)) {
+  if ((configure || minutes !== undefined) && ((!configure && action !== 'open' && action !== 'open_batch' && action !== 'navigate') || !Number.isInteger(minutes) || minutes < 1 || minutes > 1440)) {
     throw new Error('仅 open、navigate 或 set_idle_timeout 可设置 idle_minutes，请填写 1 到 1440 的整数。');
   }
   const inspect = action === 'read' && args.ref != null;
@@ -305,8 +306,8 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
   const filter = accessor.get(IAgentNetworkFilterService);
   const viewsService = accessor.get(IViewsService);
   const commandService = accessor.get(ICommandService);
-  const ensureCompanionShown = input => {
-    if (chat && !editors.visibleEditors.includes(input) && !viewsService.isViewVisible(companionViewId)) {
+  const ensureCompanionShown = rec => {
+    if (chat && rec?.companion && !editors.visibleEditors.includes(rec.input) && !viewsService.isViewVisible(companionViewId)) {
       void viewsService.openView(companionViewId, false).catch(() => {});
     }
   };
@@ -316,8 +317,156 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
   const check = () => {
     if (job.cancelled || !views.isSharingAvailable) throw new Error('已取消或共享不可用，请检查聊天代理及 workbench.browser.enableChatTools。');
   };
+  const createManagedPage = async (item, { openInEditor, envKey, waitMs, trackActiveJob }) => {
+    const url = checkedUrl(item.url, filter);
+    const sid = 'allde-browser:/' + crypto.randomUUID();
+    const proxyInfo = typeof item.proxyUrl === 'string' && /^(?:http|socks5):\/\/127\.0\.0\.1:\d+$/i.test(item.proxyUrl) ? {url:item.proxyUrl} : undefined;
+    const proxyLease = typeof item.proxyLease === 'string' && /^arena-[0-9a-f-]{36}$/.test(item.proxyLease) ? item.proxyLease : undefined;
+    const arenaProfile = item.arenaProfile && typeof item.arenaProfile === 'object' ? item.arenaProfile : undefined;
+    const baseDefaults = getAgentBrowserViewCreationDefaults(sid);
+    const viewSession = arenaProfile?.instanceId ? {scope:'arenaInstance',affinity:String(arenaProfile.instanceId)} : baseDefaults.session;
+    const useCompanion = Boolean(chat && !openInEditor);
+    const input = await views.createBrowserView({...baseDefaults,session:viewSession,openSource:'cdpCreated',proxyInfo,arenaProfile}, undefined);
+    const rec = {
+      session,sid,input,chat,origin:url.origin,proxyLease,envKey,
+      openedInEditor:!useCompanion,
+      isInstanceSession:Boolean(arenaProfile?.instanceId),
+      instanceId:arenaProfile?.instanceId ? String(arenaProfile.instanceId) : '',
+      instanceLabel:arenaProfile?.instanceName ? String(arenaProfile.instanceName) : '',
+      cachedCookies:undefined
+    };
+    if (trackActiveJob) job.pageId = input.id;
+    pages.set(input.id, rec);
+    let sharing, navSyncSub, syncCookieTimer;
+    const snapshotCookies = async pushNow => {
+      if (!rec.isInstanceSession || !rec.proxyLease || typeof views.exportSessionCookies !== 'function') return;
+      const exported = await views.exportSessionCookies(input.id).catch(() => null);
+      if (Array.isArray(exported) && exported.length) {
+        rec.cachedCookies = exported;
+        if (pushNow) void commandService.executeCommand('_allde.syncProxyLeaseCookies', rec.proxyLease, exported).catch(() => {});
+      }
+    };
+    if (rec.isInstanceSession) {
+      navSyncSub = input.model.onDidNavigate(() => {
+        clearTimeout(syncCookieTimer);
+        syncCookieTimer = setTimeout(() => { void snapshotCookies(true); }, 900);
+      });
+    }
+    const forget = () => {
+      if (pages.get(input.id) !== rec) return;
+      pages.delete(input.id);
+      clearTimeout(syncCookieTimer);
+      navSyncSub?.dispose();
+      sharing?.dispose();
+      rec.idle?.dispose();
+      void driver.disposeSession(sid).catch(() => {});
+      if (rec.proxyLease) void commandService.executeCommand('_allde.releaseProxyLease', rec.proxyLease, rec.cachedCookies).catch(() => {});
+      rec.companion?.dispose();
+    };
+    input.onWillDispose(forget);
+    let pageFinish;
+    try {
+      sharing = input.model.onDidChangeSharingState(() => { if (input.model?.sharingState !== 'shared') forget(); });
+      rec.idle = watchPageIdle(rec, minutes ?? defaultIdleMinutes);
+      check();
+      if (useCompanion) {
+        await input.model.setVisible(false);
+        const layout = width => input.model.layout({windowId:window.vscodeWindowId,x:0,y:0,width,height:Math.round(width*0.625),zoomFactor:1,cornerRadius:0});
+        let width = 1440, desktopReady = true, viewportRevision = 0;
+        await layout(width);
+        const idle = () => pages.get(input.id) === rec && !rec.companion?.mounted &&
+          input.model && !input.model.visible && !input.model.device &&
+          !editors.visibleEditors.includes(input) && jobs.get(session)?.pageId !== input.id;
+        rec.companion = registerCompanionPage(chat,input,() => input.dispose(),{
+          editors,
+          touch:rec.idle.touch,
+          idleMinutes:() => rec.idle.minutes,
+          viewportChanged:() => { desktopReady = false; viewportRevision++; },
+          valid:() => views.isSharingAvailable && pages.get(input.id) === rec && input.model?.sharingState === 'shared' && checkedUrl(input.url,filter).origin === rec.origin,
+          reveal:() => editors.openEditor(input,{pinned:true,revealIfOpened:true}),
+          frame:async () => {
+            const revision = viewportRevision;
+            const current = () => revision === viewportRevision && idle();
+            if (!current()) return null;
+            if (!desktopReady || input.model.zoomFactor !== 1) {
+              await input.model.setBrowserZoomIndex(browserZoomDefaultIndex,true);
+              if (!current()) return null;
+              await layout(width);
+              if (!current()) return null;
+              desktopReady = true;
+            }
+            const shot = await driver.invokeFunctionRaw(sid,input.id,previewFrame.toString(),rec.origin);
+            if (!current()) return null;
+            if (shot && width < 1920 && shot.width > width+4) {
+              width = Math.min(1920,Math.ceil(shot.width));
+              desktopReady = false;
+              await layout(width);
+              if (!current()) return null;
+              desktopReady = true;
+            }
+            return current() ? shot?.jpeg : null;
+          }
+        });
+        pageFinish = rec.companion.start(rec.companion.describe('',operator),turnId,'open');
+        ensureCompanionShown(rec);
+      } else {
+        await editors.openEditor(input, { pinned: true, preserveFocus: true, revealIfOpened: true });
+      }
+      check();
+      await input.model.loadURL(url.href);
+      check();
+      if (pages.get(input.id) !== rec) throw new Error('网页已关闭或停止共享。');
+      if (waitMs > 0) {
+        await driver.waitForPageAndGetSummary(sid,input.id,url.href,waitMs).catch(() => {});
+      }
+      return { rec, pageFinish };
+    } catch (error) {
+      pageFinish?.();
+      if (pages.has(input.id)) input.dispose();
+      throw error;
+    }
+  };
   try {
     check();
+    if (action === 'open_batch') {
+      const items = Array.isArray(args.items) ? args.items : [];
+      if (!items.length || items.length > 12) throw new Error('批量打开需要 1 到 12 个有效网址。');
+      const envKey = typeof args.envKey === 'string' && args.envKey ? args.envKey : 'default';
+      const openInEditor = args.open_in_editor === true;
+      const opened = [];
+      const failed = [];
+      const settled = await Promise.allSettled(items.map(async item => {
+        const { rec, pageFinish } = await createManagedPage(item, { openInEditor, envKey, waitMs: 3500, trackActiveJob: false });
+        try {
+          if (rec.isInstanceSession) {
+            void views.exportSessionCookies?.(rec.input.id).then(list => { if (Array.isArray(list) && list.length) rec.cachedCookies = list; }).catch(() => {});
+          }
+          return {
+            page_id: rec.input.id,
+            url: rec.input.model?.url || rec.input.url || item.url,
+            title: rec.input.model?.title || rec.input.title || '',
+            openedInEditor: rec.openedInEditor,
+            instance: rec.instanceLabel || undefined,
+            idle_minutes: rec.idle?.minutes ?? defaultIdleMinutes,
+            proxyLease: rec.proxyLease
+          };
+        } finally {
+          rec.idle?.end();
+          pageFinish?.();
+        }
+      }));
+      for (let i = 0; i < settled.length; i++) {
+        const s = settled[i];
+        if (s.status === 'fulfilled') opened.push(s.value);
+        else failed.push({ url: items[i]?.url || '', error: String(s.reason?.message || s.reason || '打开失败') });
+      }
+      const where = openInEditor ? '主编辑区' : '侧栏';
+      return {
+        pages: opened,
+        failed,
+        status: `已在 AllDe ${where}批量打开 ${opened.length} 个标签页${failed.length ? `，失败 ${failed.length} 个` : ''}（闲置 ${minutes ?? defaultIdleMinutes} 分钟后自动关闭）。`
+      };
+    }
     if (action === 'close_all') {
       const wantInst = typeof args.instanceId === 'string' && args.instanceId ? args.instanceId.toLowerCase() : '';
       const targets = [...pages.values()].filter(r => r.session === session && r.chat === chat && (!wantInst || (r.instanceId || '').toLowerCase() === wantInst));
@@ -346,111 +495,11 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
       }
     }
     if (action === 'open') {
-      const url = checkedUrl(args.url,filter);
-      const sid = 'allde-browser:/' + crypto.randomUUID();
-      const proxyInfo = typeof args.proxyUrl === 'string' && /^(?:http|socks5):\/\/127\.0\.0\.1:\d+$/i.test(args.proxyUrl) ? {url:args.proxyUrl} : undefined;
-      const proxyLease = typeof args.proxyLease === 'string' && /^arena-[0-9a-f-]{36}$/.test(args.proxyLease) ? args.proxyLease : undefined;
-      const arenaProfile = args.arenaProfile && typeof args.arenaProfile === 'object' ? args.arenaProfile : undefined;
       const envKey = typeof args.envKey === 'string' && args.envKey ? args.envKey : 'default';
-      const baseDefaults = getAgentBrowserViewCreationDefaults(sid);
-      const viewSession = arenaProfile?.instanceId ? {scope:'arenaInstance',affinity:String(arenaProfile.instanceId)} : baseDefaults.session;
-      // An agent-only page belongs to the conversation, not an editor group.
-      const input = await views.createBrowserView({...baseDefaults,session:viewSession,openSource:'cdpCreated',proxyInfo,arenaProfile}, chat ? undefined : {pinned:true,preserveFocus:true});
-      record = {
-        session,sid,input,chat,origin:url.origin,proxyLease,envKey,
-        isInstanceSession:Boolean(arenaProfile?.instanceId),
-        instanceId:arenaProfile?.instanceId ? String(arenaProfile.instanceId) : '',
-        instanceLabel:arenaProfile?.instanceName ? String(arenaProfile.instanceName) : '',
-        cachedCookies:undefined
-      };
-      job.pageId = input.id;
-      pages.set(input.id,record);
-      let sharing, navSyncSub, syncCookieTimer;
-      const snapshotCookies = async pushNow => {
-        if (!record.isInstanceSession || !record.proxyLease || typeof views.exportSessionCookies !== 'function') return;
-        const exported = await views.exportSessionCookies(input.id).catch(() => null);
-        if (Array.isArray(exported) && exported.length) {
-          record.cachedCookies = exported;
-          if (pushNow) void commandService.executeCommand('_allde.syncProxyLeaseCookies', record.proxyLease, exported).catch(() => {});
-        }
-      };
-      if (record.isInstanceSession) {
-        navSyncSub = input.model.onDidNavigate(() => {
-          clearTimeout(syncCookieTimer);
-          syncCookieTimer = setTimeout(() => { void snapshotCookies(true); }, 900);
-        });
-      }
-      const forget = () => {
-        if (pages.get(input.id) !== record) return;
-        pages.delete(input.id);
-        clearTimeout(syncCookieTimer);
-        navSyncSub?.dispose();
-        sharing?.dispose();
-        record.idle?.dispose();
-        void driver.disposeSession(sid).catch(() => {});
-        if (record.proxyLease) void commandService.executeCommand('_allde.releaseProxyLease', record.proxyLease, record.cachedCookies).catch(() => {});
-        record.companion?.dispose();
-      };
-      input.onWillDispose(forget);
-      try {
-        sharing = input.model.onDidChangeSharingState(() => { if (input.model?.sharingState !== 'shared') forget(); });
-        clock = record.idle = watchPageIdle(record, minutes ?? defaultIdleMinutes);
-        check();
-        if (chat) {
-          await input.model.setVisible(false);
-          // Keep desktop layout independent of the width of either preview host.
-          const layout = width => input.model.layout({windowId:window.vscodeWindowId,x:0,y:0,width,height:Math.round(width*0.625),zoomFactor:1,cornerRadius:0});
-          let width = 1440, desktopReady = true, viewportRevision = 0;
-          await layout(width);
-          // When the sidebar hands the native page back, its small bounds and
-          // page zoom still apply. Restore both before sampling a hidden page.
-          // Never re-layout the editor, an in-progress action or a newly mounted pane.
-          const idle = () => pages.get(input.id) === record && !record.companion?.mounted &&
-            input.model && !input.model.visible && !input.model.device &&
-            !editors.visibleEditors.includes(input) && jobs.get(session)?.pageId !== input.id;
-          record.companion = registerCompanionPage(chat,input,() => input.dispose(),{
-            editors,
-            touch:record.idle.touch,
-            idleMinutes:() => record.idle.minutes,
-            viewportChanged:() => { desktopReady = false; viewportRevision++; },
-            valid:() => views.isSharingAvailable && pages.get(input.id) === record && input.model?.sharingState === 'shared' && checkedUrl(input.url,filter).origin === record.origin,
-            reveal:() => editors.openEditor(input,{pinned:true,revealIfOpened:true}),
-            frame:async () => {
-              const revision = viewportRevision;
-              const current = () => revision === viewportRevision && idle();
-              if (!current()) return null;
-              if (!desktopReady || input.model.zoomFactor !== 1) {
-                await input.model.setBrowserZoomIndex(browserZoomDefaultIndex,true);
-                if (!current()) return null;
-                await layout(width);
-                if (!current()) return null;
-                desktopReady = true;
-              }
-              const shot = await driver.invokeFunctionRaw(sid,input.id,previewFrame.toString(),record.origin);
-              if (!current()) return null;
-              if (shot && width < 1920 && shot.width > width+4) {
-                width = Math.min(1920,Math.ceil(shot.width));
-                desktopReady = false;
-                await layout(width);
-                if (!current()) return null;
-                desktopReady = true;
-              }
-              return current() ? shot?.jpeg : null;
-            }
-          });
-          // Track the opener for attribution, without a floating 'opening' message.
-          finish = record.companion.start(record.companion.describe('',operator),turnId,action);
-          ensureCompanionShown(input);
-        }
-        check();
-        await input.model.loadURL(url.href);
-        check();
-        if (pages.get(input.id) !== record) throw new Error('网页已关闭或停止共享。');
-        await driver.waitForPageAndGetSummary(sid,input.id,url.href,8000);
-      } catch (error) {
-        if (chat && pages.has(input.id)) input.dispose();
-        throw error;
-      }
+      const created = await createManagedPage(args, { openInEditor: args.open_in_editor === true, envKey, waitMs: 8000, trackActiveJob: true });
+      record = created.rec;
+      clock = record.idle;
+      finish = created.pageFinish;
     }
     if (!record || record.session !== session || record.chat !== chat) throw new Error('此页已关闭或不属于本对话，请用 open 新建页面。');
     const {input,sid} = record;
@@ -472,7 +521,7 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
     };
     const ensureVisible = (allowPendingNav = false) => {
       ensureShared(allowPendingNav);
-      if (!record.companion && !editors.visibleEditors.includes(input)) throw new Error('标签不可见，已停止操作。');
+      if (!record.companion && !record.openedInEditor && !editors.visibleEditors.includes(input)) throw new Error('标签不可见，已停止操作。');
     };
     if (configure) {
       // Metadata only. Never activate a background tab or return a page snapshot.
@@ -483,7 +532,10 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
       return {page_id:input.id,idle_minutes:clock.minutes,status:`此页闲置 ${clock.minutes} 分钟后自动关闭，已重新计时。`};
     }
     ensureVisible(action === 'navigate');
-    ensureCompanionShown(input);
+    ensureCompanionShown(record);
+    if ((record.openedInEditor || args.open_in_editor === true) && !editors.visibleEditors.includes(input) && (targeted.has(action) || action === 'scroll' || (action === 'navigate' && args.open_in_editor === true))) {
+      await editors.openEditor(input, { pinned: true, preserveFocus: true, revealIfOpened: true });
+    }
     if (action !== 'open') {
       clock = record.idle;
       clock.begin(action === 'navigate' && minutes !== undefined ? minutes : undefined);
@@ -493,7 +545,7 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
     const caption = label && record.companion ? record.companion.describe(label,operator) : label;
     const value = action === 'fill' ? args.text : args.direction === 'up' ? -1 : 1;
     finish ??= record.companion?.start(caption,turnId,action);
-    const run = async () => driver.invokeFunctionRaw(sid,input.id,perform.toString(),ref,action,value,record.origin,caption,!!record.companion);
+    const run = async () => driver.invokeFunctionRaw(sid,input.id,perform.toString(),ref,action,value,record.origin,caption,Boolean(record.companion || record.openedInEditor));
     let detail = '';
     if (action === 'navigate') {
       const navUrl = checkedUrl(args.url,filter);
