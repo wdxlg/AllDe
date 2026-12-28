@@ -5026,7 +5026,7 @@ var ChatListItemRenderer = class extends Disposable {
     });
     const layout = allTopNodes.map((node) => {
       const tool = ocBatchActivity(node);
-      const running = ocIsRunningTaskNode(node);
+      const running = !isComplete && ocIsRunningTaskNode(node);
       const group = tool && !tool.open && !tool.classList.contains("state-running") && !tool.classList.contains("state-error")
         ? (tool.classList.contains("kind-terminal") ? "terminal" : (tool.classList.contains("kind-files") || tool.classList.contains("kind-search") || tool.classList.contains("kind-lsp") || tool.classList.contains("kind-diagnostics")) ? "explore" : "") : "";
       return { node, outside: outsideRoots.has(node), running, group, error: !!tool?.classList.contains("state-error"), inv: outsideRoots.has(node) && ocIsInvisibleChronoNode(node) };
@@ -5062,9 +5062,10 @@ var ChatListItemRenderer = class extends Disposable {
       runningRun = [];
     };
     for (const node of allTopNodes) {
-      if (ocIsRunningTaskNode(node) && run.length && ocIsInvisibleChronoNode(node)) {
+      const isRunningNode = !isComplete && ocIsRunningTaskNode(node);
+      if (isRunningNode && run.length && ocIsInvisibleChronoNode(node)) {
         invisibleTail.push(node);
-      } else if (ocIsRunningTaskNode(node)) {
+      } else if (isRunningNode) {
         flushRun();
         runningRun.push(node);
       } else if (outsideRoots.has(node) && run.length && ocIsInvisibleChronoNode(node)) {
