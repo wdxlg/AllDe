@@ -210,7 +210,7 @@ function checkedUrl(text, filter) {
 
 const pages = new Map();
 const jobs = new Map();
-const defaultIdleMinutes = 10;
+const defaultIdleMinutes = 5;
 
 // One deadline per tool-created page. User input only moves the deadline;
 // wheel bursts need not cancel and allocate a timer for every event. AI work

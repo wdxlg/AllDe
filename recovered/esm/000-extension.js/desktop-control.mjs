@@ -423,11 +423,11 @@ class WinctlClient {
     });
   }
 
-  // 闲置 30 分钟后退出（下次调用自动重启，开关状态会带过去；实时热帧监控开启时不退出）
+  // 闲置 5 分钟后退出（下次调用自动重启，开关状态会带过去；实时热帧监控开启时不退出）
   armIdle() {
     clearTimeout(this.idleTimer);
     if (this.pending.size || hotWatchState?.enabled) return;
-    this.idleTimer = setTimeout(() => this.close(), 30 * 60 * 1000);
+    this.idleTimer = setTimeout(() => this.close(), 5 * 60 * 1000);
     this.idleTimer.unref?.();
   }
 

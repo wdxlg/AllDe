@@ -11,7 +11,7 @@ import { generateUuid } from "./module-0082.mjs";
 // src/vs/platform/browserView/node/playwrightService.ts
 var DEFERRED_RESULT_CLEANUP_MS = 5 * 6e4;
 
-var SESSION_INACTIVITY_MS = 30 * 6e4;
+var SESSION_INACTIVITY_MS = 5 * 6e4;
 
 var OPEN_PAGE_NAVIGATION_TIMEOUT_MS = 3e4;
 

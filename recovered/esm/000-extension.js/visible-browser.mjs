@@ -5,12 +5,12 @@ import { backend } from './arena-client.mjs';
 
 export const visibleBrowserTool = {
   name: 'visible_browser',
-  description: 'AllDe 内置可视浏览器（人与 AI 可随时协同操作，闲置 10 分钟自动关闭，可用 idle_minutes / set_idle_timeout 调整）。open(url 或 urls) 默认去重复用当前对话同环境已有标签页（单页复用跳转；批量 urls=[...] 默认对重复网址去重并复用已开的同网址/同站点标签页，避免重复弹出一堆页面）；若需关闭去重强制新开独立标签页，显式传 new_tab=true；传 open_in_editor=true 直接在 AllDe 主编辑区以独立网页标签页打开（不塞进侧栏），可配合 mode/instance。新建页可选 mode：default 默认（持久化全局登录态、直连，关闭重开不丢登录）、instance 复用模型助手实例登录态与代理、instance_node 借用实例节点、node 指定节点、isolated 无痕（临时会话不保存登录）。支持 navigate / list_pages / read(page_id, ref?) / hover / click / fill（禁填密码或银行卡） / scroll / back / forward / reload / close / close_all；单页时 page_id 可省略，操作失败先 read 核实最新 ref。',
+  description: 'AllDe 内置可视浏览器（人与 AI 可随时协同操作，闲置 5 分钟自动关闭，可用 idle_minutes / set_idle_timeout 调整）。open(url 或 urls) 默认去重复用当前对话同环境已有标签页（单页复用跳转；批量 urls=[...] 默认对重复网址去重并复用已开的同网址/同站点标签页，避免重复弹出一堆页面）；若需关闭去重强制新开独立标签页，显式传 new_tab=true；传 open_in_editor=true 直接在 AllDe 主编辑区以独立网页标签页打开（不塞进侧栏），可配合 mode/instance。新建页可选 mode：default 默认（持久化全局登录态、直连，关闭重开不丢登录）、instance 复用模型助手实例登录态与代理、instance_node 借用实例节点、node 指定节点、isolated 无痕（临时会话不保存登录）。支持 navigate / list_pages / read(page_id, ref?) / hover / click / fill（禁填密码或银行卡） / scroll / back / forward / reload / close / close_all；单页时 page_id 可省略，操作失败先 read 核实最新 ref。',
   inputSchema: {
     type:'object', additionalProperties:false, required:['action'],
     properties: {
       action:{type:'string',enum:['open','navigate','list_pages','read','hover','click','fill','scroll','set_idle_timeout','back','forward','reload','close','close_all']},
-      idle_minutes:{type:'integer',minimum:1,maximum:1440,description:'open/navigate 可选，set_idle_timeout 必填。按最后一次操作重计，10 恢复默认。'},
+      idle_minutes:{type:'integer',minimum:1,maximum:1440,description:'open/navigate 可选，set_idle_timeout 必填。按最后一次操作重计，5 恢复默认。'},
       new_tab:{type:'boolean',description:'仅 open 可选：默认 false（开启去重复用）——单页时复用当前对话同环境标签页跳转，批量 urls 时自动去重并复用已开的同网址/同站点标签页；设为 true 时关闭去重，强制每个网址都新建独立标签页。'},
       open_in_editor:{type:'boolean',description:'仅 open 可选：设为 true 时直接在 AllDe 主编辑区以独立网页标签页打开（不塞进侧栏）；默认 false 保持在侧栏伴随面板打开。'},
       mode:{type:'string',enum:['default','instance','instance_node','node','isolated'],description:'仅 open 新建页面。isolated 可选用明确授权的节点或实例绑定节点，不继承登录。'},
@@ -201,7 +201,7 @@ export async function runVisibleBrowser(args, actor, owner, signal, resource, tu
       }
     }
     if(Array.isArray(batchUrls)){
-      const idle=requestArgs.idle_minutes??10;
+      const idle=requestArgs.idle_minutes??5;
       const dedupe=!forceNewTab&&selected!=='isolated';
       const acquiredLeases=[];
       const items=[];
@@ -310,7 +310,7 @@ export async function runVisibleBrowser(args, actor, owner, signal, resource, tu
       }catch{}
     }
     if(requestArgs.action==='open'){
-      const idle=requestArgs.idle_minutes??10;
+      const idle=requestArgs.idle_minutes??5;
       proxyLeaseInfo=await acquireProxyLease(selected,call,resolvedInstance,instance,node,idle,targetEnvKey,signal);
     }
   }else if(requestArgs.action==='list_pages'||requestArgs.action==='close_all'){

@@ -18,7 +18,7 @@ function projection(chat, id, title, url, accessor) {
 
   const isDevice = title.startsWith('模拟器 · ');
   const deviceName = isDevice ? title.slice('模拟器 · '.length).trim() : '';
-  let source, closed = false, explicitClose = false, finish, timeout, lastPull = 0, idleMinutes = 10;
+  let source, closed = false, explicitClose = false, finish, timeout, lastPull = 0, idleMinutes = 5;
 
   const resetIdle = () => {
     if (closed) return;

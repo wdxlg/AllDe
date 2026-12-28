@@ -85,7 +85,7 @@ async function release(p){
 function resetPageIdle(p){
   if(p.closed)return;
   clearTimeout(p.timer);
-  p.timer=setTimeout(()=>void release(p),(p.idleMinutes||10)*60000);
+  p.timer=setTimeout(()=>void release(p),(p.idleMinutes||5)*60000);
   p.timer.unref?.();
 }
 function ensureInteractCommand(){
@@ -148,7 +148,7 @@ function monitor(p){
 }
 // Renew only an owned, active view. The independent inactivity timer still closes it.
 async function renewBrowser(p,signal){
-  const ttl=Math.max(6,(p.idleMinutes||10)+2);
+  const ttl=Math.max(6,(p.idleMinutes||5)+2);
   if(p.device){
     const ack=await p.call('/emulator_lease',{lease:p.id,device:p.device,action:'renew',idle_minutes:ttl},signal);
     if(ack?.ok!==true)throw Error('模拟器会话失效，请重新打开');
@@ -457,7 +457,7 @@ export async function runArena(name,a,actor,resource,turn,signal){
       target=refreshed;
     }
     const newId=open?pageId:id();
-    const idleMinutes=a.idle_minutes??10;
+    const idleMinutes=a.idle_minutes??5;
     const mSc=String(target?.screen||'').match(/(\d+)\s*[×xX]\s*(\d+)/);
     const created={id:newId,chat,scope,name,kill:new AbortController(),seq:0,missed:0,device:target?.name,deviceMeta:target,platform:target?.platform,width:mSc?+mSc[1]:1080,height:mSc?+mSc[2]:2400,startedInBackground:wasOffline,idleMinutes,renewed:Date.now(),leaseAcquired:false};
     pages.set(created.id,created); addDeviceSession(created.device,created);
@@ -485,7 +485,7 @@ export async function runArena(name,a,actor,resource,turn,signal){
     }else{
       if(pages.size>=12)throw Error('请先释放不再使用的页面');
       const call=await backend(signal);
-      const idleMinutes=a.idle_minutes??10;
+      const idleMinutes=a.idle_minutes??5;
       p={id:pageId,chat,scope,name,kill:new AbortController(),seq:0,missed:0,idleMinutes,renewed:Date.now()};
       pages.set(p.id,p);
       p.call=call;
