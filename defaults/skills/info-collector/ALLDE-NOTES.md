@@ -18,6 +18,7 @@
 5. **新增 `doctor` 子命令**：自检 Python、运行目录与可用平台列表，并明确标注 `externalBrowser: never`。
 6. **修复缺陷**：响应体 gzip/deflate 自动解压；百度热榜嵌套 `content` 解析与 pc 接口优先；未配置平台直接报错而非静默退回 Bing；网络异常与 429 重试后转 JSON error；中文 Windows 下强制 UTF-8 输出。
 7. **正文去噪**：静态提取剔除脚本/样式/导航/页脚并优先取 `<article>` / `<main>`。
+8. **跨对话实例绑定**：默认绑定模型助手「视频」实例（`mode="instance"`、`instance="视频"`、`open_in_editor=true`），所有交接指令自动携带这些参数，确保换新对话也能直接复用已保存的平台账号；新增 `config` 子命令将绑定配置持久化到 `%ALLDE_DATA_ROOT%/info-collector/config.json`，并支持 `login --platform a,b,c / all` 批量在主编辑区打开登录页。
 
 ## 依赖与限制
 

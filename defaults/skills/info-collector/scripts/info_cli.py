@@ -49,6 +49,11 @@ USER_AGENT = (
 CN_PLATFORMS = {"bilibili", "douyin", "kuaishou", "xiaohongshu", "zhihu", "weibo"}
 GLOBAL_PLATFORMS = {"youtube", "tiktok", "instagram"}
 
+DEFAULT_BROWSER_MODE = "instance"
+DEFAULT_BROWSER_INSTANCE = "视频"
+DEFAULT_BROWSER_OPEN_IN_EDITOR = True
+VALID_BROWSER_MODES = ("default", "instance", "instance_node", "node", "isolated")
+
 
 # ---------------------------------------------------------------------------
 # 运行目录与配置
@@ -72,15 +77,100 @@ def home_dir() -> str:
     return os.path.join(base, "info-collector")
 
 
+def config_path() -> str:
+    return os.path.join(home_dir(), "config.json")
+
+
+def _read_json_file(path: str) -> Dict[str, Any]:
+    if not os.path.isfile(path):
+        return {}
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+            return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
 def load_config() -> Dict[str, Any]:
-    for path in (os.path.join(home_dir(), "config.json"), os.path.join(SCRIPT_DIR, "config.json")):
-        if os.path.isfile(path):
-            try:
-                with open(path, "r", encoding="utf-8") as f:
-                    return json.load(f)
-            except Exception:
-                return {}
-    return {}
+    merged: Dict[str, Any] = {}
+    merged.update(_read_json_file(os.path.join(SCRIPT_DIR, "config.json")))
+    merged.update(_read_json_file(config_path()))
+    return merged
+
+
+def save_config(cfg: Dict[str, Any]) -> str:
+    path = config_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(cfg, f, ensure_ascii=False, indent=2)
+        f.write("\n")
+    return path
+
+
+def _parse_bool(val: Any, default: bool) -> bool:
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, str):
+        low = val.strip().lower()
+        if low in ("1", "true", "yes", "on"):
+            return True
+        if low in ("0", "false", "no", "off"):
+            return False
+    return default
+
+
+def resolve_browser_settings(
+    cfg: Optional[Dict[str, Any]] = None,
+    mode_override: Optional[str] = None,
+    instance_override: Optional[str] = None,
+    open_in_editor_override: Optional[bool] = None,
+) -> Dict[str, Any]:
+    data = cfg if cfg is not None else load_config()
+    env_mode = (os.environ.get("INFO_COLLECTOR_BROWSER_MODE") or "").strip()
+    env_instance = (os.environ.get("INFO_COLLECTOR_BROWSER_INSTANCE") or "").strip()
+    env_editor = (os.environ.get("INFO_COLLECTOR_OPEN_IN_EDITOR") or "").strip()
+
+    mode = (mode_override or env_mode or str(data.get("browser_mode") or DEFAULT_BROWSER_MODE)).strip()
+    if mode not in VALID_BROWSER_MODES:
+        mode = DEFAULT_BROWSER_MODE
+
+    instance = (
+        instance_override
+        if instance_override is not None
+        else (env_instance if env_instance else str(data.get("browser_instance", DEFAULT_BROWSER_INSTANCE)))
+    ).strip()
+
+    if open_in_editor_override is not None:
+        open_in_editor = open_in_editor_override
+    elif env_editor:
+        open_in_editor = _parse_bool(env_editor, DEFAULT_BROWSER_OPEN_IN_EDITOR)
+    else:
+        open_in_editor = _parse_bool(data.get("browser_open_in_editor"), DEFAULT_BROWSER_OPEN_IN_EDITOR)
+
+    result: Dict[str, Any] = {
+        "mode": mode,
+        "open_in_editor": open_in_editor,
+    }
+    if mode != "default" and instance:
+        result["instance"] = instance
+    return result
+
+
+def _build_open_step(url_or_urls: Any, browser: Dict[str, Any]) -> Dict[str, Any]:
+    step: Dict[str, Any] = {"action": "open"}
+    if isinstance(url_or_urls, list):
+        step["urls"] = url_or_urls
+    else:
+        step["url"] = str(url_or_urls)
+    mode = browser.get("mode", DEFAULT_BROWSER_MODE)
+    if mode and mode != "default":
+        step["mode"] = mode
+        if browser.get("instance"):
+            step["instance"] = browser["instance"]
+    if browser.get("open_in_editor"):
+        step["open_in_editor"] = True
+    return step
 
 
 # ---------------------------------------------------------------------------
@@ -501,22 +591,38 @@ def detect_block(page_title: str, url: str, text: str) -> Optional[str]:
     return None
 
 
-def handoff(platform: str, url: str, purpose: str, query: str = "", limit: int = 0) -> Dict[str, Any]:
+def handoff(
+    platform: str,
+    url: str,
+    purpose: str,
+    query: str = "",
+    limit: int = 0,
+    browser: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
     """返回交给 AllDe 内置可视浏览器（visible_browser）的交接指令。
 
     本脚本绝不自行启动 Edge/Chrome 等外部窗口：页面打开、登录、取内容都在 AllDe 内完成，
     取回的内容再用 parse 子命令解析。
     """
+    bcfg = browser if browser is not None else resolve_browser_settings()
+    open_step = _build_open_step(url, bcfg)
+    inst = bcfg.get("instance", "")
+    mode = bcfg.get("mode", "default")
+    if mode == "instance" and inst:
+        note = f"本脚本不会启动外部浏览器；请务必按 steps 中的 mode='instance'、instance='{inst}' 调用 AllDe 内置可视浏览器打开页面，确保跨对话自动复用模型助手「{inst}」实例的登录态。"
+    else:
+        note = "本脚本不会启动外部浏览器；请用 AllDe 内置可视浏览器按 steps 打开页面，登录态保留在 AllDe 内。"
     payload: Dict[str, Any] = {
         "status": "handoff",
         "platform": platform,
         "purpose": purpose,
         "tool": "visible_browser",
+        "browser": bcfg,
         "steps": [
-            {"action": "open", "url": url},
+            open_step,
             {"action": "read"},
         ],
-        "note": "本脚本不会启动外部浏览器；请用 AllDe 内置可视浏览器打开页面，登录态保留在 AllDe 内。",
+        "note": note,
     }
     if query:
         payload["query"] = query
@@ -626,7 +732,13 @@ def cmd_search(args: argparse.Namespace) -> int:
 
     spec = PLATFORM_SPECS[p]
     url = spec["search_url"].format(q=urllib.parse.quote(q))
-    print(json.dumps(handoff(p, url, "search", query=q, limit=args.limit), ensure_ascii=False, indent=2))
+    bcfg = resolve_browser_settings(
+        cfg=cfg,
+        mode_override=args.browser_mode,
+        instance_override=args.instance,
+        open_in_editor_override=args.open_in_editor,
+    )
+    print(json.dumps(handoff(p, url, "search", query=q, limit=args.limit, browser=bcfg), ensure_ascii=False, indent=2))
     return 0
 
 
@@ -674,17 +786,49 @@ def cmd_parse(args: argparse.Namespace) -> int:
 
 def cmd_login(args: argparse.Namespace) -> int:
     """返回登录交接指令：在 AllDe 内置可视浏览器里打开平台首页，由用户本人扫码登录。"""
-    p = args.platform.strip().lower()
-    if p not in PLATFORM_SPECS:
+    raw = args.platform.strip().lower()
+    if raw == "all":
+        platforms = [k for k in PLATFORM_SPECS.keys() if k != "bing"]
+    else:
+        platforms = [x.strip() for x in raw.split(",") if x.strip()]
+    invalid = [p for p in platforms if p not in PLATFORM_SPECS]
+    if not platforms or invalid:
         print(json.dumps({
             "status": "error",
-            "error": f"未配置该平台，支持: {sorted(PLATFORM_SPECS.keys())}",
+            "error": f"未配置平台 {invalid or [raw]}，支持: {sorted(PLATFORM_SPECS.keys())} 或 all（支持逗号分隔批量登录）",
         }, ensure_ascii=False, indent=2))
         return 1
 
-    payload = handoff(p, PLATFORM_SPECS[p]["home"], "login")
-    payload["steps"] = [{"action": "open", "url": PLATFORM_SPECS[p]["home"]}]
-    payload["userAction"] = "请在 AllDe 内置可视浏览器面板里扫码或输入账号完成登录；登录态保留在 AllDe 内，之后直接 search + read + parse 即可复用。"
+    bcfg = resolve_browser_settings(
+        mode_override=args.browser_mode,
+        instance_override=args.instance,
+        open_in_editor_override=args.open_in_editor,
+    )
+    inst = bcfg.get("instance", "")
+    mode = bcfg.get("mode", "default")
+    if len(platforms) == 1:
+        p = platforms[0]
+        payload = handoff(p, PLATFORM_SPECS[p]["home"], "login", browser=bcfg)
+        payload["steps"] = [_build_open_step(PLATFORM_SPECS[p]["home"], bcfg)]
+    else:
+        urls = [PLATFORM_SPECS[p]["home"] for p in platforms]
+        payload = {
+            "status": "handoff",
+            "platforms": platforms,
+            "purpose": "login",
+            "tool": "visible_browser",
+            "browser": bcfg,
+            "steps": [_build_open_step(urls, bcfg)],
+            "note": (
+                f"请按 steps 一次性批量打开多个平台登录页（mode='instance', instance='{inst}'），登录态将自动同步保存到模型助手「{inst}」实例。"
+                if mode == "instance" and inst
+                else "请按 steps 一次性批量打开多个平台登录页，登录态保留在 AllDe 内。"
+            ),
+        }
+    if mode == "instance" and inst:
+        payload["userAction"] = f"请在 AllDe 内置可视浏览器（已绑定模型助手「{inst}」实例）里扫码或输入账号完成登录；登录态会自动同步保存到该实例，换新对话也会自动复用。"
+    else:
+        payload["userAction"] = "请在 AllDe 内置可视浏览器面板里扫码或输入账号完成登录；登录态保留在 AllDe 内，之后直接 search + read + parse 即可复用。"
     print(json.dumps(payload, ensure_ascii=False, indent=2))
     return 0
 
@@ -717,7 +861,12 @@ def html_to_text(raw: str) -> str:
 def cmd_fetch(args: argparse.Namespace) -> int:
     url = args.url.strip()
     if args.browser:
-        payload = handoff("bilibili", url, "fetch")
+        bcfg = resolve_browser_settings(
+            mode_override=args.browser_mode,
+            instance_override=args.instance,
+            open_in_editor_override=args.open_in_editor,
+        )
+        payload = handoff("bilibili", url, "fetch", browser=bcfg)
         payload["parse"] = {
             "cmd": "python info_cli.py fetch --url " + url + " --stdin",
             "stdin": "把 visible_browser read 返回的页面内容原样通过标准输入传入",
@@ -758,13 +907,50 @@ def cmd_fetch(args: argparse.Namespace) -> int:
 # ---------------------------------------------------------------------------
 # 4. 环境自检
 # ---------------------------------------------------------------------------
+def cmd_config(args: argparse.Namespace) -> int:
+    """查看或持久化 info-collector 的默认浏览器环境配置（如绑定的模型助手实例）。"""
+    user_cfg = _read_json_file(config_path())
+    changed = False
+    if args.reset:
+        user_cfg["browser_mode"] = DEFAULT_BROWSER_MODE
+        user_cfg["browser_instance"] = DEFAULT_BROWSER_INSTANCE
+        user_cfg["browser_open_in_editor"] = DEFAULT_BROWSER_OPEN_IN_EDITOR
+        changed = True
+    else:
+        if args.mode is not None:
+            user_cfg["browser_mode"] = args.mode
+            changed = True
+        if args.instance is not None:
+            user_cfg["browser_instance"] = args.instance.strip()
+            if args.mode is None and args.instance.strip():
+                user_cfg["browser_mode"] = "instance"
+            changed = True
+        if args.open_in_editor is not None:
+            user_cfg["browser_open_in_editor"] = args.open_in_editor
+            changed = True
+
+    saved_path = save_config(user_cfg) if changed else config_path()
+    effective = resolve_browser_settings(load_config())
+    print(json.dumps({
+        "status": "ok",
+        "updated": changed,
+        "configPath": saved_path,
+        "browser": effective,
+    }, ensure_ascii=False, indent=2))
+    return 0
+
+
 def cmd_doctor(args: argparse.Namespace) -> int:
     cfg = load_config()
+    bcfg = resolve_browser_settings(cfg)
+    inst = bcfg.get("instance", "")
     info = {
         "status": "ok",
         "python": sys.version.split()[0],
         "homeDir": home_dir(),
-        "configFound": bool(cfg),
+        "configPath": config_path(),
+        "configFound": os.path.isfile(config_path()),
+        "browser": bcfg,
         "searchPlatforms": sorted(list(PLATFORM_SPECS.keys()) + list(API_PLATFORMS)),
         "hotPlatforms": sorted(HOT_PROVIDERS.keys()),
         "externalBrowser": "never",
@@ -772,11 +958,22 @@ def cmd_doctor(args: argparse.Namespace) -> int:
             "本脚本只用 Python 标准库，绝不启动 Edge/Chrome 等外部浏览器窗口。",
             "热榜、GitHub/HackerNews 搜索、静态网页提取直接走 HTTP。",
             "社交平台站内搜索与动态页：search/login 返回交接指令，由 AllDe 内置可视浏览器打开页面，read 后交给 parse 解析。",
-            "登录在 AllDe 内置可视浏览器里完成，登录态保留在 AllDe 内。",
+            (
+                f"当前默认绑定模型助手实例「{inst}」（mode={bcfg.get('mode')}, open_in_editor={bcfg.get('open_in_editor')}），换新对话仍会自动复用该实例登录态；可用 config 子命令修改。"
+                if bcfg.get("mode") == "instance" and inst
+                else f"当前浏览器模式为 {bcfg.get('mode')}（open_in_editor={bcfg.get('open_in_editor')}）；可用 config 子命令绑定模型助手实例。"
+            ),
         ],
     }
     print(json.dumps(info, ensure_ascii=False, indent=2))
     return 0
+
+
+def _add_browser_override_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--browser-mode", choices=VALID_BROWSER_MODES, default=None, help="临时覆盖浏览器模式（默认读取配置，初始为 instance）")
+    p.add_argument("--instance", default=None, help="临时覆盖模型助手实例名称或 ID（默认读取配置，初始为 视频）")
+    p.add_argument("--open-in-editor", dest="open_in_editor", action="store_true", default=None, help="强制在 AllDe 主编辑区打开网页标签页")
+    p.add_argument("--in-sidebar", dest="open_in_editor", action="store_false", help="改为在侧栏伴随面板打开网页")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -795,6 +992,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_search.add_argument("--query", required=True, help="搜索关键词")
     p_search.add_argument("--limit", type=int, default=12, help="最大返回结果数")
     p_search.add_argument("--proxy", default=None, help="可选代理覆盖")
+    _add_browser_override_args(p_search)
     p_search.set_defaults(func=cmd_search)
 
     p_parse = sub.add_parser("parse", help="解析 visible_browser read 读回的页面内容")
@@ -805,7 +1003,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_parse.set_defaults(func=cmd_parse)
 
     p_login = sub.add_parser("login", help="返回登录交接指令（在 AllDe 内置可视浏览器里扫码登录）")
-    p_login.add_argument("--platform", required=True, help="目标平台名称")
+    p_login.add_argument("--platform", required=True, help="目标平台名称（支持逗号分隔多平台或 all 批量打开）")
+    _add_browser_override_args(p_login)
     p_login.set_defaults(func=cmd_login)
 
     p_fetch = sub.add_parser("fetch", help="提取指定网页的正文内容")
@@ -814,7 +1013,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_fetch.add_argument("--stdin", action="store_true", help="从标准输入读取 visible_browser 读回的页面内容")
     p_fetch.add_argument("--max-chars", type=int, default=6000, help="最大返回正文字符数")
     p_fetch.add_argument("--proxy", default=None, help="可选代理覆盖")
+    _add_browser_override_args(p_fetch)
     p_fetch.set_defaults(func=cmd_fetch)
+
+    p_config = sub.add_parser("config", help="查看或修改默认浏览器环境配置（持久保存到 AllDe 数据目录）")
+    p_config.add_argument("--mode", choices=VALID_BROWSER_MODES, default=None, help="设置默认浏览器模式（如 instance / default）")
+    p_config.add_argument("--instance", default=None, help="设置默认模型助手实例名称或 ID（如 视频）")
+    p_config.add_argument("--open-in-editor", dest="open_in_editor", action="store_true", default=None, help="默认在 AllDe 主编辑区打开")
+    p_config.add_argument("--in-sidebar", dest="open_in_editor", action="store_false", help="默认在侧栏伴随面板打开")
+    p_config.add_argument("--reset", action="store_true", help="重置为默认配置（instance=视频, open_in_editor=true）")
+    p_config.set_defaults(func=cmd_config)
 
     p_doctor = sub.add_parser("doctor", help="检查运行环境与可用平台")
     p_doctor.set_defaults(func=cmd_doctor)

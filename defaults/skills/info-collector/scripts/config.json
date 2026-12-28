@@ -2,6 +2,7 @@
   "default_account": "default",
   "use_global_proxy": false,
   "global_proxy": "",
-  "edge_channel": "msedge",
-  "edge_executable": ""
+  "browser_mode": "instance",
+  "browser_instance": "视频",
+  "browser_open_in_editor": true
 }
