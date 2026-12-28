@@ -42,6 +42,76 @@ function schemaAllowsNull(schema) {
   return false;
 }
 
+function schemaWantsType(schema, typeName) {
+  if (!schema || typeof schema !== "object") return false;
+  return schema.type === typeName || (Array.isArray(schema.type) && schema.type.includes(typeName));
+}
+
+function shouldStripOptionalEmptyString(schema) {
+  if (!schema || typeof schema !== "object") return false;
+  if (schema.type && !schemaWantsType(schema, "string")) return true;
+  if (Array.isArray(schema.enum) && !schema.enum.includes("")) return true;
+  if (typeof schema.minLength === "number" && schema.minLength > 0) return true;
+  if (typeof schema.pattern === "string") return true;
+  return false;
+}
+
+function coerceValueForSchema(schema, value) {
+  if (!schema || typeof schema !== "object" || value === void 0 || value === null) return value;
+  let next = value;
+  const wantsBool = schemaWantsType(schema, "boolean");
+  const wantsInt = schemaWantsType(schema, "integer");
+  const wantsNum = schemaWantsType(schema, "number");
+  const wantsStr = schemaWantsType(schema, "string");
+  const wantsArr = schemaWantsType(schema, "array");
+  if (wantsBool && !wantsStr && typeof next === "string") {
+    const low = next.trim().toLowerCase();
+    if (low === "true") next = true;
+    else if (low === "false") next = false;
+  } else if ((wantsInt || wantsNum) && !wantsStr && typeof next === "string") {
+    const trimmed = next.trim();
+    if (trimmed) {
+      const parsed = Number(trimmed);
+      if (Number.isFinite(parsed)) {
+        if (wantsInt && !wantsNum) {
+          if (/^[+-]?\d+(?:\.0+)?$/.test(trimmed)) next = Math.trunc(parsed);
+        } else {
+          next = parsed;
+        }
+      }
+    }
+  } else if (wantsStr && !wantsNum && !wantsInt && !wantsBool) {
+    if ((typeof next === "number" && Number.isFinite(next)) || typeof next === "boolean") {
+      next = String(next);
+    }
+  } else if (wantsArr && !Array.isArray(next)) {
+    const itemSchema = schemaObject(schema.items);
+    if (itemSchema && (typeof next === "string" || typeof next === "number" || typeof next === "boolean")) {
+      const coercedItem = coerceValueForSchema(itemSchema, next);
+      const itemType = itemSchema.type;
+      if (!itemType || (Array.isArray(itemType) ? itemType.some((t) => matchesSingleType(t, coercedItem)) : matchesSingleType(itemType, coercedItem))) {
+        next = [coercedItem];
+      }
+    }
+  }
+  if (typeof next === "string" && Array.isArray(schema.enum) && !schema.enum.some((allowed) => sameJsonValue2(allowed, next))) {
+    const trimmed = next.trim();
+    const exactTrim = schema.enum.find((allowed) => typeof allowed === "string" && allowed === trimmed);
+    if (exactTrim !== void 0) {
+      next = exactTrim;
+    } else {
+      const lower = trimmed.toLowerCase();
+      const ciMatches = schema.enum.filter((allowed) => typeof allowed === "string" && allowed.toLowerCase() === lower);
+      if (ciMatches.length === 1) next = ciMatches[0];
+    }
+  }
+  if (typeof next === "number" && Number.isFinite(next)) {
+    if (typeof schema.minimum === "number" && next < schema.minimum) next = schema.minimum;
+    if (typeof schema.maximum === "number" && next > schema.maximum) next = schema.maximum;
+  }
+  return next;
+}
+
 function validateType(path8, expected, value) {
   if (Array.isArray(expected)) {
     const valid2 = expected.some((item) => typeof item === "string" && matchesSingleType(item, value));
@@ -98,7 +168,13 @@ function validateSchema(schema, value, path8) {
       }
     }
     const itemSchema = schemaObject(schema.items);
-    if (itemSchema) value.forEach((item, index) => validateSchema(itemSchema, item, `${path8}[${index}]`));
+    if (itemSchema) {
+      for (let index = 0; index < value.length; index += 1) {
+        const coercedItem = coerceValueForSchema(itemSchema, value[index]);
+        if (coercedItem !== value[index]) value[index] = coercedItem;
+        validateSchema(itemSchema, coercedItem, `${path8}[${index}]`);
+      }
+    }
   }
   if (value && typeof value === "object" && !Array.isArray(value)) {
     const row = value;
@@ -106,11 +182,26 @@ function validateSchema(schema, value, path8) {
     const requiredSet = new Set(Array.isArray(schema.required) ? schema.required.filter((key) => typeof key === "string") : []);
     const additionalSchema = schemaObject(schema.additionalProperties);
     for (const key of Object.keys(row)) {
-      if (row[key] !== null || requiredSet.has(key)) continue;
+      if (requiredSet.has(key)) continue;
+      const val = row[key];
       const propertySchema = schemaObject(properties[key]);
-      if (propertySchema) {
-        if (!schemaAllowsNull(propertySchema)) delete row[key];
-      } else if (schema.additionalProperties === false || (additionalSchema && !schemaAllowsNull(additionalSchema))) {
+      if (!propertySchema && schema.additionalProperties === false) {
+        delete row[key];
+        continue;
+      }
+      if (val === void 0) {
+        delete row[key];
+        continue;
+      }
+      if (val === null) {
+        if (propertySchema) {
+          if (!schemaAllowsNull(propertySchema)) delete row[key];
+        } else if (additionalSchema && !schemaAllowsNull(additionalSchema)) {
+          delete row[key];
+        }
+        continue;
+      }
+      if (val === "" && propertySchema && shouldStripOptionalEmptyString(propertySchema)) {
         delete row[key];
       }
     }
@@ -124,11 +215,16 @@ function validateSchema(schema, value, path8) {
     for (const [key, item] of Object.entries(row)) {
       const propertySchema = schemaObject(properties[key]);
       if (propertySchema) {
-        validateSchema(propertySchema, item, `${path8}.${key}`);
+        const coerced = coerceValueForSchema(propertySchema, item);
+        if (coerced !== item) row[key] = coerced;
+        validateSchema(propertySchema, coerced, `${path8}.${key}`);
         continue;
       }
-      if (schema.additionalProperties === false) fail(`${path8}.${key}`, "is not an allowed property.");
-      if (additionalSchema) validateSchema(additionalSchema, item, `${path8}.${key}`);
+      if (additionalSchema) {
+        const coerced = coerceValueForSchema(additionalSchema, item);
+        if (coerced !== item) row[key] = coerced;
+        validateSchema(additionalSchema, coerced, `${path8}.${key}`);
+      }
     }
   }
 }

@@ -204,7 +204,15 @@ function normalizeReadInput(input) {
   if ((hasOwn(output2, "paths") || hasOwn(output2, "files")) && selectorKeys.every((key) => key !== "path" && key !== "file")) {
     const hasTopLevelRange = [...READ_START_KEYS, ...READ_END_KEYS].some((key) => hasOwn(output2, key));
     if (hasTopLevelRange) {
-      invalid("read_files top-level line ranges require a single path.");
+      if (Array.isArray(files) && files.length === 1 && isObject(files[0])) {
+        const merged = { ...files[0] };
+        for (const rangeKey of [...READ_START_KEYS, ...READ_END_KEYS]) {
+          if (hasOwn(output2, rangeKey) && !hasOwn(merged, rangeKey)) merged[rangeKey] = output2[rangeKey];
+        }
+        files[0] = normalizeReadRequest(merged);
+      } else {
+        invalid("read_files top-level line ranges require a single path.");
+      }
     }
   }
   if (topKnownMap && Array.isArray(files)) {
@@ -233,7 +241,22 @@ function normalizeReadInput(input) {
 }
 
 function normalizeWriteInput(input) {
-  if (Array.isArray(input.files)) return input;
+  if (Array.isArray(input.files)) {
+    return {
+      ...input,
+      files: input.files.map((item) => {
+        if (!isObject(item)) return item;
+        if (typeof item.path === "string") return item;
+        const aliasPath = item.file_path ?? item.filePath ?? item.file;
+        if (typeof aliasPath !== "string") return item;
+        const next = { ...item, path: aliasPath };
+        delete next.file_path;
+        delete next.filePath;
+        delete next.file;
+        return next;
+      })
+    };
+  }
   const p = input.path ?? input.file_path ?? input.filePath ?? input.file;
   if (typeof p === "string") {
     const entry = { path: p, content: typeof input.content === "string" ? input.content : String(input.data ?? "") };

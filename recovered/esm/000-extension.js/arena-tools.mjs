@@ -318,12 +318,40 @@ export async function runArena(name,a,actor,resource,turn,signal){
   signal?.throwIfAborted();
   ensureInteractCommand();
   const schema=allArenaTools.find(t=>t.name===name)?.inputSchema.properties;
-  if(!schema?.action.enum.includes(a?.action))throw Error('未知动作');
-  for(const [k,v] of Object.entries(a)){
-    if(v==null)continue;
+  const normalizedInput={};
+  const rawAction=typeof a?.action==='string'?a.action.trim().toLowerCase():'';
+  if(!schema?.action.enum.includes(rawAction))throw Error('未知动作');
+  normalizedInput.action=rawAction;
+  for(const [k,rawV] of Object.entries(a||{})){
+    if(k==='action'||rawV==null)continue;
     const def=Object.hasOwn(schema,k)&&schema[k];
-    if(!def||(def.enum?!def.enum.includes(v):def.type==='boolean'?typeof v!=='boolean':def.type==='integer'?!Number.isInteger(v)||v<0||v>def.maximum:typeof v!=='string'||(def.minLength!==0&&!v)||v.length>def.maxLength))throw Error('参数无效：'+k);
+    if(!def)continue;
+    let v=rawV;
+    if(v===''){
+      if(def.type!=='string'||def.enum||def.minLength!==0)continue;
+    }
+    if(def.type==='boolean'&&typeof v==='string'){
+      const low=v.trim().toLowerCase();
+      if(low==='true')v=true; else if(low==='false')v=false;
+    }else if(def.type==='integer'){
+      if(typeof v==='string'&&/^[+-]?\d+(?:\.0+)?$/.test(v.trim()))v=Math.trunc(Number(v.trim()));
+      if(typeof v==='number'&&Number.isFinite(v)&&Number.isInteger(v)){
+        const minV=typeof def.minimum==='number'?def.minimum:0;
+        const maxV=typeof def.maximum==='number'?def.maximum:Infinity;
+        if(v<minV)v=minV;
+        if(v>maxV)v=maxV;
+      }
+    }else if(def.type==='string'){
+      if((typeof v==='number'&&Number.isFinite(v))||typeof v==='boolean')v=String(v);
+      if(typeof v==='string'&&def.enum&&!def.enum.includes(v)){
+        const hit=def.enum.find(e=>typeof e==='string'&&e.toLowerCase()===v.trim().toLowerCase());
+        if(hit!==undefined)v=hit;
+      }
+    }
+    if(def.enum?!def.enum.includes(v):def.type==='boolean'?typeof v!=='boolean':def.type==='integer'?!Number.isInteger(v)||v<0||v>def.maximum:typeof v!=='string'||(def.minLength!==0&&!v)||v.length>def.maxLength)throw Error('参数无效：'+k);
+    normalizedInput[k]=v;
   }
+  a=normalizedInput;
   const chat=String(resource||actor.sessionId||actor.id||'local'),scope=JSON.stringify([chat,actor.id,actor.parentID?actor.sessionId:null]);
   const open=a.action==='open', device=name==='visible_emulator';
   const pageId=open||name==='arena_resources'?id():a.page_id;

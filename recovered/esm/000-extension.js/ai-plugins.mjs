@@ -371,12 +371,14 @@ export function prepareSkillTool(workspaceRoot, log) {
     inputSchema: { type: "object", properties: { name: { type: "string", description: "Exact skill name" }, step: { type: "string", description: "Progress only: step ID (e.g. s2)" }, status: { type: "string", enum: ["start", "done", "failed", "skip", "finish"], description: "Progress only: step or skill status" }, note: { type: "string", description: "Progress only: 1-line summary" } }, required: ["name"], additionalProperties: false }
   };
   const execute = async (args) => {
-    const want = String(args?.name ?? "").trim().toLowerCase();
+    const want = String(args?.name ?? "").trim().replace(/^["'`]|["'`]$/g, "").replace(/^(?:user|system|plugin):/i, "").trim().toLowerCase();
     const skill = active.find((s) => s.name.toLowerCase() === want) ?? active.find((s) => path.basename(s.dir).toLowerCase() === want);
     if (!skill) return { text: `没有名为 ${args?.name ?? ""} 的 Skill（或已被关闭）。可用：${active.map((s) => s.name).join(", ")}`, isError: true };
     // Skill 可视化：带 step / status 的调用只是进度汇报，交给工作流页面记录（不重新加载 Skill）
-    if (args?.status || args?.step) {
-      try { const r = globalThis.__ocSkillFlow?.step?.({ name: skill.name, step: args.step, status: args.status, note: args.note }); if (r) return { text: r.text, isError: !!r.isError }; } catch (e) { log?.(`[skills] progress ${e?.message ?? e}`); }
+    const stepVal = String(args?.step ?? "").trim();
+    const statusVal = String(args?.status ?? "").trim();
+    if (statusVal || stepVal) {
+      try { const r = globalThis.__ocSkillFlow?.step?.({ name: skill.name, step: stepVal, status: statusVal, note: args?.note }); if (r) return { text: r.text, isError: !!r.isError }; } catch (e) { log?.(`[skills] progress ${e?.message ?? e}`); }
       return { text: "已记录。", isError: false };
     }
     let body;

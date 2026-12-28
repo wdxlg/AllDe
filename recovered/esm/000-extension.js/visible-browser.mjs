@@ -147,27 +147,42 @@ export async function runVisibleBrowser(args, actor, owner, signal, resource, tu
     throw new Error('没有可绑定的浏览器会话。');
   }
   const session = createHmac('sha256',key).update(JSON.stringify([actor.kind,actor.id,scope])).digest('hex');
-  const {mode,instance,node,new_tab:forceNewTab,open_in_editor:openInEditor,urls:batchUrls,...requestArgs}=args;
-  if(openInEditor!=null&&typeof openInEditor!=='boolean')throw Error('open_in_editor 需为布尔值');
-  if(openInEditor!=null&&args.action!=='open')throw Error('仅 open 支持 open_in_editor 参数');
-  if(batchUrls!=null){
-    if(args.action!=='open')throw Error('仅 open 支持 urls 批量打开参数');
-    if(args.page_id!=null)throw Error('批量打开 urls 时不能同时指定 page_id');
-    if(args.url!=null)throw Error('请只传 url 或 urls 之一');
-    if(!Array.isArray(batchUrls)||batchUrls.length===0||batchUrls.length>12||batchUrls.some(u=>typeof u!=='string'||!u.trim()||u.length>4096)){
+  const {mode:rawMode,instance:rawInstance,node:rawNode,new_tab:rawForceNewTab,open_in_editor:rawOpenInEditor,urls:rawBatchUrls,...requestArgs}=args;
+  const trimOpt = v => (typeof v === 'string' ? (v.trim() || undefined) : v == null ? undefined : v);
+  const mode = trimOpt(rawMode);
+  const instance = trimOpt(rawInstance);
+  const node = trimOpt(rawNode);
+  const forceNewTab = rawForceNewTab === true || rawForceNewTab === 'true';
+  const openInEditor = rawOpenInEditor === true || rawOpenInEditor === 'true' ? true : (rawOpenInEditor === false || rawOpenInEditor === 'false' ? false : undefined);
+  if (typeof requestArgs.page_id === 'string' && !requestArgs.page_id.trim()) delete requestArgs.page_id;
+  if (typeof requestArgs.url === 'string' && !requestArgs.url.trim()) delete requestArgs.url;
+  if (typeof requestArgs.ref === 'string' && !requestArgs.ref.trim()) delete requestArgs.ref;
+  let batchUrls;
+  if (args.action === 'open' && rawBatchUrls != null) {
+    const list = (Array.isArray(rawBatchUrls) ? rawBatchUrls : (typeof rawBatchUrls === 'string' ? [rawBatchUrls] : []))
+      .map(u => typeof u === 'string' ? u.trim() : '')
+      .filter(u => u && u.length <= 4096);
+    if (typeof requestArgs.url === 'string' && requestArgs.url.trim()) {
+      list.unshift(requestArgs.url.trim());
+      delete requestArgs.url;
+    }
+    if (list.length > 0) {
+      if (requestArgs.page_id != null) delete requestArgs.page_id;
+      batchUrls = list.slice(0, 12);
+    } else if (!requestArgs.url) {
       throw Error('urls 需为 1 到 12 个完整 HTTP(S) 网址的数组');
     }
   }
   let proxyLeaseInfo, targetEnvKey = 'default';
-  if(args.action==='open'&&args.page_id!=null){
+  if(args.action==='open'&&requestArgs.page_id!=null){
     requestArgs.action='navigate';
   }
-  if(openInEditor===true)requestArgs.open_in_editor=true;
+  if(requestArgs.action==='open'&&openInEditor===true)requestArgs.open_in_editor=true;
   if(requestArgs.action==='open'){
-    const selected=mode??(instance!=null?'instance':node!=null?'node':'default');
+    let selected=mode??(instance!=null?'instance':node!=null?'node':'default');
     if(!visibleBrowserTool.inputSchema.properties.mode.enum.includes(selected))throw Error('浏览器环境类型无效');
     if(instance!=null&&node!=null)throw Error('请只选择实例或节点之一');
-    if(selected==='default'&&(instance!=null||node!=null))throw Error('默认环境不接受实例或节点');
+    if(selected==='default'&&(instance!=null||node!=null))selected=instance!=null?'instance':'node';
     let call, resolvedInstance;
     if(selected==='instance'){
       if(!instance)throw Error('需要指定实例');
@@ -299,13 +314,11 @@ export async function runVisibleBrowser(args, actor, owner, signal, resource, tu
       proxyLeaseInfo=await acquireProxyLease(selected,call,resolvedInstance,instance,node,idle,targetEnvKey,signal);
     }
   }else if(requestArgs.action==='list_pages'||requestArgs.action==='close_all'){
-    if(mode!=null||node!=null||(requestArgs.action==='list_pages'&&instance!=null))throw Error('list_pages 不接受环境筛选参数；close_all 仅可选传 instance');
     if(requestArgs.action==='close_all'&&instance!=null){
       const call=await backend(signal);
       requestArgs.instanceId=await resolveUniqueInstanceId(call,instance,signal);
     }
   }else{
-    if(requestArgs.action!=='navigate'&&(mode!=null||instance!=null||node!=null))throw Error('页面环境已绑定，继续操作只需原 page_id');
     if(String(requestArgs.page_id??'').startsWith('arena-')){
       return runArena('arena_browser',requestArgs,actor,resource,turnId,signal);
     }

@@ -152,7 +152,10 @@ export function registerWorkAndAutomations(context, bridge, output) {
     },
     // skill 工具带 step / status 调用时：更新进度
     step(args) {
-      const name = str(args?.name).trim(), status = str(args?.status).trim().toLowerCase(), stepId = str(args?.step).trim(), note = str(args?.note).slice(0, 2000);
+      const name = str(args?.name).trim();
+      let status = str(args?.status).trim().toLowerCase();
+      let stepId = str(args?.step).trim();
+      const note = str(args?.note).slice(0, 2000);
       let run = [...skillRuns.values()].filter(r => r.skill.toLowerCase() === name.toLowerCase()).sort((a, b) => b.touchedAt - a.touchedAt)[0];
       if (!run || (run.status !== 'running' && run.status !== 'waiting')) {
         const s = skillCatalog().find(x => x.name.toLowerCase() === name.toLowerCase());
@@ -163,19 +166,30 @@ export function registerWorkAndAutomations(context, bridge, output) {
       const g = graphOf(skillCatalog().find(x => x.name === run.skill)?.file || '') || { steps: [] };
       const now = nowIso();
       const closeRunning = (except, to = 'ok') => { for (const s of Object.values(run.steps)) if (s.status === 'running' && s.id !== except) { s.status = to; s.endedAt = now; } };
-      if (status === 'finish' || status === 'end' || (!stepId && (status === 'done' || status === 'ok'))) {
+      if (status === 'finish' || status === 'end' || status === 'completed' || status === 'complete' || (!stepId && (status === 'done' || status === 'ok'))) {
         closeRunning(null); run.status = 'ok'; run.endedAt = now; run.summary = note; run.cursor = null; touch(run);
         return { text: '已记录：这个 Skill 运行完成。' };
       }
-      if (!stepId) { if (status === 'failed' || status === 'fail') { closeRunning(null, 'failed'); run.status = 'failed'; run.reason = 'step_failed'; run.endedAt = now; run.summary = note; touch(run); return { text: '已记录：运行失败。' }; } return { text: '缺少 step（步骤 ID）。', isError: true }; }
-      const def = g.steps.find(s => s.id === stepId);
+      if (!stepId) {
+        if (status === 'failed' || status === 'fail' || status === 'error') { closeRunning(null, 'failed'); run.status = 'failed'; run.reason = 'step_failed'; run.endedAt = now; run.summary = note; touch(run); return { text: '已记录：运行失败。' }; }
+        stepId = run.cursor || g.steps[0]?.id || '';
+        if (!stepId) return { text: '已记录。' };
+      }
+      if (!status) status = note && run.steps[stepId]?.status === 'running' ? 'done' : 'start';
+      if (!g.steps.length) return { text: '已记录。' };
+      const stepLower = stepId.toLowerCase();
+      const def = g.steps.find(s => s.id === stepId)
+        || g.steps.find(s => s.id.toLowerCase() === stepLower)
+        || g.steps.find(s => str(s.name).trim().toLowerCase() === stepLower)
+        || (/^\d+$/.test(stepId) ? g.steps[Number(stepId) - 1] : null);
       if (!def) return { text: `没有步骤 ${stepId}。可用：${g.steps.map(s => s.id).join(', ')}`, isError: true };
-      const st = run.steps[stepId] || (run.steps[stepId] = { id: stepId, status: 'pending', events: [] });
+      const resolvedId = def.id;
+      const st = run.steps[resolvedId] || (run.steps[resolvedId] = { id: resolvedId, status: 'pending', events: [] });
       if (status === 'start' || status === 'running') {
-        closeRunning(stepId); st.status = def.type === 'approval' ? 'waiting' : 'running'; st.startedAt = st.startedAt || now; run.cursor = stepId; run.status = st.status === 'waiting' ? 'waiting' : 'running';
-        if (def.optionOf) { const parent = run.steps[def.optionOf] || (run.steps[def.optionOf] = { id: def.optionOf, events: [] }); parent.status = 'ok'; parent.branch = stepId; parent.endedAt = parent.endedAt || now; }
-      } else if (status === 'done' || status === 'ok') { st.status = 'ok'; st.endedAt = now; st.startedAt = st.startedAt || now; if (run.status === 'waiting') run.status = 'running'; if (def.optionOf) { const parent = run.steps[def.optionOf] || (run.steps[def.optionOf] = { id: def.optionOf, events: [] }); parent.status = 'ok'; parent.branch = stepId; } }
-      else if (status === 'failed' || status === 'fail') { st.status = 'failed'; st.endedAt = now; run.cursor = stepId; }
+        closeRunning(resolvedId); st.status = def.type === 'approval' ? 'waiting' : 'running'; st.startedAt = st.startedAt || now; run.cursor = resolvedId; run.status = st.status === 'waiting' ? 'waiting' : 'running';
+        if (def.optionOf) { const parent = run.steps[def.optionOf] || (run.steps[def.optionOf] = { id: def.optionOf, events: [] }); parent.status = 'ok'; parent.branch = resolvedId; parent.endedAt = parent.endedAt || now; }
+      } else if (status === 'done' || status === 'ok') { st.status = 'ok'; st.endedAt = now; st.startedAt = st.startedAt || now; if (run.status === 'waiting') run.status = 'running'; if (def.optionOf) { const parent = run.steps[def.optionOf] || (run.steps[def.optionOf] = { id: def.optionOf, events: [] }); parent.status = 'ok'; parent.branch = resolvedId; } }
+      else if (status === 'failed' || status === 'fail' || status === 'error') { st.status = 'failed'; st.endedAt = now; run.cursor = resolvedId; }
       else if (status === 'skip' || status === 'skipped') { st.status = 'skipped'; st.endedAt = now; }
       else return { text: 'status 只能是 start / done / failed / skip / finish。', isError: true };
       if (note) { st.output = note; st.events.push({ at: now, kind: 'note', text: note }); }
