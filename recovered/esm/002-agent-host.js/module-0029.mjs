@@ -107,134 +107,6 @@ function ocNormalizeRepeatArgs(toolName, rawArgs) {
     return typeof rawArgs === "string" ? rawArgs : "";
   }
 }
-var OC_INSPECT_MUTATION_TOOLS = /* @__PURE__ */ new Set(["apply_patch", "write_files", "write_file", "edit_file", "create_file", "delete_file", "subagent", "subagent_fork", "present_files", "configure_mcp", "work_create", "work_update", "workflow_run", "automation_run_now", "allde_control"]);
-var OC_READONLY_CMD_RE = /^\s*(?:(?:set\s+-[a-z]+|[a-z_][a-z0-9_]*=[^\s;&|]+)\s*[;&\n]+\s*)*(?:(?:cd|pushd|Set-Location)\s+[^;&|\n]+[;&|\n]+\s*)*(?:git\s+(?:status|diff|log|rev-parse|branch|show|ls-files)|sed\s+-n|awk\b|cat\b|head\b|tail\b|ls\b|dir\b|pwd\b|echo\b|rg\b|grep\b|find\b|wc\b|stat\b|sha256sum\b|nl\b|cut\b|sort\b|uniq\b|Get-Content\b|Select-String\b|Get-ChildItem\b|Write-Output\b)/i;
-var OC_SHELL_SEARCH_CMD_RE = /\b(?:grep|rg|sed\s+-n|awk|cat|head|tail|find|Select-String|Get-Content|Get-ChildItem)\b|\bnode\s+-e\b/i;
-var OC_REAL_SHELL_MUTATION_RE = /\b(?:git\s+(?:add|commit|tag|apply|merge|cherry-pick|rebase|push|checkout|switch|reset|stash|mv|rm)|npm\s+(?:run|test|install|ci|build|pack|publish)|pnpm\s+(?:run|test|install|build)|yarn\s+(?:run|test|build)|npx\b|tsc\b|esbuild\b|vite\b|webpack\b|jest\b|vitest\b|pytest\b|cargo\s+(?:build|test|run|check)|go\s+(?:build|test|run)|dotnet\s+(?:build|test|run)|make\b|cmake\b|pip\s+install|node\s+(?:--test|scripts\/|\S+\.(?:c?m?js|ts))|rm\s|mv\s|cp\s|mkdir\b|touch\b|chmod\b|chown\b|tee\b|sed\s+-i|perl\s+-i|Set-Content\b|Out-File\b|Add-Content\b|Remove-Item\b|Move-Item\b|Copy-Item\b|New-Item\b|fs\.(?:writeFile|appendFile|rm|unlink|mkdir|rename|copyFile)|writeFileSync|appendFileSync|apply_patch)\b/i;
-var OC_REDUNDANT_GIT_CMD_RE = /\bgit\s+(?:status|diff|log|rev-parse)\b|\.edit-locks/i;
-function ocStripShellQuotes(cmd) {
-  const s = String(cmd ?? "");
-  let out = "";
-  let quote = "";
-  for (let i = 0; i < s.length; i += 1) {
-    const ch = s[i];
-    if (quote) {
-      if (quote === '"' && ch === "\\" && i + 1 < s.length) {
-        i += 1;
-        continue;
-      }
-      if (ch === quote) quote = "";
-      continue;
-    }
-    if (ch === "'" || ch === '"') {
-      quote = ch;
-      out += " ";
-      continue;
-    }
-    out += ch;
-  }
-  return out;
-}
-function ocShellHasFileRedirect(cmd) {
-  const cleaned = ocStripShellQuotes(cmd)
-    .replace(/\b[012]?>&\s*[012]\b/g, " ")
-    .replace(/\b[012]?>\s*(?:\/dev\/null|nul|NUL)\b/g, " ")
-    .replace(/=>|->/g, " ")
-    .replace(/[=!<>]=/g, " ");
-  return /(?:^|[^0-9&>])>>?(?!=)/.test(cleaned);
-}
-function ocClassifyInspectStep(completedCalls, preparedCalls, turnCard, lastCompleted) {
-  let hasMutation = false;
-  let hasListSkills = false;
-  let hasShellSearch = false;
-  let redundantSignals = 0;
-  const hasCardAdvance = Boolean(turnCard && Number.isInteger(turnCard.completed) && turnCard.completed > lastCompleted);
-  const inspectOne = (name, args, dedupHit) => {
-    const t = String(name ?? "").trim();
-    if (!t) return;
-    if (t === "allde_control") {
-      const act = String(args?.action ?? "").toLowerCase();
-      if (!/^(?:inspect|list|get|read|help|status|search)$/.test(act)) hasMutation = true;
-      return;
-    }
-    if (OC_INSPECT_MUTATION_TOOLS.has(t) || /^desktop_/.test(t)) {
-      hasMutation = true;
-      return;
-    }
-    if (t === "list_skills") {
-      hasListSkills = true;
-      redundantSignals += 1;
-      return;
-    }
-    if (t === "set_todos" || t === "update_plan") {
-      if (!hasCardAdvance) redundantSignals += 1;
-      return;
-    }
-    if (t === "read_files" && dedupHit) {
-      redundantSignals += 1;
-      return;
-    }
-    if (t === "run_command" || t === "allde_run_command") {
-      const cmd = String(args?.command ?? args?.cmd ?? "").trim();
-      if (!cmd) return;
-      const isRealMutation = OC_REAL_SHELL_MUTATION_RE.test(cmd) || ocShellHasFileRedirect(cmd);
-      if (isRealMutation) {
-        hasMutation = true;
-        return;
-      }
-      if (OC_REDUNDANT_GIT_CMD_RE.test(cmd)) {
-        redundantSignals += 1;
-      }
-      if (OC_SHELL_SEARCH_CMD_RE.test(cmd)) {
-        hasShellSearch = true;
-      } else if (!OC_READONLY_CMD_RE.test(cmd)) {
-        // Unknown non-search command (e.g. custom binary/runner): treat as real action only if not pure pwd/cd/ls/echo
-        if (!/^\s*(?:cd|pwd|ls|dir|echo|printf|which|where|type|env|printenv)\b/i.test(cmd)) {
-          hasMutation = true;
-        }
-      }
-    }
-  };
-  for (const done of Array.isArray(completedCalls) ? completedCalls : []) {
-    const prep = Array.isArray(preparedCalls) ? preparedCalls.find((p) => p.call === done.call) : void 0;
-    const args = prep?.args ?? {};
-    const dedupHit = Boolean(done._dedupApplied || prep?.ocShortCircuit);
-    if (done.toolName === "bridge_batch" && Array.isArray(args?.calls)) {
-      for (const sub of args.calls) inspectOne(sub?.tool ?? sub?.name, sub?.arguments ?? sub?.args ?? {}, dedupHit);
-      if (dedupHit && !args.calls.some((sub) => String(sub?.tool ?? sub?.name ?? "") === "read_files")) redundantSignals += 1;
-    } else {
-      inspectOne(done.toolName, args, dedupHit);
-    }
-  }
-  return { hasMutation, hasCardAdvance, hasListSkills, hasShellSearch, redundantSignals };
-}
-function ocThinkingTokens(text) {
-  const clean = String(text ?? "").toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, " ").trim();
-  const out = new Set();
-  for (const part of clean.split(" ")) {
-    if (!part) continue;
-    if (/^[a-z0-9_]+$/.test(part)) {
-      if (part.length >= 2) out.add(part);
-    } else {
-      for (let i = 0; i < part.length - 1; i += 1) out.add(part.slice(i, i + 2));
-    }
-  }
-  return out;
-}
-function ocThinkingOverlapRatio(prevText, currText) {
-  const a = String(prevText ?? "").replace(/\s+/g, " ").trim();
-  const b = String(currText ?? "").replace(/\s+/g, " ").trim();
-  if (a.length < 40 || b.length < 40) return 0;
-  const na = a.toLowerCase().slice(0, 64);
-  const nb = b.toLowerCase().slice(0, 64);
-  if (na.length >= 48 && na === nb) return 0.9;
-  const ta = ocThinkingTokens(a.slice(0, 900));
-  const tb = ocThinkingTokens(b.slice(0, 900));
-  if (ta.size < 6 || tb.size < 6) return 0;
-  let inter = 0;
-  for (const tok of ta) if (tb.has(tok)) inter += 1;
-  return inter / Math.max(1, ta.size + tb.size - inter);
-}
 function ocRepeatHash(text) {
   let h = 5381;
   const s = ocNormalizeRepeatOutput(text);
@@ -1070,7 +942,6 @@ function createAgentCheckpoint(input2, messages, nextStep, toolNames, retryState
     ...retryState ? { retryTotal: retryState.retryTotal, cardNudges: retryState.cardNudges } : {},
     ...retryState?.lastPromptCompleted >= 0 ? { lastPromptCompleted: retryState.lastPromptCompleted } : {},
     ...retryState?.cardStop ? { cardStop: retryState.cardStop } : {},
-    ...retryState?.spinState && typeof retryState.spinState === "object" ? { spinState: retryState.spinState } : {},
     ...Number.isFinite(retryState?.elapsedMs) && retryState.elapsedMs > 0 ? { elapsedMs: Math.round(retryState.elapsedMs) } : {},
     createdAt: (/* @__PURE__ */ new Date()).toISOString()
   };
@@ -2390,19 +2261,6 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     const ocRepeatFail = /* @__PURE__ */ new Map();
     const ocToolErrStreak = /* @__PURE__ */ new Map();
     const ocFullAutoLoops = /* @__PURE__ */ new Map();
-    const ocRestoredSpin = restoredCheckpoint?.spinState && typeof restoredCheckpoint.spinState === "object" ? restoredCheckpoint.spinState : {};
-    let ocListSkillsHits = boundedInteger(ocRestoredSpin.listSkillsHits, 0, 0, 1e4);
-    let ocInspectSpinSteps = boundedInteger(ocRestoredSpin.inspectSpinSteps, 0, 0, 1e4);
-    let ocInspectRedundantHits = boundedInteger(ocRestoredSpin.inspectRedundantHits, 0, 0, 1e4);
-    let ocInspectSpinWarned = ocRestoredSpin.inspectSpinWarned === true;
-    let ocPureExploreWarned = ocRestoredSpin.pureExploreWarned === true;
-    let ocShellSearchStreak = boundedInteger(ocRestoredSpin.shellSearchStreak, 0, 0, 1e4);
-    let ocLastStepThinking = "";
-    let ocThinkRepeatStreak = boundedInteger(ocRestoredSpin.thinkRepeatStreak, 0, 0, 1e4);
-    let ocThinkRepeatNudges = boundedInteger(ocRestoredSpin.thinkRepeatNudges, 0, 0, 1e4);
-    let ocLongThinkNoEditStreak = boundedInteger(ocRestoredSpin.longThinkNoEditStreak, 0, 0, 1e4);
-    let ocLongThinkWarned = ocRestoredSpin.longThinkWarned === true;
-    let ocInspectLastCompleted = Number.isInteger(ocRestoredSpin.inspectLastCompleted) ? ocRestoredSpin.inspectLastCompleted : -1;
     let ocGlobRules; // glob-rules-20261210: 本轮读一次规则目录
     let ocPitfalls; // tool-pitfalls-20261210: 失败→成功参数差分避坑记忆
     let ocStopHookBlocks = 0;
@@ -2478,19 +2336,6 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     const ocCheckpoint = (step) => createAgentCheckpoint(input2, messages, step, checkpointTools, {
       retryTotal: ocRetryStats.total, cardNudges: ocProgressNudges, lastPromptCompleted: ocLastPromptCompleted,
       elapsedMs: ocPriorElapsedMs + Math.max(0, Date.now() - ocTurnStartedAt),
-      spinState: {
-        listSkillsHits: ocListSkillsHits,
-        inspectSpinSteps: ocInspectSpinSteps,
-        inspectRedundantHits: ocInspectRedundantHits,
-        inspectSpinWarned: ocInspectSpinWarned,
-        pureExploreWarned: ocPureExploreWarned,
-        shellSearchStreak: ocShellSearchStreak,
-        thinkRepeatStreak: ocThinkRepeatStreak,
-        thinkRepeatNudges: ocThinkRepeatNudges,
-        longThinkNoEditStreak: ocLongThinkNoEditStreak,
-        longThinkWarned: ocLongThinkWarned,
-        inspectLastCompleted: ocInspectLastCompleted
-      },
       ...ocCardStopped() ? { cardStop: ocTurnCard.lifecycle } : {}
     });
     // hark-retry-dedup-20261206: 回复中途断开后重试——断开前已经显示给用户的文本（重试成功后并入这一步的回复），
@@ -4136,109 +3981,6 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           emitTrace({ type: "model", step, data: { content: ocStopText, tool_calls: [], finish_reason: "repeat_failure_guard" } });
           return { status: "completed", answer: ocStopText, trace, toolNames, ...contextCheckpointResult() };
         }
-        // spin-guard-20261218 + antigravity-guard-20261226: 防空转/纯探索死循环/思考复读机/shell 扫盘纠偏
-        if (!isDutyModel && !input2.subagentToolPolicy && !ocCardStopped()) {
-          const spinSig = ocClassifyInspectStep(completedCalls, preparedCalls, ocTurnCard, ocInspectLastCompleted);
-          const stepThink = String(ocThinkThisAttempt || message?.reasoning_content || completion?.reasoning || "").trim();
-          if (stepThink && ocLastStepThinking && ocThinkingOverlapRatio(ocLastStepThinking, stepThink) >= 0.62) {
-            ocThinkRepeatStreak += 1;
-          } else {
-            ocThinkRepeatStreak = 0;
-          }
-          if (stepThink.length >= 40) ocLastStepThinking = stepThink;
-          if (spinSig.hasListSkills) {
-            ocListSkillsHits += 1;
-            if (ocListSkillsHits === 3 || ocListSkillsHits === 6) {
-              messages.push({ role: "user", content: `<system-reminder>\nlist_skills has already been called ${ocListSkillsHits} times in this turn. Reuse the skill list already in context and do not repeat startup discovery steps.\n</system-reminder>` });
-            }
-          }
-          if (spinSig.hasMutation || spinSig.hasCardAdvance) {
-            ocInspectSpinSteps = 0;
-            ocInspectRedundantHits = 0;
-            ocInspectSpinWarned = false;
-            ocPureExploreWarned = false;
-            ocShellSearchStreak = 0;
-            ocThinkRepeatStreak = 0;
-            ocThinkRepeatNudges = 0;
-            ocLongThinkNoEditStreak = 0;
-            ocLongThinkWarned = false;
-            if (ocTurnCard && Number.isInteger(ocTurnCard.completed)) ocInspectLastCompleted = ocTurnCard.completed;
-          } else {
-            ocInspectSpinSteps += 1;
-            ocInspectRedundantHits += spinSig.redundantSignals;
-            if (stepThink.length >= 6000) {
-              ocLongThinkNoEditStreak += 1;
-              if (!ocLongThinkWarned && ocLongThinkNoEditStreak >= 3) {
-                ocLongThinkWarned = true;
-                messages.push({ role: "user", content: `<system-reminder>\nYou have spent ${ocLongThinkNoEditStreak} consecutive steps writing very long reasoning (6,000+ chars each) with zero file edits. Stop re-summarizing the user's request from scratch: keep your reasoning to a few short sentences and immediately apply the edit via \`apply_patch\` or reply with your concise answer/plan now.\n</system-reminder>` });
-              }
-            } else {
-              ocLongThinkNoEditStreak = 0;
-            }
-            if (spinSig.hasShellSearch && (availableToolNames.has("search_files") || availableToolNames.has("read_files"))) {
-              ocShellSearchStreak += 1;
-              if (ocShellSearchStreak === 4 || ocShellSearchStreak === 8) {
-                messages.push({ role: "user", content: `<system-reminder>\nYou ran read-only shell search/read commands (grep/sed/cat/awk/node -e) ${ocShellSearchStreak} steps in a row. Stop scanning code one command at a time via \`run_command\`—use \`search_files\`, \`find_files\`, and batched \`read_files\` (up to 20 files per call), or proceed immediately to editing/answering.\n</system-reminder>` });
-              }
-            } else {
-              ocShellSearchStreak = 0;
-            }
-            if (ocThinkRepeatStreak >= 4) {
-              ocThinkRepeatNudges += 1;
-              ocThinkRepeatStreak = 0;
-              messages.push({ role: "user", content: `<system-reminder>\nYour reasoning has repeated nearly identical analysis across consecutive steps without executing concrete changes or replying. Stop re-summarizing the user's request and stop re-scanning: immediately apply the edit/action or write your concise answer/plan now.\n</system-reminder>` });
-            }
-            if (!ocInspectSpinWarned && ocInspectSpinSteps >= 20 && ocInspectRedundantHits >= 12) {
-              ocInspectSpinWarned = true;
-              messages.push({ role: "user", content: `<system-reminder>\n${ocInspectSpinSteps} consecutive steps ran read-only status/skill/card checks without edits or step completion. Stop re-running \`list_skills\`/\`set_todos\`/\`git status\`; apply your planned change/command immediately or report findings/blockers.\n</system-reminder>` });
-            } else if (!ocPureExploreWarned && ocInspectSpinSteps >= 15) {
-              ocPureExploreWarned = true;
-              messages.push({ role: "user", content: `<system-reminder>\nYou have spent ${ocInspectSpinSteps} consecutive steps on read-only exploration with zero file edits or final reply. Stop gathering extra context—immediately execute your planned change or give the user a clear answer/plan right now.\n</system-reminder>` });
-            }
-            const hitRedundantStop = ocInspectSpinSteps >= 35 && ocInspectRedundantHits >= 22;
-            const hitLongThinkStop = ocLongThinkNoEditStreak >= 6;
-            const hitPureExploreStop = ocInspectSpinSteps >= 25 || (ocThinkRepeatNudges >= 2 && ocInspectSpinSteps >= 12) || hitLongThinkStop;
-            if (hitRedundantStop || hitPureExploreStop) {
-              let allowMore = false;
-              const reasonBrief = hitRedundantStop
-                ? `连续 ${ocInspectSpinSteps} 步重复执行状态/技能/任务卡核查（累计 ${ocInspectRedundantHits} 次重复核查）`
-                : hitLongThinkStop
-                  ? `连续 ${ocLongThinkNoEditStreak} 步超长思考（每步超 6000 字）却零代码修改`
-                  : ocThinkRepeatNudges >= 2
-                    ? `连续 ${ocInspectSpinSteps} 步只读探索且多次复读相同分析，未动手修改或给出回复`
-                    : `连续 ${ocInspectSpinSteps} 步只读探索（0 次代码修改 / 尚未回复）`;
-              if (!ocFullAuto && typeof input2.askLoopGuard === "function") {
-                try {
-                  const recentNames = completedCalls.map((c) => c.toolName).slice(-4).join(", ");
-                  const verdict = await input2.askLoopGuard(
-                    `AI ${reasonBrief}。要让它继续排查吗？`,
-                    `最近调用：${recentNames || "只读工具"}\n\n允许 = 继续（再给 15 步探索额度并催促尽快动手）；拒绝 = 立刻停止本轮空转`
-                  );
-                  if (verdict?.allowed === true) {
-                    allowMore = true;
-                    ocInspectSpinSteps = 10;
-                    ocInspectRedundantHits = 0;
-                    ocInspectSpinWarned = false;
-                    ocPureExploreWarned = false;
-                    ocThinkRepeatStreak = 0;
-                    ocThinkRepeatNudges = 0;
-                    ocLongThinkNoEditStreak = 0;
-                    ocLongThinkWarned = false;
-                    messages.push({ role: "user", content: `<system-reminder>\nThe user allowed you to continue briefly after ${reasonBrief}. Do NOT keep spinning—converge immediately, apply your edit or deliver your concise answer/plan.\n</system-reminder>` });
-                  }
-                } catch (error2) {
-                  input2.signal?.throwIfAborted();
-                }
-              }
-              if (!allowMore) {
-                const spinStopText = `已暂停：AI ${reasonBrief}，为避免长时间空转已自动中止本轮。你可以发一句指令让它直接按已查到的内容给出方案或动手修改。`;
-                sessionGoal?.halt(step, 'paused', '连续只读探索无实质进展，已暂停并保留目标。');
-                emitTrace({ type: "model", step, data: { content: spinStopText, tool_calls: [], finish_reason: "inspection_spin_guard" } });
-                return { status: "completed", answer: spinStopText, trace, toolNames, ...contextCheckpointResult() };
-              }
-            }
-          }
-        }
       }
       // dsh-context-align item3: 访问到的子目录里还没发过的工作区指令文件
       try {
@@ -4282,4 +4024,4 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     await client?.close();
   }
 }
-export { chatFileToolInputSchema, normalizeChatCompletionsUrl, isUnsupportedRouteError, normalizeResponsesUrl, normalizeAnthropicMessagesUrl, textContent, codexInstructions, toCodexResponsesInput, anthropicSystemPrompt, anthropicImageSource, parseToolCallArguments, toAnthropicMessages, userMessageContent, estimatedTokens, selectHistoryWithinTokenBudget, boundedInteger, retryableHttpStatus, retryDelay, modelTimeoutSettings, readResponseText, looksLikeEventStream, createChatEventStreamProcessor, parseChatCompletionResponse, requestChatCompletion, codexOutputSnapshot, createCodexEventStreamProcessor, parseCodexResponse, anthropicStopReason, anthropicMessageSnapshot, createAnthropicEventStreamProcessor, parseAnthropicResponse, requestModelStream, mapWithConcurrency, toolFailureText, createMcpClient, cloneMessages, usableCheckpoint, createAgentCheckpoint, runOpenAICompatibleAgent, gxSlimFallbackRoutes, ocNormalizeRepeatOutput, ocNormalizeRepeatArgs, ocClassifyInspectStep, ocThinkingOverlapRatio, ocRepeatHash, ocNormalizeSubagentShortName, ocParseToolArgumentsJson, import_node_crypto, import_node_url, unsupportedResponsesRoutes, CHAT_FILE_INPUT_SCHEMAS, ANTHROPIC_API_VERSION, ANTHROPIC_DEFAULT_MAX_OUTPUT_TOKENS, ANTHROPIC_MIN_THINKING_BUDGET_TOKENS, ANTHROPIC_EFFORT_THINKING_BUDGETS, MAX_PARALLEL_TOOL_CALLS, MAX_GENERIC_HISTORY_ITEMS, MAX_UNAVAILABLE_TOOL_ATTEMPTS, DEFAULT_MODEL_FIRST_TOKEN_TIMEOUT_MS, DEFAULT_MODEL_IDLE_TIMEOUT_MS, DEFAULT_MODEL_TOTAL_TIMEOUT_MS, MAX_MODEL_TIMEOUT_MS, MAX_MODEL_REQUEST_RETRIES, DEFAULT_FILE_TOOL_REQUEST_TIMEOUT_MS, ALLDE_CHAT_BEHAVIOR_CONTRACT, ModelStreamTimeoutError, ModelRequestTimeoutController };
+export { chatFileToolInputSchema, normalizeChatCompletionsUrl, isUnsupportedRouteError, normalizeResponsesUrl, normalizeAnthropicMessagesUrl, textContent, codexInstructions, toCodexResponsesInput, anthropicSystemPrompt, anthropicImageSource, parseToolCallArguments, toAnthropicMessages, userMessageContent, estimatedTokens, selectHistoryWithinTokenBudget, boundedInteger, retryableHttpStatus, retryDelay, modelTimeoutSettings, readResponseText, looksLikeEventStream, createChatEventStreamProcessor, parseChatCompletionResponse, requestChatCompletion, codexOutputSnapshot, createCodexEventStreamProcessor, parseCodexResponse, anthropicStopReason, anthropicMessageSnapshot, createAnthropicEventStreamProcessor, parseAnthropicResponse, requestModelStream, mapWithConcurrency, toolFailureText, createMcpClient, cloneMessages, usableCheckpoint, createAgentCheckpoint, runOpenAICompatibleAgent, gxSlimFallbackRoutes, ocNormalizeRepeatOutput, ocNormalizeRepeatArgs, ocRepeatHash, ocNormalizeSubagentShortName, ocParseToolArgumentsJson, import_node_crypto, import_node_url, unsupportedResponsesRoutes, CHAT_FILE_INPUT_SCHEMAS, ANTHROPIC_API_VERSION, ANTHROPIC_DEFAULT_MAX_OUTPUT_TOKENS, ANTHROPIC_MIN_THINKING_BUDGET_TOKENS, ANTHROPIC_EFFORT_THINKING_BUDGETS, MAX_PARALLEL_TOOL_CALLS, MAX_GENERIC_HISTORY_ITEMS, MAX_UNAVAILABLE_TOOL_ATTEMPTS, DEFAULT_MODEL_FIRST_TOKEN_TIMEOUT_MS, DEFAULT_MODEL_IDLE_TIMEOUT_MS, DEFAULT_MODEL_TOTAL_TIMEOUT_MS, MAX_MODEL_TIMEOUT_MS, MAX_MODEL_REQUEST_RETRIES, DEFAULT_FILE_TOOL_REQUEST_TIMEOUT_MS, ALLDE_CHAT_BEHAVIOR_CONTRACT, ModelStreamTimeoutError, ModelRequestTimeoutController };

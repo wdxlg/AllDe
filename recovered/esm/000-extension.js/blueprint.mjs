@@ -19,7 +19,6 @@ const PROJECT_LIMIT = 24;
 const LIMIT = 48;
 const MAX_NODE_MESSAGES = 60;
 const MAX_NOTE_CHARS = 2000;
-const MAX_NOTE_HOPS = 6;
 const MAX_VERSIONS_PER_NODE = 12;
 
 // Match ChatSessionStatus in allde-chat-taskbar-badge.mjs (0 Failed, 1 Completed, 2 InProgress, 3 NeedsInput).
@@ -2069,11 +2068,6 @@ export function createBlueprint({
           return { text: '不能给自己递纸条。', isError: true };
         }
         let wantReply = Boolean(args?.reply);
-        let hopNote = '';
-        if (wantReply && currentHop >= MAX_NOTE_HOPS) {
-          wantReply = false;
-          hopNote = '（已达自动回话轮数上限，转为单向通知）';
-        }
         const now = Date.now();
         n.notes = [...(n.notes || []), {
           id: 'nt_' + randomUUID(),
@@ -2115,8 +2109,8 @@ export function createBlueprint({
 
         return {
           text: deferredUntilStart
-            ? `纸条已留给 ${target.number}「${target.name}」（对方尚未启动正式任务，启动时会自动附带阅读）${hopNote}。`
-            : `纸条已${targetBusy ? '放入队列（对方忙完即读）' : '送达并唤醒'} ${target.number}「${target.name}」${wantReply ? '；对方答复后会自动回传给你' : ''}${hopNote}。`,
+            ? `纸条已留给 ${target.number}「${target.name}」（对方尚未启动正式任务，启动时会自动附带阅读）。`
+            : `纸条已${targetBusy ? '放入队列（对方忙完即读）' : '送达并唤醒'} ${target.number}「${target.name}」${wantReply ? '；对方答复后会自动回传给你' : ''}。`,
           isError: false
         };
       } catch (err) {
