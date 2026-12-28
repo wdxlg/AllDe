@@ -427,6 +427,7 @@ function normalizeProjectTree(p) {
   p.structSeq = Math.max(1, Number(p.structSeq) || 1);
   p.nextProposalSeq = Math.max(1, Number(p.nextProposalSeq) || 1);
   p.proposals = Array.isArray(p.proposals) ? p.proposals : [];
+  p.autoApproveProposals = Boolean(p.autoApproveProposals);
   p.workItemId = text(p.workItemId || '', 120) || null;
   delete p.ports;
   delete p.peers;
@@ -1650,7 +1651,8 @@ export function createBlueprint({
     groups: item.groups || [],
     collapsed: item.collapsed || [],
     positions: item.positions || {},
-    proposals: item.proposals || []
+    proposals: item.proposals || [],
+    autoApproveProposals: Boolean(item.autoApproveProposals)
   });
 
   function summarizeRecentProject(p) {
@@ -2008,22 +2010,31 @@ export function createBlueprint({
         else p.proposals.push(proposal);
         materializeProposals(p);
         normalizeProjectTree(p);
-        p.review = true;
-        liveReviewIds.add(p.id);
-        onProposalCreated?.();
-
-        syncBlueprintDiskFiles(p, attachmentStore, resolveCollabMember);
-        publish(true);
+        const autoApproved = Boolean(p.autoApproveProposals);
+        if (autoApproved) {
+          applyProposalConfirm(p, propId, { autoStart: true });
+          onProposalCreated?.();
+        } else {
+          p.review = true;
+          liveReviewIds.add(p.id);
+          onProposalCreated?.();
+          syncBlueprintDiskFiles(p, attachmentStore, resolveCollabMember);
+          publish(true);
+        }
 
         const mdCardLines = [
-          `\n\n> 📋 **已向画布提交节点方案（${propId}）**${summary ? `：${summary}` : ''}`,
+          autoApproved
+            ? `\n\n> 📋 **已自动同意并启用节点方案（${propId}）**${summary ? `：${summary}` : ''}`
+            : `\n\n> 📋 **已向画布提交节点方案（${propId}）**${summary ? `：${summary}` : ''}`,
           ...items.map(it => {
             if (it.delete) return `> - 🗑 删除 **${it.targetNumber}「${it.name}」**`;
             const mem = it.collabMemberId ? resolveCollabMember(it.collabMemberId) : null;
             const afterLabel = it.afterNumber && it.afterNumber !== 'ROOT' ? ` · 接在 ${it.afterNumber} 后` : '';
             return `> - **${it.number}「${it.name}」**${mem ? `（@${mem.name}）` : ''}${afterLabel}：${text(it.task, 120)}`;
           }),
-          `> \n> *可在左侧画布调整或点击右上角「确认分工并执行」。*\n\n`
+          autoApproved
+            ? `> \n> *已开启「自动推进」，节点已自动落盘并将按依赖自动执行。*\n\n`
+            : `> \n> *可在左侧画布调整或点击右上角「确认分工并执行」。*\n\n`
         ];
         try { ctx?.stream?.markdown?.(mdCardLines.join('\n')); } catch {}
 
@@ -2032,7 +2043,9 @@ export function createBlueprint({
           : { action: it.editId ? 'update' : 'create', number: it.number, name: it.name, after: it.afterNumber || 'unchanged' }
         );
         return {
-          text: `方案 ${propId} 已摆上画布（待用户确认）。节点列表：\n${JSON.stringify(assignedSummary)}`,
+          text: autoApproved
+            ? `方案 ${propId} 已自动同意并启用（已开启「自动推进」）。节点列表：\n${JSON.stringify(assignedSummary)}`
+            : `方案 ${propId} 已摆上画布（待用户确认）。节点列表：\n${JSON.stringify(assignedSummary)}`,
           isError: false
         };
       } catch (err) {
@@ -2730,7 +2743,11 @@ export function createBlueprint({
         if (!disposed && !canceled && !error && !proposalCreatedInTurn && p.nodes.length === 1 && !(p.proposals?.length) && p.nodes[0]?.id === n.id) {
           const hadFailedPropose = n.tools?.some(t => t.name === PROPOSE_NODES_TOOL_NAME && t.error);
           if ((finishedJob?.readOnly || hadFailedPropose) && recoverProposalFromNodeMessages(p, n)) {
-            liveReviewIds.add(p.id);
+            if (p.autoApproveProposals) {
+              applyProposalConfirm(p, p.proposals[0]?.id, { autoStart: true });
+            } else {
+              liveReviewIds.add(p.id);
+            }
           }
         }
 
@@ -3547,6 +3564,16 @@ export function createBlueprint({
 
     if (op === 'pause') {
       pause(nodeId, current.id);
+      return snapshot();
+    }
+    if (op === 'setAutoApprove') {
+      current.autoApproveProposals = Boolean(input.enabled);
+      if (current.autoApproveProposals && (current.proposals?.length || current.review)) {
+        checkRoot(current.root);
+        applyProposalConfirm(current, undefined, { autoStart: true });
+      } else {
+        publish(true);
+      }
       return snapshot();
     }
     if (op === 'proposalConfirm') {

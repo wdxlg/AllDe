@@ -313,6 +313,10 @@ mark{background:color-mix(in srgb,#f5c518 40%,transparent);color:inherit;border-
     <div class="wk-row bp-proj-tools" id="bp-proj-tools" hidden>
       <h2 class="wk-hidden" id="bp-title"></h2>
       <div class="wk-ellipsis wk-muted wk-xs" id="bp-info"></div>
+      <label class="wk-switch-label bp-auto-switch" id="bp-auto-approve-wrap" title="开启后蓝图提出节点方案时将自动同意并执行；关闭时需手动确认方案（已有方案的节点间推进始终自动）">
+        <input type="checkbox" role="switch" class="wk-switch" id="bp-auto-approve" aria-label="自动推进">
+        <span>自动推进</span>
+      </label>
       <button type="button" class="wk-btn ghost sm" id="bp-prop-reject" title="放弃当前画布上的待确认节点方案" hidden>放弃方案</button>
       <button type="button" class="wk-btn ghost sm" id="bp-add"><span class="codicon codicon-add" aria-hidden="true"></span>添加节点</button>
       <button type="button" class="wk-btn ghost sm" id="bp-save-skill" title="将当前蓝图节点脉络保存为可复用的 Skill"><span class="codicon codicon-extensions" aria-hidden="true"></span>存为 Skill</button>

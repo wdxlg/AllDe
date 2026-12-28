@@ -1643,6 +1643,11 @@ window.mountBlueprint = function (api) {
     const fp = project?.proposals?.[0];
     void send('proposalReject', fp ? { proposalId: fp.id } : {});
   };
+  if (ui('auto-approve')) {
+    ui('auto-approve').onchange = () => {
+      void send('setAutoApprove', { enabled: Boolean(ui('auto-approve').checked) });
+    };
+  }
   if (ui('save-skill')) {
     ui('save-skill').onclick = async () => {
       const res = await send('exportSkill');
@@ -2358,6 +2363,10 @@ window.mountBlueprint = function (api) {
     ].filter(Boolean).join('\n');
 
     ui('prop-reject').hidden = !hasProposals;
+    if (ui('auto-approve')) {
+      const wantAuto = Boolean(project.autoApproveProposals);
+      if (ui('auto-approve').checked !== wantAuto) ui('auto-approve').checked = wantAuto;
+    }
     const hasPaused = !isRun && nodes().some(n => !n.skipped && n.state === 'paused');
     const stopBtn = ui('stop-all');
     stopBtn.hidden = !isRun && !hasPaused;
