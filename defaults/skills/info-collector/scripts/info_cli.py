@@ -281,8 +281,12 @@ def record_login_state(
     }
     if inst:
         rec["instance"] = inst
+        if same_binding and existing.get("instance_id"):
+            rec["instance_id"] = existing["instance_id"]
     if node:
         rec["node"] = node
+    if same_binding and existing.get("detected_by"):
+        rec["detected_by"] = existing["detected_by"]
     if eff_account:
         rec["account"] = eff_account
     if eff_note:
@@ -1077,6 +1081,15 @@ def cmd_parse(args: argparse.Namespace) -> int:
         if login_state:
             result["loginState"] = login_state
         if blocked == "login_required":
+            if login_state and login_state.get("status") != "expired" and login_state.get("mode") != "isolated":
+                login_state = record_login_state(
+                    p,
+                    login_state,
+                    site=login_state.get("site") or site_for_target(p),
+                    tool=login_state.get("tool") or DEFAULT_BROWSER_TOOL,
+                    status="expired",
+                )
+                result["loginState"] = login_state
             inst = (login_state or {}).get("instance", "")
             relogin = f"python info_cli.py login --platform {p}" + (f' --instance "{inst}"' if inst else "")
             result["reloginCmd"] = relogin
@@ -1091,6 +1104,16 @@ def cmd_parse(args: argparse.Namespace) -> int:
         result["hint"] = "未解析到结果，可能是纯前端渲染未完成，可先 scroll 后再 read。"
     else:
         result["status"] = "ok"
+        login_state = find_login_state(load_config(), target=p)
+        if login_state and login_state.get("status") != "logged_in" and login_state.get("mode") != "isolated":
+            login_state = record_login_state(
+                p,
+                login_state,
+                site=login_state.get("site") or site_for_target(p),
+                tool=login_state.get("tool") or DEFAULT_BROWSER_TOOL,
+                status="logged_in",
+            )
+            result["loginState"] = login_state
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0 if result["status"] == "ok" else 1
 

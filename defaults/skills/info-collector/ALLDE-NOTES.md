@@ -20,6 +20,7 @@
 7. **正文去噪**：静态提取剔除脚本/样式/导航/页脚并优先取 `<article>` / `<main>`。
 8. **跨对话实例绑定**：默认绑定模型助手「视频」实例（`mode="instance"`、`instance="视频"`、`open_in_editor=true`），所有交接指令自动携带这些参数，确保换新对话也能直接复用已保存的平台账号；新增 `config` 子命令将绑定配置持久化到 `%ALLDE_DATA_ROOT%/info-collector/config.json`，并支持 `login --platform a,b,c / all` 批量在主编辑区打开登录页。
 9. **分站点登录态归属台账（跨 AI 共享）**：在 `config.json` 新增 `login_states` 映射表，按平台或网站域名持久化记录承载登录态的工具（`tool`，默认 `visible_browser`）、浏览器模式（`mode`）、模型助手实例（`instance`）或节点（`node`）、主区打开偏好、账号备注与登录状态（不存 Cookie/密码）；`login` 支持 `--url` 并在交接时自动写入归属、`search` 与 `fetch --browser` 按目标平台/域名自动命中对应实例并在 `handoff` 中输出 `loginState`、`parse` 在 `login_required` 时回显对应实例与 `reloginCmd`；新增 `auth`（别名 `sessions`）子命令（`list`/`get`/`set`/`confirm`/`expire`/`remove`）并在 `doctor` 中展示完整归属台账，确保任一 AI 对话都能准确复用指定模型助手实例。
+10. **AllDe 浏览器层自动检测与跨 AI 联动**：`visible_browser` 在打开模型助手实例、导航同步 Cookie 与关闭标签页时，自动检测各平台及访问站点的有效登录 Cookie（仅内存判定、绝不落盘 Cookie 值）并自动写入共享 `login_states`；其他 AI 直接调用 `visible_browser(open)` 未指定 `mode`/`instance` 时也会自动复用该站点已记录的模型助手实例；`info_cli.py parse` 在解析成功/遇到 `login_required` 时自动同步 `logged_in` / `expired` 状态。
 
 ## 依赖与限制
 

@@ -9,8 +9,8 @@ description: 全网热点聚合、特定平台（Bilibili/抖音/快手/小红�
 - **只读合规边界**：仅访问公开热榜与公开搜索结果，不绕过付费墙或私密权限，不读取、不外传任何 Cookie。
 - **绝不启动外部浏览器窗口**：脚本只用 Python 标准库，**不会**在用户桌面上拉起 Edge / Chrome 等窗口。社交平台页面一律交给 AllDe 内置可视浏览器（`visible_browser` 工具）打开。
 - **按站点记录并跨 AI 复用登录态归属**：本技能在 `config.json` 的 `login_states` 中持久化记录**每个平台/网站对应的登录态归属**（承载工具 `tool`、浏览器模式 `mode`、具体模型助手实例 `instance` 或代理节点 `node`、是否在主区打开 `open_in_editor`、可选账号标签 `account` 与状态 `status`；绝不记录 Cookie/密码）。未单独记录的站点回退到全局默认绑定（初始为 `mode="instance"`、`instance="视频"`、`open_in_editor=true`）。
-  - **登录时自动登记**：当用户要求用某个模型助手实例（或默认浏览器/指定节点）登录某平台或网站时，运行 `login --platform <平台> --instance "<实例名>"`（或 `--url <网址>`），脚本会自动把该站点与对应工具/实例的绑定写入 `login_states`；用户完成登录后运行 `auth confirm` 确认（若未通过 `login` 而直接用 `visible_browser` 登录，也请运行 `auth set` 登记）。
-  - **跨对话/其他 AI 必须复用**：`search` / `fetch --browser` 会自动按目标平台或域名命中 `login_states` 并在 `steps` 与 `loginState` 中返回精确参数；其他 AI 也可先跑 `auth list` / `auth get` 查询，**必须严格按返回的 `tool` / `mode` / `instance`（或 `node`）/ `open_in_editor` 调用 `visible_browser`**，严禁省略参数退回 `default` 或误用其他实例。
+  - **自动感知 + 登录时登记**：AllDe 内置可视浏览器（`visible_browser`）在模型助手实例中检测到有效站点登录 Cookie 时，会**自动**把该平台/域名对应的工具与实例写入 `login_states`（`status="logged_in"`，仅记归属不存 Cookie 值）；通过 `info_cli.py login --platform <平台> --instance "<实例名>"`（或 `--url <网址>`）也会立即登记，且后续 `parse` 成功拿到结果会自动转正为 `logged_in`、遇 `login_required` 会自动标为 `expired`。
+  - **跨对话/其他 AI 自动复用**：`search` / `fetch --browser` 会自动按目标平台或域名命中 `login_states` 并在 `steps` 与 `loginState` 中返回精确参数；其他 AI 即使直接调用 `visible_browser(action="open", url=...)` 且未指定 `mode`/`instance`，AllDe 也会自动复用该站点已记录的模型助手实例。
 - **不自动登录、不自动安装依赖**：登录由用户本人在 AllDe 内置可视浏览器面板里扫码完成；脚本不安装任何依赖。
 - 脚本只把配置写到自己的运行目录（见下），不修改项目文件、不启停其他进程。
 
