@@ -1845,7 +1845,7 @@ export function createBlueprint({
 
   function scheduleAutoNodes(targetProj = current) {
     if (disposed || !targetProj || pausedProjects.has(targetProj.id)) return;
-    if (targetProj.proposals?.length || targetProj.review) return;
+    // 待确认的新方案节点已由下方 n.proposed 拦截；已有确认节点在依赖完成后始终自动向后推进。
     for (const n of targetProj.nodes) {
       if (pausedProjects.has(targetProj.id) || isNodeBusy(n.id) || n.skipped || n.proposed || n.state !== 'ready' || !readyIn(targetProj, n)) continue;
       void startNodeViaChat(targetProj, n, { prompt: emptyPromptForNode(targetProj, n) || n.task }).catch(err => {
