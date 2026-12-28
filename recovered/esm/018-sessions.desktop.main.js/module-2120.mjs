@@ -293,21 +293,18 @@ var ChatQuestionCarouselPart = class extends Disposable {
       if (detail.source === this || this._isEditingSubmitted) {
         return;
       }
-      if (this.carousel.data) {
-        this._answers.clear();
-        for (const [k, v] of Object.entries(this.carousel.data)) {
-          this._answers.set(k, v);
-        }
-      }
-      if (this.carousel.isUsed) {
-        this.hideAndShowSummary();
-      }
+      this._syncExternalResolution();
     }));
     if (carousel.isUsed) {
       this._isSkipped = true;
       this.domNode.classList.add("chat-question-carousel-used");
       this.renderSummary();
       return;
+    }
+    if (carousel.completion?.p) {
+      void Promise.resolve(carousel.completion.p).then(() => {
+        this._syncExternalResolution();
+      }).catch(() => {});
     }
     this._mountInteractiveCarousel();
   }
@@ -551,6 +548,18 @@ var ChatQuestionCarouselPart = class extends Disposable {
       this._accessibilityService.alert(alertMessage);
     }
   }
+  _syncExternalResolution() {
+    if (this._store.isDisposed || this._isEditingSubmitted || !this.carousel.isUsed) {
+      return;
+    }
+    this._answers.clear();
+    if (this.carousel.data && typeof this.carousel.data === "object") {
+      for (const [k, v] of Object.entries(this.carousel.data)) {
+        this._answers.set(k, v);
+      }
+    }
+    this.hideAndShowSummary();
+  }
   /**
    * Hides the carousel UI and shows a summary of answers.
    */
@@ -643,6 +652,11 @@ var ChatQuestionCarouselPart = class extends Disposable {
       this._answers.set(key3, value2);
     }
     this.hideAndShowSummary();
+    try {
+      getWindow(this.domNode).dispatchEvent(new CustomEvent("oc-question-carousel-sync", {
+        detail: { carousel: this.carousel, resolveId: this.carousel.resolveId, source: this }
+      }));
+    } catch {}
     return true;
   }
   /**
@@ -662,6 +676,11 @@ var ChatQuestionCarouselPart = class extends Disposable {
     clearNode(this.domNode);
     this.renderTerminalStateMessage();
     this._onDidChangeHeight.fire();
+    try {
+      getWindow(this.domNode).dispatchEvent(new CustomEvent("oc-question-carousel-sync", {
+        detail: { carousel: this.carousel, resolveId: this.carousel.resolveId, source: this }
+      }));
+    } catch {}
     return true;
   }
   /**

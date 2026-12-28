@@ -2066,10 +2066,22 @@ CommandsRegistry.registerCommand("allde.chat.resolveConfirmation", async (access
       try { chatService.notifyQuestionCarouselAnswer(entry.request.id, carousel.resolveId, answersRecord); } catch {}
     }
     const cKey = carousel.resolveId ?? `${entry.request?.id ?? ""}_${entry.index}`;
+    const syncWins = new Set();
+    if (typeof mainWindow !== "undefined" && mainWindow) syncWins.add(mainWindow);
     for (const w of widgetService.getAllWidgets?.() ?? []) {
+      const win = w?.domNode?.ownerDocument?.defaultView;
+      if (win) syncWins.add(win);
       if (w?.viewModel?.sessionResource?.toString?.() === args.sessionResource) {
         try { w.input?.clearQuestionCarousel?.(void 0, cKey); } catch {}
       }
+    }
+    for (const win of syncWins) {
+      try {
+        const EvCtor = win.CustomEvent || CustomEvent;
+        win.dispatchEvent(new EvCtor("oc-question-carousel-sync", {
+          detail: { carousel, resolveId: carousel.resolveId, source: "resolveConfirmation" }
+        }));
+      } catch {}
     }
     flushStateColors();
     return true;
@@ -2078,6 +2090,7 @@ CommandsRegistry.registerCommand("allde.chat.resolveConfirmation", async (access
     if (allow) await entry.part.accept(true);
     else if (typeof entry.part.reject === "function") await entry.part.reject();
     else return false;
+    flushStateColors();
     return true;
   }
   const custom = entry.kind === "tool" && Array.isArray(entry.state.confirmationMessages?.customOptions) ? entry.state.confirmationMessages.customOptions : [];
@@ -2085,6 +2098,7 @@ CommandsRegistry.registerCommand("allde.chat.resolveConfirmation", async (access
     const opt = custom.find((o) => String(o?.id ?? "") === args.option);
     if (!opt) return false;
     entry.state.confirm({ type: 4 /* UserAction */, selectedButton: opt.id, selectedButtonKind: opt.kind });
+    flushStateColors();
     return true;
   }
   if (entry.kind === "tool" && allow && custom.length) return false;

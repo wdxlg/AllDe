@@ -7541,6 +7541,24 @@
     }
   }
 
+  function askItemSig(item) {
+    if (!item) return '';
+    const qPart = Array.isArray(item.questions)
+      ? item.questions.map(q => `${q.id || ''}:${q.title || q.question || ''}:${Array.isArray(q.options) ? q.options.length : 0}`).join('|')
+      : '';
+    const optPart = Array.isArray(item.options) ? item.options.map(o => `${o.id || ''}:${o.label || ''}`).join('|') : '';
+    return [
+      item.kind || '',
+      item.id || item.interactionId || item.proposalId || '',
+      item.title || '',
+      item.message || '',
+      item.text || '',
+      item.canAlwaysAllow ? '1' : '0',
+      qPart,
+      optPart
+    ].join('::');
+  }
+
   function openNodeAskPopover(opts) {
     ensureNodeAskStyles();
     closeNodeAskPopover();
@@ -7579,6 +7597,7 @@
     }, 0);
     activeAskPop = {
       el: pop,
+      sig: askItemSig(item),
       cleanup: () => {
         document.removeEventListener('pointerdown', onDocDown, true);
         document.removeEventListener('keydown', onDocKey, true);
@@ -7593,23 +7612,7 @@
     let lastPosMap = {};
     let topZ = 35;
 
-    function sigOf(item) {
-      if (!item) return '';
-      const qPart = Array.isArray(item.questions)
-        ? item.questions.map(q => `${q.id || ''}:${q.title || q.question || ''}:${Array.isArray(q.options) ? q.options.length : 0}`).join('|')
-        : '';
-      const optPart = Array.isArray(item.options) ? item.options.map(o => `${o.id || ''}:${o.label || ''}`).join('|') : '';
-      return [
-        item.kind || '',
-        item.id || item.interactionId || item.proposalId || '',
-        item.title || '',
-        item.message || '',
-        item.text || '',
-        item.canAlwaysAllow ? '1' : '0',
-        qPart,
-        optPart
-      ].join('::');
-    }
+    const sigOf = askItemSig;
 
     function place(elNode, p) {
       if (!elNode || !p) return;
@@ -7623,6 +7626,7 @@
       lastPosMap = posMap || {};
       if (!layerEl) return;
       const activeIds = new Set();
+      const activeSigs = new Set();
       for (const it of lastItems) {
         const nodeId = it?.nodeId;
         const dockOpts = it?.dockOpts;
@@ -7630,6 +7634,7 @@
         if (!nodeId || !dockOpts?.item || !p) continue;
         activeIds.add(nodeId);
         const sig = sigOf(dockOpts.item);
+        if (sig) activeSigs.add(sig);
         if (collapsedSigs.get(nodeId) === sig) {
           const existing = entries.get(nodeId);
           if (existing) { existing.el.remove(); entries.delete(nodeId); }
@@ -7672,6 +7677,9 @@
       }
       for (const nodeId of [...collapsedSigs.keys()]) {
         if (!activeIds.has(nodeId)) collapsedSigs.delete(nodeId);
+      }
+      if (activeAskPop?.sig && !activeSigs.has(activeAskPop.sig)) {
+        closeNodeAskPopover();
       }
     }
 

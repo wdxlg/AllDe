@@ -274,25 +274,29 @@ async function ensureBlueprintNodeSession(services, spec) {
       const reqs = m.getRequests();
       const lastReq = reqs.length ? reqs[reqs.length - 1] : void 0;
       const lastResp = lastReq?.response;
-      const hasLiveWait = Boolean(lastResp && !lastResp.isComplete && (
-        lastResp.isPendingConfirmation?.get?.() ||
-        (Array.isArray(lastResp.response?.value) && lastResp.response.value.some((p) => {
-          if (!p) return false;
-          if (p.kind === "questionCarousel" || p.kind === "confirmation" || p.kind === "planReview") return !p.isUsed;
-          if (p.kind === "elicitation2" || p.kind === "elicitation") return p.state?.get?.() === "pending";
-          if (p.kind === "toolInvocation") {
+      const pendingTokens = [];
+      if (lastResp && !lastResp.isComplete && Array.isArray(lastResp.response?.value)) {
+        lastResp.response.value.forEach((p, idx) => {
+          if (!p) return;
+          if ((p.kind === "questionCarousel" || p.kind === "confirmation" || p.kind === "planReview") && !p.isUsed) {
+            pendingTokens.push(`${p.kind}:${p.resolveId || p.id || idx}`);
+          } else if ((p.kind === "elicitation2" || p.kind === "elicitation") && p.state?.get?.() === "pending") {
+            pendingTokens.push(`${p.kind}:${p.id || idx}`);
+          } else if (p.kind === "toolInvocation") {
             const st = p.state?.get?.()?.type;
-            return st === 1 || st === 3 || st === 6;
+            if (st === 1 || st === 3 || st === 6) pendingTokens.push(`tool:${p.toolCallId || idx}:${st}`);
           }
-          return false;
-        }))
+        });
+      }
+      const hasLiveWait = Boolean(lastResp && !lastResp.isComplete && (
+        lastResp.isPendingConfirmation?.get?.() || pendingTokens.length > 0
       ));
       const needsInput = !!m.requestNeedsInput.get() || hasLiveWait;
       const requestCount = reqs.length;
       const currentModel = describeBlueprintNodeModel(entry, modelsService);
       const justCompleted = entry.wasInProgress && !inProgress;
       entry.wasInProgress = inProgress;
-      const sig = JSON.stringify([inProgress, needsInput, requestCount, currentModel?.vendor || "", currentModel?.id || ""]);
+      const sig = JSON.stringify([inProgress, needsInput, pendingTokens.join(","), requestCount, currentModel?.vendor || "", currentModel?.id || ""]);
       if (sig === entry.lastStateSig && !forceExport && !justCompleted) return;
       entry.lastStateSig = sig;
       let exportedData;
