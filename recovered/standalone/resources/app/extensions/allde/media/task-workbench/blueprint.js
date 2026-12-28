@@ -62,6 +62,15 @@ window.mountBlueprint = function (api) {
       return dep?.skipped ? ready(dep, visited) : dep?.state === 'done';
     });
   };
+  const prerequisitesOf = n => {
+    if (!n) return [];
+    const ids = new Set(n.deps || []);
+    for (const id of ids) {
+      const dep = find(id);
+      if (dep?.skipped) for (const d of (dep.deps || [])) ids.add(d);
+    }
+    return [...ids].map(find).filter(x => x && !x.skipped);
+  };
   const fmt = s => String(s || '').replace(/\s+/g, ' ').trim();
   const baseName = p => {
     const s = String(p || '').replace(/[\\/]+$/, '');
@@ -260,6 +269,11 @@ window.mountBlueprint = function (api) {
     else if (s === 'confirm' || s === 'review') text = '等待授权确认';
     else if (s === 'proposed') text = '待确认分工节点';
     else if (s === 'done') text = ownViz.length ? `已完成 · ${ownViz.length} 个可视化产物` : (n.files?.length ? `已完成 · 产出 ${n.files.length} 个文件` : '已完成');
+    else if (s === 'wait') {
+      const pre = prerequisitesOf(n);
+      const doneCnt = pre.filter(x => x.state === 'done').length;
+      text = pre.length > 1 ? `等待前置完成 (${doneCnt}/${pre.length})` : '等待前置';
+    }
     else text = status[s] || '待命中';
     return {
       text,
@@ -1145,6 +1159,12 @@ window.mountBlueprint = function (api) {
       return out;
     },
     keepSelectedOnClick: true,
+    hidePeerPorts: true,
+    multiInput: true,
+    portTips: {
+      in: '入接口（可接多个）：连进来的全部前置节点完成后，本节点才开始；拖到上游节点添加前置，点击管理前置',
+      out: '出接口（可接多个）：本节点完成后，下游节点才开始；拖到下游节点连线，点击或拖到空白新建下游'
+    },
     toast: (msg, isErr) => toast(msg, isErr),
     getRichHost: () => richHost,
     getVisualArtifacts() {

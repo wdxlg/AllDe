@@ -572,7 +572,7 @@
         left: '协作：拖到另一节点建立双向协作连线',
         right: '协作：拖到另一节点建立双向协作连线'
       };
-      const sides = ['in', 'out', 'left', 'right'];
+      const sides = ports.hidePeer ? ['in', 'out'] : ['in', 'out', 'left', 'right'];
       for (const side of sides) {
         const at = portXY({ x: 0, y: 0, h: height, c: collapsed }, side);
         const isDisabled = Boolean(ports[side + 'Disabled']);
@@ -2394,7 +2394,7 @@
       let from = id;
       let type = side === 'out' ? 'manage' : side === 'in' ? 'manage-up' : 'peer';
       let lift = null;
-      if (side === 'in') {
+      if (side === 'in' && !adapter.multiInput) {
         const up = (adapter.getEdges?.() || []).filter(e => e.type === 'manage' && e.to === id);
         if (up.length) {
           const lastUp = up[up.length - 1];
@@ -3542,6 +3542,8 @@
             return ab;
           })(),
           ports: {
+            hidePeer: Boolean(adapter.hidePeerPorts || n.hidePeerPorts),
+            tips: adapter.portTips || n.portTips || undefined,
             inLinked: edges.some(e => e.type === 'manage' && e.to === n.id),
             outLinked: edges.some(e => e.type === 'manage' && e.from === n.id),
             leftLinked: edges.some(e => e.type === 'peer' && (e.from === n.id || e.to === n.id)),

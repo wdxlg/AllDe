@@ -3025,11 +3025,32 @@ export function createBlueprint({
       return;
     }
     if (op === 'dependencies') {
+      const proposed = new Map(current.nodes.map(n => [n.id, [...(n.deps || [])]]));
       for (const n of current.nodes) {
         if (!changed.has(n.id)) continue;
         const deps = input.deps?.[n.id];
         must(!active.has(n.id) && Array.isArray(deps) && deps.every(id => id !== n.id && find(id)), '无效的前置依赖。');
-        const uniq = [...new Set(deps)];
+        proposed.set(n.id, [...new Set(deps)]);
+      }
+      // DAG 环路检测：出入接口可接无限个，但不能形成循环依赖导致互相死锁
+      const color = new Map();
+      const hasCycle = id => {
+        const st = color.get(id) || 0;
+        if (st === 1) return true;
+        if (st === 2) return false;
+        color.set(id, 1);
+        for (const depId of (proposed.get(id) || [])) {
+          if (hasCycle(depId)) return true;
+        }
+        color.set(id, 2);
+        return false;
+      };
+      for (const id of changed) {
+        must(!hasCycle(id), '不能形成循环依赖。');
+      }
+      for (const n of current.nodes) {
+        if (!changed.has(n.id)) continue;
+        const uniq = proposed.get(n.id) || [];
         n.deps = uniq;
         n.parent = uniq[0] || null;
       }
