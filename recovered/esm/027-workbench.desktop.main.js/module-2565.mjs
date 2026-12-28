@@ -591,14 +591,24 @@ function mountBlueprintEditor(accessor, webview, mountOpts) {
     if (widget.listContainer) inputResize.observe(widget.listContainer);
     const syncHostVisibility = () => {
       if (store.isDisposed) return;
+      const wasVisible = visible;
       const show = wantVisible && isWebviewVisible();
       visible = show;
       if (show) {
         host.style.display = "block";
         host.style.pointerEvents = lastModalBlocked ? "none" : "auto";
         widget.setVisible(true);
-        lastFitW = lastFitH = 0;
-        scheduleFit();
+        if (host.clientWidth && host.clientHeight) {
+          if (!wasVisible && host.clientWidth === lastFitW && host.clientHeight === lastFitH && active === lastFitDraft && (host.dataset.slot || "") === lastFitSlot) {
+            widget.layout(host.clientHeight, host.clientWidth);
+            host.style.removeProperty("visibility");
+          } else {
+            fitInput();
+          }
+        } else {
+          lastFitW = lastFitH = 0;
+          scheduleFit();
+        }
       } else {
         host.style.display = "none";
         host.style.pointerEvents = "none";
@@ -616,10 +626,6 @@ function mountBlueprintEditor(accessor, webview, mountOpts) {
       wantVisible = false;
       visible = false;
       focusAfterBind = false;
-      lastFitW = lastFitH = 0;
-      lastFitDraft = null;
-      lastFitSlot = "";
-      if (active) active.bound = false;
       widget.setVisible(false);
       host.style.display = "none";
       host.style.pointerEvents = "none";
@@ -678,7 +684,6 @@ function mountBlueprintEditor(accessor, webview, mountOpts) {
       if (isNode && active && active.slot === "node" && active.key === key && active.bound
         && active.ref === blueprintNodeSessions.get(key)?.ref
         && widget.viewModel?.model === active.ref.object
-        && !spec.focus
         && active.placeholder === nextPlaceholder
         && (!isCollabPanel || active.pinnedSig === nextPinnedSig)
         && (!root || active.nodeEntry?.root === root)
@@ -686,8 +691,10 @@ function mountBlueprintEditor(accessor, webview, mountOpts) {
         && (!model?.vendor || !model?.id || active.nodeEntry?.modelKey === model.vendor + ":" + model.id)
         && (spec.emptyPrompt === void 0 || active.nodeEntry?.emptyPrompt === spec.emptyPrompt)
         && (spec.canStartEmpty === void 0 || active.nodeEntry?.canStartEmpty === !!spec.canStartEmpty)) {
+        const wasVisible = visible;
         wantVisible = true;
         lastModalBlocked = !!spec.modalBlocked;
+        if (spec.focus) focusAfterBind = true;
         const paneVisible = isWebviewVisible();
         Object.assign(host.style, {
           display: paneVisible ? "block" : "none",
@@ -701,8 +708,12 @@ function mountBlueprintEditor(accessor, webview, mountOpts) {
         host.dataset.slot = "node";
         visible = paneVisible;
         widget.setVisible(paneVisible);
-        if (host.clientWidth && host.clientHeight) fitInput();
-        else scheduleFit();
+        if (host.clientWidth && host.clientHeight) {
+          if (!wasVisible && paneVisible && host.clientWidth === lastFitW && host.clientHeight === lastFitH && active === lastFitDraft && (host.dataset.slot || "") === lastFitSlot) {
+            widget.layout(host.clientHeight, host.clientWidth);
+          }
+          fitInput();
+        } else scheduleFit();
         if (wantVisible && !paneVisible) win.requestAnimationFrame(syncHostVisibility);
         return active.resource;
       }

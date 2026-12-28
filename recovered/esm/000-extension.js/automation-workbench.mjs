@@ -2644,7 +2644,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
         const pk=typeof input?.panelKey==='string'&&input.panelKey?input.panelKey:'allde.collaboration';
         if(!bridge.collabChat)return {ok:false,reason:'Chat 尚未就绪'};
         if(!id||!input?.box){
-          collabSlotMemo.delete(pk);
+          if(!id)collabSlotMemo.delete(pk);
           await bridge.collabChat.layout({panelKey:pk});
           return {ok:true};
         }
@@ -2654,9 +2654,9 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
         const slotPlaceholder=collabSessionPlaceholder(id,ch);
         const slotPinnedMentions=collabPinnedMentions(id,ch);
         const slotPinnedSig=slotPinnedMentions.join('\u0000');
-        if(memo&&memo.key===key&&!input.focus&&memo.placeholder===slotPlaceholder&&memo.pinnedSig===slotPinnedSig&&Date.now()-memo.at<5000&&bridge.collabChat.geometry){
-          const fast=await bridge.collabChat.geometry({panelKey:pk,key,box:input.box,modalBlocked:input.modalBlocked===true,placeholder:memo.placeholder,pinnedMentions:slotPinnedMentions});
-          if(fast)return {ok:true};
+        if(memo&&memo.key===key&&memo.placeholder===slotPlaceholder&&memo.pinnedSig===slotPinnedSig&&bridge.collabChat.geometry){
+          const fast=await bridge.collabChat.geometry({panelKey:pk,key,box:input.box,modalBlocked:input.modalBlocked===true,focus:input.focus===true,placeholder:memo.placeholder,pinnedMentions:slotPinnedMentions});
+          if(fast){memo.at=Date.now();return {ok:true};}
         }
         const team=teamLoad(id);
         const keep=[`collab:${id}:group`,...(team.threads||[]).map(t=>`collab:${id}:t:${t.id}`),...teamAgents(id,team).map(a=>`collab:${id}:dm:${a.id}`),...(team.subagents||[]).map(s=>`collab:${id}:sub:${s.id}`)];

@@ -127,7 +127,8 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
   }
   window.addEventListener('focus',syncCollabViewState);
   window.addEventListener('blur',syncCollabViewState);
-  document.addEventListener('visibilitychange',()=>{syncCollabViewState();syncChatSlot(true);});
+  // collab-slot-keepalive-20261228: 切出编辑器标签页时不再主动销毁 ChatWidget 槽位，交由工作台 syncHostVisibility 零延迟同步显隐；切回时仅做轻量对齐/兜底认领
+  document.addEventListener('visibilitychange',()=>{syncCollabViewState();if(!document.hidden){lastSlotKey=undefined;syncChatSlot(true);}});
   function syncStandaloneHead(){
     if(!standalone)return;
     const h1=document.querySelector('.tc-head h1');
@@ -2291,6 +2292,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     cancelAnimationFrame(slotFrame);
     const measure=()=>{
       slotFrame=undefined;
+      if(document.hidden)return;
       const slot=$('tc-chat-slot');
       const chatPane=document.querySelector('#page-chat .tc-chat');
       const wantSlot=Boolean(data&&page==='chat'&&!document.hidden&&slot&&chatPane&&!$('page-chat').hidden&&!noConvNow());
