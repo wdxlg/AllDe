@@ -365,7 +365,7 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
       sharing?.dispose();
       rec.idle?.dispose();
       void driver.disposeSession(sid).catch(() => {});
-      if (rec.proxyLease) void commandService.executeCommand('_allde.releaseProxyLease', rec.proxyLease, rec.cachedCookies).catch(() => {});
+      if (rec.proxyLease) void commandService.executeCommand('_allde.releaseProxyLease', rec.proxyLease, rec.cachedCookies, input.id).catch(() => {});
       rec.companion?.dispose();
     };
     input.onWillDispose(forget);
@@ -526,7 +526,7 @@ CommandsRegistry.registerCommand('_allde.visibleBrowser', async (accessor, sessi
           const latest = await views.exportSessionCookies(r.input.id).catch(() => null);
           if (Array.isArray(latest) && latest.length) r.cachedCookies = latest;
         }
-        if (r.proxyLease && r.cachedCookies) exportedByLease.push({lease: r.proxyLease, cookies: r.cachedCookies});
+        if (r.proxyLease && r.cachedCookies) exportedByLease.push({lease: r.proxyLease, cookies: r.cachedCookies, pageId: r.input.id});
         closedIds.push(r.input.id);
         try { r.input.dispose(); } catch {}
       }
