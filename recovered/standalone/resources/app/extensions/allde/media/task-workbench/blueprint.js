@@ -391,19 +391,6 @@ window.mountBlueprint = function (api) {
     if (propFromNode && n.state === 'done') {
       return buildProposalAskBanner(n, propFromNode);
     }
-    if (n.proposed) return null;
-    if (!busy(n) && n.state === 'done' && n.followUpQuestion) {
-      const qText = fmt(n.followUpQuestion);
-      const item = { kind: 'followup', text: qText, fullText: n.followUpFull || qText };
-      return {
-        kind: 'followup',
-        badge: '询问',
-        text: qText,
-        tip: `${displayNameOf(n)} · 询问\n${qText}\n点击直接在此回复`,
-        onOpen: anchor => openBlueprintNodeAsk(n, item, anchor),
-        dockOpts: makeBlueprintAskOpts(n, item)
-      };
-    }
     return null;
   }
 

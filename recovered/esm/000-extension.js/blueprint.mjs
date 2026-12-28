@@ -1630,11 +1630,9 @@ export function createBlueprint({
   const displayNodeFor = p => ({ chat, lastAnswer, pendingKind, versions, ...item }) => {
     const mem = item.collabMemberId ? resolveCollabMember(item.collabMemberId) : null;
     const role = item.roleId ? resolveRole(item.roleId) : null;
-    const followUpQuestion = (!item.skipped && item.state === 'done' && !item.needsInput) ? extractFollowUpQuestion(lastAnswer) : '';
     return {
       ...item,
       summary: item.summary || extractSummaryText(lastAnswer || ''),
-      ...(followUpQuestion ? { followUpQuestion, followUpFull: text(lastAnswer || '', 1200) } : {}),
       enabled: !item.skipped,
       permission: chat?.permissions?.mode,
       roleName: role?.name || '',
@@ -3674,8 +3672,9 @@ export function createBlueprint({
         ...(typeof input.option === 'string' ? { option: input.option } : {})
       });
       if (ok) {
+        n.needsInput = false;
+        n.pendingKind = '';
         pendingConfirmByNodeId.delete(n.id);
-        refreshNodePendingConfirmations(current, n, sessionResource);
         publish(false);
       }
       return { ...snapshot(), resolved: Boolean(ok) };

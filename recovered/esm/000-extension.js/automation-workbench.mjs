@@ -661,24 +661,6 @@ export function registerAutomationWorkbench(context,bridge,output){
     const allPend=[...brokerPend,...nativePend,...fallbackPend];
     const pendingInteractions=!chFilter?allPend:allPend.filter(p=>p.channel===chFilter||(isSubStandalone&&subTarget?.channel&&p.channel===subTarget.channel));
     const memberFollowUps={};
-    {
-      const lastByCh=new Map();
-      for(const m of value.chat||[]){
-        if(!m||m.kind==='stream'||m.fold||m.from==='system')continue;
-        const chKey=String(m.channel||'group');
-        if(chKey.startsWith('sub:'))continue;
-        lastByCh.set(chKey,m);
-      }
-      for(const [chKey,lastMsg] of lastByCh.entries()){
-        if(!lastMsg||lastMsg.from==='user'||!lastMsg.from)continue;
-        const q=extractCollabFollowUpQuestion(lastMsg.text);
-        if(!q)continue;
-        const mid=String(lastMsg.from);
-        if(!memberFollowUps[mid]){
-          memberFollowUps[mid]={channel:chKey,memberId:mid,memberName:String(lastMsg.name||''),text:q,fullText:String(lastMsg.text||'').slice(0,1200),time:lastMsg.time||''};
-        }
-      }
-    }
     const threadsOut=!chFilter?(value.threads||[]):(chFilter.startsWith('t:')?(value.threads||[]).filter(t=>'t:'+t.id===chFilter):[]);
     const pinnedTargets={};
     for(const [pk,list] of pinnedTargetsByKey){if(pk.startsWith(id+'|'))pinnedTargets[pk.slice(id.length+1)]=[...list];}
@@ -2974,7 +2956,13 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
             ...(input.answers&&typeof input.answers==='object'?{answers:input.answers}:{}),
             ...(typeof input.option==='string'?{option:input.option}:{})
           });
-          if(ok&&input?.channel)collabNativePendingByKey.delete(id+'|'+String(input.channel));
+          if(ok&&input?.channel){
+            const chStr=String(input.channel);
+            collabNativePendingByKey.delete(id+'|'+chStr);
+            const rec=collabConvActivity.get(collabConvMapKey(id,chStr));
+            if(rec&&rec.status===COLLAB_ST_NEEDS_INPUT)rec.status=COLLAB_ST_IN_PROGRESS;
+            syncCollabSurfaceStatus();
+          }
           postAll();
           return {ok:Boolean(ok)};
         }

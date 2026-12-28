@@ -228,9 +228,6 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     const busy=data?.team?.busy;
     const match=pends.find(p=>p&&(p.memberId===m.id||p.memberId===m.memberId||p.channel==='dm:'+m.id||p.channel==='dm:'+m.memberId||(!p.memberId&&busyIs(busy,m)&&String(p.channel||'group')===String(busy?.channel||'group'))));
     if(match)return match;
-    const fups=data?.team?.memberFollowUps||{};
-    const f=fups[m.id]||fups[m.memberId]||null;
-    if(f&&f.text&&!busyIs(busy,m))return {kind:'followup',channel:f.channel||('dm:'+m.id),text:f.text,fullText:f.fullText||f.text,memberId:m.id,memberName:m.name};
     return null;
   }
   let collabAskDockMgr=null;
