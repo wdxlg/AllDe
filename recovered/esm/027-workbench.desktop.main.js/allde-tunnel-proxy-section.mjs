@@ -408,8 +408,8 @@ var AllDeTunnelProxySection = class extends Disposable {
     append(sourceHead, $("h4", void 0, "节点源"));
     this.sourceCount = append(sourceHead, $("span.oc-tp-count-badge"));
     append(sourceHead, $("span.oc-tp-grow"));
-    this.arenaImportButton = this._register(new Button(sourceHead, { ...defaultButtonStyles, supportIcons: true, secondary: true, title: "一键读取并同步 Arena 模型助手代理池中的节点源（只读，不修改模型助手配置）" }));
-    this.arenaImportButton.label = `$(${Codicon.cloudDownload.id}) 获取模型助手节点源`;
+    this.arenaImportButton = this._register(new Button(sourceHead, { ...defaultButtonStyles, supportIcons: true, secondary: true, title: "一键按 Arena 模型助手中的各个节点源分别获取并同步（只读，不修改模型助手配置）" }));
+    this.arenaImportButton.label = `$(${Codicon.cloudDownload.id}) 获取`;
     this._register(this.arenaImportButton.onDidClick(() => void this.importArenaSources()));
     this.importToggleButton = this._register(new Button(sourceHead, { ...defaultButtonStyles, supportIcons: true, secondary: true, title: "导入订阅链接、分享链接 / Clash YAML、HTTP / HTTPS / SOCKS5 代理，或读取 v2rayN / Clash 目录" }));
     this.importToggleButton.label = `$(${Codicon.add.id}) 添加`;
@@ -661,7 +661,7 @@ var AllDeTunnelProxySection = class extends Disposable {
     this.dirHelp.textContent = type === "v2rayn"
       ? "只读取 v2rayN 节点库，不修改该目录；之后点「更新」重新读取。"
       : type === "arena"
-        ? "自动读取 Arena 模型助手代理池（节点源.dpapi）中已启用的节点，不修改模型助手配置；之后点「更新」即可重新同步。"
+        ? "按 Arena 模型助手代理池（节点源.dpapi）中的各个已启用节点源分别获取，不修改模型助手配置；之后点「更新」可逐源重新同步。"
         : "只读取 Clash 配置里的 proxies，不执行规则、不修改该目录；之后点「更新」重新读取。";
     if (this.importDialog.open) this.focusImport();
   }
@@ -823,7 +823,7 @@ var AllDeTunnelProxySection = class extends Disposable {
       ? `$(${Codicon.loading.id}~spin) 测速中${progress?.total ? ` ${progress.done}/${progress.total}` : "…"}`
       : `$(${Codicon.pulse.id}) 测速`;
     this.importButton.label = busy && running === TUNNEL_PROXY_IMPORT && !this._importingArena ? `$(${Codicon.loading.id}~spin) 导入中…` : `$(${Codicon.cloudDownload.id}) 导入`;
-    if (this.arenaImportButton) this.arenaImportButton.label = busy && this._importingArena ? `$(${Codicon.loading.id}~spin) 同步中…` : `$(${Codicon.cloudDownload.id}) 获取模型助手节点源`;
+    if (this.arenaImportButton) this.arenaImportButton.label = busy && this._importingArena ? `$(${Codicon.loading.id}~spin) 获取中…` : `$(${Codicon.cloudDownload.id}) 获取`;
     if (this.updateAllButton) this.updateAllButton.label = busy && running === TUNNEL_PROXY_UPDATE_SOURCE ? `$(${Codicon.loading.id}~spin) 更新中…` : `$(sync) 更新节点源`;
     for (const button of this.table.querySelectorAll("button, input")) button.disabled = busy;
     for (const button of this.sourceList.querySelectorAll("button")) button.disabled = busy;

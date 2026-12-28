@@ -252,7 +252,11 @@ function probeProxyUploadBps(localProxyPort, timeoutMs = 2400) {
 function canonicalSourceKey(source) {
   if (!source || typeof source !== "object") return "";
   const kind = String(source.kind ?? "").trim();
-  if ((kind === "v2rayn" || kind === "clash" || kind === "arena") && source.directory) {
+  if (kind === "arena" && source.directory) {
+    const base = `arena:${path.resolve(String(source.directory)).toLowerCase()}`;
+    return source.arenaSourceId ? `${base}#${String(source.arenaSourceId).trim().toLowerCase()}` : base;
+  }
+  if ((kind === "v2rayn" || kind === "clash") && source.directory) {
     return `${kind}:${path.resolve(String(source.directory)).toLowerCase()}`;
   }
   if (kind === "subscription" && source.url) {
@@ -569,8 +573,8 @@ function arenaNodeToMihomo(node, finalName) {
   }, finalName);
 }
 
-/** 只读解密 Arena 模型助手代理池（节点源.dpapi，Windows DPAPI CurrentUser + ArenaCompanion.ProxyPool.v1）。 */
-export function readArenaProxyPool(customPath = "") {
+/** 只读解密 Arena 模型助手代理池（节点源.dpapi），按模型助手内各个节点源分别拆出（支持按 targetSourceId 单源刷新）。 */
+export function readArenaProxyPool(customPath = "", targetSourceId = "") {
   if (process.platform !== "win32") throw new Error("自动读取 Arena 模型助手加密节点源（DPAPI）目前仅支持 Windows。");
   const dpapiPath = discoverArenaProxyPool(customPath);
   let jsonText = "";
@@ -597,15 +601,19 @@ export function readArenaProxyPool(customPath = "") {
   let data;
   try { data = JSON.parse(jsonText); } catch { throw new Error("Arena 模型助手节点源内容解析失败（JSON 格式无效）。"); }
   const sources = Array.isArray(data?.Sources) ? data.Sources : [];
+  const originLabels = { subscription: "订阅", v2rayn: "v2rayN", clash: "Clash", http: "HTTP", https: "HTTPS", socks5: "SOCKS5", text: "手动" };
   const used = new Map();
-  const entries = [];
-  const seededDelays = {};
-  let skipped = 0;
-  let activeSources = 0;
+  const items = [];
+  let totalSkipped = 0;
+  const wantedId = String(targetSourceId ?? "").trim();
   for (const src of sources) {
-    if (src?.Enabled === false) continue;
+    const srcId = String(src?.Id ?? "").trim();
+    if (wantedId && srcId !== wantedId) continue;
+    if (!wantedId && src?.Enabled === false) continue;
     const nodes = Array.isArray(src?.Nodes) ? src.Nodes : [];
-    let srcAdded = 0;
+    const entries = [];
+    const seededDelays = {};
+    let skipped = 0;
     for (const item of nodes) {
       if (item?.Enabled === false) continue;
       const node = item?.Node ?? item;
@@ -616,29 +624,42 @@ export function readArenaProxyPool(customPath = "") {
       const entry = arenaNodeToMihomo(node, finalName);
       if (entry) {
         entries.push(entry);
-        srcAdded++;
         const delayMs = Number(item?.DelayMs);
         if (delayMs > 0 && delayMs < 5000) seededDelays[finalName] = { cloudflare: delayMs };
       } else {
         skipped++;
+        totalSkipped++;
       }
     }
-    if (srcAdded > 0) activeSources++;
+    if (!entries.length) continue;
+    const originType = String(src?.Type ?? "").trim().toLowerCase();
+    const originLabel = originLabels[originType] || originType || "节点源";
+    const detail = src?.Url ? safeUrlText(src.Url)
+      : src?.Directory ? String(src.Directory).trim()
+      : (src?.Host && Number(src?.Port) > 0) ? `${String(src.Host).trim()}:${Number(src.Port)}`
+      : `来自模型助手 · ${originLabel}`;
+    items.push({
+      arenaSourceId: srcId || crypto.createHash("sha1").update(String(src?.Name ?? "")).digest("hex").slice(0, 12),
+      name: String(src?.Name ?? "").trim() || `模型助手 · ${originLabel}`,
+      originType,
+      detail,
+      content: "proxies:\n" + entries.map((e) => `  - ${JSON.stringify(e)}`).join("\n") + "\n",
+      count: entries.length,
+      skipped,
+      seededDelays,
+      note: skipped ? `另有 ${skipped} 个节点的协议 / 传输暂不支持，未导入` : ""
+    });
   }
-  if (!entries.length) {
-    throw new Error(`Arena 模型助手代理池里没有可用的已启用节点（共 ${sources.length} 个来源${skipped ? `，${skipped} 个暂不支持` : ""}）。`);
+  if (!items.length) {
+    if (wantedId) throw new Error("模型助手中已找不到该节点源，或该来源当前没有已启用的可用节点。");
+    throw new Error(`Arena 模型助手代理池里没有可用的已启用节点（共 ${sources.length} 个来源${totalSkipped ? `，${totalSkipped} 个暂不支持` : ""}）。`);
   }
-  const noteParts = [`已同步模型助手 ${activeSources} 个来源`];
-  if (skipped) noteParts.push(`另有 ${skipped} 个节点暂不支持`);
   return {
     dpapiPath,
     directory: path.dirname(dpapiPath),
-    content: "proxies:\n" + entries.map((e) => `  - ${JSON.stringify(e)}`).join("\n") + "\n",
-    skipped,
-    activeSources,
+    items,
     totalSources: sources.length,
-    seededDelays,
-    note: noteParts.join("；")
+    skipped: totalSkipped
   };
 }
 
@@ -1060,7 +1081,7 @@ export class TunnelProxyManager {
         { id: "direct", name: "直连", detail: "不经过代理", kind: "direct", delays: delayOf(TUNNEL_PROXY_DIRECT) },
         ...nodes.map((n) => ({ id: "node:" + n.name, name: n.name, detail: n.type, kind: "node", sourceId: n.sourceId, delays: delayOf(n.name) }))
       ],
-      sources: this.state.sources.map((s) => ({ id: s.id, name: s.name, kind: s.kind, detail: s.url ? safeUrlText(s.url) : s.directory ?? s.endpoint ?? "", updatable: s.kind === "subscription" || s.kind === "clash" || s.kind === "v2rayn" || s.kind === "arena", note: s.note ?? "", updatedAt: s.updatedAt, count: counts.get(s.id) ?? 0 })),
+      sources: this.state.sources.map((s) => ({ id: s.id, name: s.name, kind: s.kind, detail: s.url ? safeUrlText(s.url) : s.arenaDetail ?? s.directory ?? s.endpoint ?? "", updatable: s.kind === "subscription" || s.kind === "clash" || s.kind === "v2rayn" || s.kind === "arena", note: s.note ?? "", updatedAt: s.updatedAt, count: counts.get(s.id) ?? 0 })),
       testing: Boolean(this.testing),
       progress: this.testing ? { ...this.progress } : void 0,
       testedAt: this.state.testedAt,
@@ -1145,17 +1166,57 @@ export class TunnelProxyManager {
       return await this.addSource({ id, name: label, kind: type, endpoint, updatedAt: new Date().toISOString() }, [content]);
     }
     if (type === "arena") {
-      const dpapiPath = discoverArenaProxyPool(spec?.directory || "");
-      const directory = path.dirname(dpapiPath);
-      const candKey = canonicalSourceKey({ kind: "arena", directory });
-      const existing = candKey ? this.state.sources.find((s) => canonicalSourceKey(s) === candKey) : void 0;
-      if (existing) {
-        if (name) existing.name = name;
-        return await this.updateSource(existing.id);
+      const pool = readArenaProxyPool(spec?.directory || "");
+      const directory = pool.directory;
+      // 清理旧版合并成单个「Arena 模型助手」来源的残留记录，避免与逐源导入重复
+      const legacyKey = `arena:${path.resolve(directory).toLowerCase()}`;
+      const legacySources = this.state.sources.filter((s) => s.kind === "arena" && !s.arenaSourceId && canonicalSourceKey(s) === legacyKey);
+      for (const leg of legacySources) {
+        await this.removeParts(leg);
       }
-      const source = { id, name: name || "Arena 模型助手", kind: "arena", directory, schemaVer: V2RAYN_SCHEMA_VER, updatedAt: new Date().toISOString() };
-      const parts = await this.readDirectorySource(source);
-      return await this.addSource(source, parts);
+      if (legacySources.length) {
+        const legacyIds = new Set(legacySources.map((s) => s.id));
+        this.state.sources = this.state.sources.filter((s) => !legacyIds.has(s.id));
+      }
+      const now = new Date().toISOString();
+      for (const item of pool.items) {
+        const candKey = canonicalSourceKey({ kind: "arena", directory, arenaSourceId: item.arenaSourceId });
+        let target = this.state.sources.find((s) => canonicalSourceKey(s) === candKey);
+        if (target) {
+          target.name = name && pool.items.length === 1 ? name : item.name;
+          target.arenaDetail = item.detail;
+          target.arenaOriginType = item.originType;
+          target.note = item.note;
+          target.schemaVer = V2RAYN_SCHEMA_VER;
+          target.updatedAt = now;
+        } else {
+          target = {
+            id: crypto.randomBytes(6).toString("hex"),
+            name: name && pool.items.length === 1 ? name : item.name,
+            kind: "arena",
+            arenaSourceId: item.arenaSourceId,
+            arenaOriginType: item.originType,
+            arenaDetail: item.detail,
+            directory,
+            note: item.note,
+            schemaVer: V2RAYN_SCHEMA_VER,
+            updatedAt: now
+          };
+          this.state.sources.push(target);
+        }
+        await this.writeParts(target, [item.content]);
+        if (item.seededDelays) {
+          for (const [k, v] of Object.entries(item.seededDelays)) {
+            if (!this.state.delays[k]) this.state.delays[k] = v;
+          }
+        }
+      }
+      this.state.userClearedSources = false;
+      this.invalidateCloudWinners();
+      await this.saveState();
+      if (await this.coreAlive()) await this.reloadCore();
+      else if (this.coreAvailable()) await this.ensureCore();
+      return await this.getState();
     }
     const directory = resolveSourceDirectory(spec?.directory);
     const candKey = canonicalSourceKey({ kind: type, directory });
@@ -1172,15 +1233,23 @@ export class TunnelProxyManager {
   async readDirectorySource(source) {
     if (source.kind === "clash") { source.note = ""; source.schemaVer = V2RAYN_SCHEMA_VER; return readClashDirectory(source.directory); }
     if (source.kind === "arena") {
-      const result = readArenaProxyPool(source.directory);
+      const pool = readArenaProxyPool(source.directory, source.arenaSourceId || "");
       source.schemaVer = V2RAYN_SCHEMA_VER;
-      if (result.seededDelays) {
-        for (const [k, v] of Object.entries(result.seededDelays)) {
+      const picked = source.arenaSourceId ? pool.items[0] : null;
+      const seeded = picked ? picked.seededDelays : Object.assign({}, ...pool.items.map((i) => i.seededDelays));
+      if (seeded) {
+        for (const [k, v] of Object.entries(seeded)) {
           if (!this.state.delays[k]) this.state.delays[k] = v;
         }
       }
-      source.note = result.note || "";
-      return [result.content];
+      if (picked) {
+        source.name = picked.name;
+        source.arenaDetail = picked.detail;
+        source.note = picked.note || "";
+        return [picked.content];
+      }
+      source.note = pool.skipped ? `另有 ${pool.skipped} 个节点的协议 / 传输暂不支持，未导入` : "";
+      return pool.items.map((i) => i.content);
     }
     const result = await readV2rayNDirectory(source.directory);
     source.schemaVer = V2RAYN_SCHEMA_VER;
