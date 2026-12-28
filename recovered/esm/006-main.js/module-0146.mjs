@@ -1030,12 +1030,13 @@ var init_browserView2 = __esm({
         this._isDisposed = true;
         this.debugger.dispose();
         const currentWin = this._currentWindow?.win;
-        if (currentWin && !currentWin.isDestroyed()) {
-          currentWin.contentView.removeChildView(this._view);
+        if (currentWin && !currentWin.isDestroyed() && this._view) {
+          try { currentWin.contentView.removeChildView(this._view); } catch {}
         }
         this._onDidClose.fire();
-        if (!this._view.webContents.isDestroyed()) {
-          this._view.webContents.close({ waitForBeforeUnload: false });
+        const wc = this._view?.webContents;
+        if (wc && !wc.isDestroyed()) {
+          wc.close({ waitForBeforeUnload: false });
         }
         super.dispose();
       }

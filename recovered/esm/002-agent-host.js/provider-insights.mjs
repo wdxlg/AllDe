@@ -1377,7 +1377,7 @@ function arenaDpapiChanged() {
     const data = ARENA_CACHE.data;
     if (!data) return;
     for (const ov of (Array.isArray(data.assistants) && data.assistants.length ? data.assistants : [data])) if (ov) ov._poolSig = "";
-    try { pollArenaPoolChanges(); } catch {}
+    void pollArenaPoolChangesAsync({ force: true }).catch(() => {});
   }, 50);
 }
 
@@ -3051,12 +3051,16 @@ function pollArenaPoolChanges(options = {}) {
   }
   return changed;
 }
-async function pollArenaPoolChangesAsync() {
+async function pollArenaPoolChangesAsync(options = {}) {
   if (_asyncPoolPollInFlight) return _asyncPoolPollInFlight;
   const data = ARENA_CACHE.data;
   if (!data) return false;
+  const list = Array.isArray(data.assistants) && data.assistants.length ? data.assistants : [data];
+  const hasInvalidated = list.some((ov) => ov && ov._tpDir && !ov._poolSig);
+  const now = Date.now();
+  if (!options?.force && !hasInvalidated && now - _lastSyncPoolPollAt < 3000) return false;
+  _lastSyncPoolPollAt = now;
   _asyncPoolPollInFlight = (async () => {
-    const list = Array.isArray(data.assistants) && data.assistants.length ? data.assistants : [data];
     let changed = false;
     for (const ov of list) {
       if (!ov || !ov._tpDir) continue;
@@ -4903,7 +4907,7 @@ function localArenaInsight(runtime, force = false) {
   const { tpDir: tp, dataRoot: root, rec, matched, port } = found;
   const kind = arenaGeminiWebModel(runtime.model) ? "gemini" : (["all", "category", "caller"].includes(rec.arenaBaseKind) ? arenaPoolKindForModel(runtime.model) || arenaScopeBaseKind(runtime.arenaKind) : rec.arenaBaseKind);
   if (!routedKinds.has(kind) && !runtime.allowUnrouted) return null;
-  if (matched) pollArenaPoolChanges();
+  if (matched) void pollArenaPoolChangesAsync().catch(() => {});
   const fresh = force || !matched || Date.now() - matched.fetchedAt > ARENA_TTL_MS;
   const needsPool = ["workbuddy", "chatgpt2api", "lingxi", "infinall", "cursor", "devin", "augment", "serpentai", "abacus", "poe", "zed", "factory", "mira", "trae", "amp", "perplexity", "github"].includes(kind);
   const pools = !routedKinds.has(kind) ? [] : !fresh ? matched.pools : kind === "workbuddy" ? [readWorkBuddyPool(tp)].filter(Boolean) : needsPool ? readArenaAccountPools(tp, root) : [];

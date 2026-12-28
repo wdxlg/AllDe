@@ -50,14 +50,14 @@ export function registerAutomationWorkbench(context,bridge,output){
   const pageActions={rules:new Set(['selectGlobal','selectChat','savePreset','deletePreset','bindWorkspace','clearWorkspaceRules','exportRules','saveLibraryRule','deleteLibraryRule','savePersonaPreset','deletePersonaPreset','importPersonaFile','importRulesFile','updatePersonaStConfig','getPersonaStPreset','savePersonaStPreset','exportPersonaStPreset','previewRules']),persona:new Set(['savePersonaPreset','deletePersonaPreset','importPersonaFile','updatePersonaStConfig','getPersonaStPreset','savePersonaStPreset','exportPersonaStPreset','setSurfacePersona']),collaboration:new Set(['pickModelShared','modelConfigShared','teamOpenStandaloneChat','teamOpenPeerSession','teamChatSlot','teamPinTargets','teamMoreCmd','teamChatPersona','teamThreadNew','teamThreadRename','teamThreadDelete','teamCreate','teamRename','teamRemove','teamSetRoot','teamChatRoot','teamChatPerm','teamSandbox','teamRevealRoot','teamPermScope','teamSubView','teamSubSend','teamSubStop','teamOpenChat','saveEmployee','teamMemberMemory','setNativeTaskReviewRequired','resumeNative','openTaskDiff','previewLocalMerge','confirmLocalMerge','mergeTaskFiles','cleanupWorktrees','refreshCatalog','saveRole','startNative','confirmTask','cancelTask','teamLayout','teamEdge','teamDeleteMember','teamSend','teamStop','teamClearChat','teamDismissBlockedTasks','teamMemberSettings','teamMemberAvatar','teamDeleteSubagent','teamEdges','teamRules','portProvider','portProviderMove','portProviderDelete','portFeed','portUnfeed','portFeedMode','portBoardClear','portBoardAdd','teamGroups','teamCollapse','portProviderFlags','portFeedVia'])};
   // member-custom: what the 成员 page / canvas 「更多」 panel offers (MCP servers the host knows, reasoning efforts).
   function memberCatalog(){let servers=[];try{servers=(bridge.externalMcpHealth?.()||[]).map(h=>({id:String(h.id),state:h.state||''})).filter(h=>/^[a-z0-9_-]{1,64}$/i.test(h.id));}catch{}return buildMemberCatalog(servers);}
-  function resolveCollabConvTitle(tid,ch,fallback=''){
+  function resolveCollabConvTitle(tid,ch,fallback='',teamObj=null,agentsList=null){
     try{
-      const c=String(ch||'group'),t=teamLoad(tid);
+      const c=String(ch||'group'),t=teamObj||teamPeek(tid);
       if(c==='group')return String(t.groupTitle||'默认对话').trim()||'默认对话';
       if(c.startsWith('t:')){const th=(t.threads||[]).find(x=>'t:'+x.id===c);return String(th?.title||fallback||'新对话').trim()||'新对话';}
       if(c.startsWith('sub:')){const sa=(t.subagents||[]).find(x=>'sub:'+x.id===c);return String(sa?.name||fallback||'子代理').trim()||'子代理';}
       if(c.startsWith('dm:')){
-        const raw=c.slice(3),ag=teamAgents(tid,t).find(x=>x.id===raw||x.memberId===raw);
+        const raw=c.slice(3),ag=(agentsList||teamAgents(tid,t)).find(x=>x.id===raw||x.memberId===raw);
         if(ag?.name)return String(ag.name).trim();
         const mem=(staff.snapshot(tid)?.employees||[]).find(x=>x.id===raw||x.id===raw.split('~')[0]);
         if(mem?.name)return String(mem.name).trim();
@@ -71,8 +71,8 @@ export function registerAutomationWorkbench(context,bridge,output){
   const postStandaloneCollab=entry=>{if(!entry?.panel)return;try{const nextTitle=resolveCollabConvTitle(entry.teamId,entry.channel,entry.title);if(nextTitle&&entry.panel.title!==nextTitle){entry.title=nextTitle;entry.panel.title=nextTitle;}safePost(entry.panel,{type:'state',value:snapshot('collaboration',entry.teamId,entry.channel)});safePost(entry.panel,{type:'canvasState',value:scopedCanvasSnapshot(entry.teamId,entry.channel,false)});}catch(error){safePost(entry.panel,{type:'error',message:error.message});}};
   const post=page=>{const panel=panels.get(page);if(panel){try{safePost(panel,{type:'state',value:snapshot(page)});if(page==='collaboration')safePost(panel,{type:'canvasState',value:canvasSnapshot(false)});}catch(error){safePost(panel,{type:'error',message:error.message});}}if(page==='collaboration'){for(const entry of standaloneCollabPanels.values())postStandaloneCollab(entry);syncCollabSurfaceStatus();}};
   let postAllTimer=null;
-  const postAll=()=>{if(postAllTimer){clearTimeout(postAllTimer);postAllTimer=null;}const pages=new Set(panels.keys());if(standaloneCollabPanels.size)pages.add('collaboration');for(const page of pages)post(page);syncCollabSurfaceStatus();};
-  const schedulePostAll=(delay=60)=>{if((!panels.size&&!standaloneCollabPanels.size)||postAllTimer)return;postAllTimer=setTimeout(()=>{postAllTimer=null;postAll();},delay);postAllTimer.unref?.();};
+  const postAll=()=>{if(postAllTimer){clearTimeout(postAllTimer);postAllTimer=null;}const pages=new Set(panels.keys());if(standaloneCollabPanels.size)pages.add('collaboration');for(const page of pages)post(page);if(!pages.has('collaboration'))syncCollabSurfaceStatus();};
+  const schedulePostAll=(delay=120)=>{if((!panels.size&&!standaloneCollabPanels.size)||postAllTimer)return;postAllTimer=setTimeout(()=>{postAllTimer=null;postAll();},Math.max(120,Number(delay)||0));postAllTimer.unref?.();};
   let ocTeamCaps={voice:true,voiceTip:'',checked:true};
   const mergeTickets=new Map();
   // Team canvas + group chat + private chats + temporary subagents. Stored per workspace under globalStorage.
@@ -182,7 +182,7 @@ export function registerAutomationWorkbench(context,bridge,output){
       }
     }
   }
-  function effectiveCollabConvState(tid,ch){
+  function effectiveCollabConvState(tid,ch,teamObj=null,agentsList=null){
     const mk=collabConvMapKey(tid,ch),rec=collabConvActivity.get(mk);
     const busy=teamBusy.get(tid);
     const nativePend=(collabNativePendingByKey.get(tid+'|'+String(ch||'group'))||[]).length>0;
@@ -206,7 +206,7 @@ export function registerAutomationWorkbench(context,bridge,output){
     return {
       resource:collabConvResource(tid,ch),
       id:`collab:${tid}:${ch}`,
-      label:resolveCollabConvTitle(tid,ch,'团队协作'),
+      label:resolveCollabConvTitle(tid,ch,'团队协作',teamObj,agentsList),
       phase:color||'',
       status,
       color,
@@ -257,10 +257,11 @@ export function registerAutomationWorkbench(context,bridge,output){
       syncCollabSurfaceStatus();
     }
   }
-  function buildCollabConvStatesForTeam(tid,value){
+  function buildCollabConvStatesForTeam(tid,value,cachedAgents=null){
     const out={};
     const chSet=new Set(['group',...(value?.threads||[]).map(t=>'t:'+t.id),...(value?.subagents||[]).map(s=>'sub:'+s.id)]);
-    try{for(const a of teamAgents(tid,value))if(a?.id)chSet.add('dm:'+a.id);}catch{}
+    const agents=cachedAgents||(()=>{try{return teamAgents(tid,value);}catch{return [];}})();
+    for(const a of agents)if(a?.id)chSet.add('dm:'+a.id);
     for(const rec of collabConvActivity.values())if(rec.teamId===tid)chSet.add(rec.channel);
     const busy=teamBusy.get(tid);if(busy?.channel)chSet.add(busy.channel);
     for(const p of collabInteractions.listForTeam(tid)||[])if(p?.channel)chSet.add(p.channel);
@@ -268,7 +269,7 @@ export function registerAutomationWorkbench(context,bridge,output){
       if(mk.startsWith(tid+'|')&&Array.isArray(list)&&list.length)chSet.add(mk.slice(tid.length+1));
     }
     for(const ch of chSet){
-      const st=effectiveCollabConvState(tid,ch);
+      const st=effectiveCollabConvState(tid,ch,value,agents);
       if(st.color||st.running)out[ch]={color:st.color,running:st.running,status:st.status};
     }
     return out;
@@ -289,10 +290,15 @@ export function registerAutomationWorkbench(context,bridge,output){
     for(const entry of standaloneCollabPanels.values())keys.add(collabConvMapKey(entry.teamId,entry.channel));
     const sessions=[];
     const allRes=[];
+    const teamCache=new Map(),agentsCache=new Map();
     for(const mk of keys){
       const sep=mk.indexOf('::');if(sep<0)continue;
       const tid=mk.slice(0,sep),ch=mk.slice(sep+2);
-      const st=effectiveCollabConvState(tid,ch);
+      let tObj=teamCache.get(tid);
+      if(tObj===undefined){try{tObj=teamPeek(tid);}catch{tObj=null;}teamCache.set(tid,tObj);}
+      let aList=agentsCache.get(tid);
+      if(aList===undefined){try{aList=tObj?teamAgents(tid,tObj):[];}catch{aList=[];}agentsCache.set(tid,aList);}
+      const st=effectiveCollabConvState(tid,ch,tObj,aList);
       allRes.push(st.resource);
       if(st.status!==undefined)sessions.push(st);
     }
@@ -400,6 +406,17 @@ export function registerAutomationWorkbench(context,bridge,output){
   const teamSamePair=(e,a,b)=>{const f=teamEndKey(e,'from'),t=teamEndKey(e,'to');return f===a&&t===b||f===b&&t===a;};
   /** 管理关系按节点判环（同一成员的两个节点可以互为上下级，但节点之间不能成环） */
   function teamManageReach(edges,a,b,seen=new Set()){return a===b||!seen.has(a)&&(seen.add(a),edges.some(e=>e.type==='manage'&&teamEndKey(e,'from')===a&&teamManageReach(edges,teamEndKey(e,'to'),b,seen)));}
+  const teamPeekCache=new Map();
+  function teamPeek(id){
+    const file=teamFile(id);
+    let mtimeMs=-1,size=-1;
+    try{const st=fs.statSync(file);mtimeMs=st.mtimeMs;size=st.size;}catch{}
+    const cached=teamPeekCache.get(id);
+    if(cached&&cached.file===file&&cached.mtimeMs===mtimeMs&&cached.size===size)return cached.value;
+    const value=teamLoadRaw(id);
+    if(!value?.__unreadable)teamPeekCache.set(id,{file,mtimeMs,size,value});
+    return value;
+  }
   function teamLoad(id){const out=teamLoadRaw(id);Object.defineProperty(out,'__id',{value:id,enumerable:false});teamSetBase(out,out);return out;}
   /* hark-r3-20261129: 每次读团队数据都记下「读到时的样子」（__base），保存时在文件锁里重新读盘、三方合并：别的窗口/别的代码路径在这期间写进来的消息、对话、设置都保留；
      读不出（被占用/损坏）时标记 __unreadable，teamSave 拒绝写，绝不把读失败当成空团队覆盖聊天。 */
@@ -444,6 +461,7 @@ export function registerAutomationWorkbench(context,bridge,output){
       const tmp=file+'.'+process.pid+'.'+crypto.randomUUID().slice(0,8)+'.tmp';fs.writeFileSync(tmp,JSON.stringify(merged));fs.renameSync(tmp,file);
       if(merged!==value){for(const k of Object.keys(value))if(!(k in merged))delete value[k];Object.assign(value,merged);}
       teamSetBase(value,value);
+      teamPeekCache.delete(id);
     },{onTimeout:()=>{try{output.appendLine('[team] 团队数据锁等待超时，按合并方式继续写入：'+file);}catch{}}});
     try{canvasConsole.notifyChat(id);}catch{}}
   /* hark-r3-20261129: 聊天裁剪保留「未读」：群聊里还有 MCP 成员（chat_read/chat_wait 游标）没读到的消息不删，优先删已读/非群聊的老消息；
@@ -616,11 +634,12 @@ export function registerAutomationWorkbench(context,bridge,output){
       const dmBoard=Object.fromEntries(Object.entries(value.board||{}).filter(([bid])=>dmProvIds.has(bid)));
       portsState={...value,providers:dmProviders,feeds:dmFeeds,board:dmBoard};
     }
-    let ports=null;try{const members=teamMembers(id);const c=portsCtx(id,value,members);ports=portsSnapshot(portsState,members,c.chat,c.tasks,chFilter?{channelFilter:chFilter,channelTaskIds}:{});}catch(error){output.appendLine('[ports] '+error.message);}
-    let agents=[],limits={},limitInfo={};try{agents=teamAgents(id,value).map(a=>({id:a.id,memberId:a.memberId,nodeId:a.nodeId,name:a.name,index:a.nodeIndex,count:a.nodeCount}));for(const m of teamMembers(id)){/* null = 不限 */limits[m.id]=memberEffectiveParallel(m);limitInfo[m.id]=memberParallelInfo(m);}}catch{}
+    let cachedMembers=null;try{cachedMembers=teamMembers(id);}catch{}
+    let ports=null;try{const members=cachedMembers||teamMembers(id);const c=portsCtx(id,value,members);ports=portsSnapshot(portsState,members,c.chat,c.tasks,chFilter?{channelFilter:chFilter,channelTaskIds}:{});}catch(error){output.appendLine('[ports] '+error.message);}
+    let fullAgents=[],agents=[],limits={},limitInfo={};try{const members=cachedMembers||teamMembers(id);fullAgents=teamAgents(id,value,members);agents=fullAgents.map(a=>({id:a.id,memberId:a.memberId,nodeId:a.nodeId,name:a.name,index:a.nodeIndex,count:a.nodeCount}));for(const m of members){/* null = 不限 */limits[m.id]=memberEffectiveParallel(m);limitInfo[m.id]=memberParallelInfo(m);}}catch{}
     const taskLive={};for(const m of chatList)if(m.kind==='task'&&m.taskId&&!taskLive[m.taskId]){const l=slimTaskLive(taskLiveOf(m.taskId));if(l)taskLive[m.taskId]=l;}
     let slashCommands=[];try{slashCommands=listCollabSlashCommands((chFilter?chatRoot(id,chFilter,value):'')||teamDraftRoot(id,value)||teamRoot(id));}catch{}
-    const allConvStates=buildCollabConvStatesForTeam(id,value);
+    const allConvStates=buildCollabConvStatesForTeam(id,value,fullAgents);
     const convStates=chFilter?(allConvStates[chFilter]?{[chFilter]:allConvStates[chFilter]}:{}):allConvStates;
     const rawBusy=teamBusy.get(id)||null;
     const scopedBusy=!chFilter?rawBusy:(isSubStandalone?(rawBusy?.subId===chFilter.slice(4)?rawBusy:null):(String(rawBusy?.channel||'group')===chFilter?rawBusy:null));
@@ -667,7 +686,7 @@ export function registerAutomationWorkbench(context,bridge,output){
     return {agents,limits,limitInfo,ports,taskLive,convStates,pinnedTargets,threads:threadsOut,groupTitle:value.groupTitle||'',groupHidden:!chFilter&&!!value.groupHidden,groups:groupsOut,collapsed:value.collapsed||[],nodes:nodesOut,avatars:teamAvatars(),edges:edgesOut,chat:chatList,settings:value.settings,rules:value.rules||'',chatRoots:value.chatRoots||{},chatPerms:value.chatPerms||{},chatFileScope:value.chatFileScope||{},chatPermRules:value.chatPermRules||{},chatSubagents:value.chatSubagents||{},chatToolsOff:value.chatToolsOff||[],chatUsage:value.chatUsage||{},hasCheckpoints:Object.keys(value.chatCheckpoints||{}),pendingInteractions,memberFollowUps,slashCommands,aiTitle:isAiTitleEnabled(),permGlobal:chatPermGlobal(),chatSandbox:value.chatSandbox||{},chatPersona:value.chatPersona||{},draft:{root:value.draft?.root||'',perm:value.draft?.perm||'',permEffective:teamDraftPerm(value),sandbox:teamDraftSandbox(value),sandboxCustom:typeof value.draft?.sandbox==='boolean',fileScope:teamDraftFileScope(value),persona:teamDraftPersona(value),subagents:normalizeCollabSubagentOptions(value.draft?.subagents)},startedChannels:[...new Set([...Object.keys(value.chatCfgAt||{}),...(value.chat||[]).map(m=>m.channel||'group')])].filter(ch=>!String(ch).startsWith('sub:')),personas:(()=>{try{const st=service.read(),lib=Array.isArray(st.personaLibrary)?st.personaLibrary:[];return {library:lib.map(x=>({id:x.id,name:x.name})),draft:teamDraftPersona(value)};}catch{return {library:[],draft:''};}})(),sandbox:teamDraftSandbox(value),recentRoots:recentRoots(id,value),rootDefault:teamDraftRoot(id,value),rootOpen:teamRoot(id),permScope:teamDraftFileScope(value),mode:value.mode,subagents,busy:scopedBusy,presets:[]};}
   /* collab-instances: 每个画布节点是一个独立的人（实例）。同一成员有多个节点时叫「名字#n」（n 按节点创建顺序）；
      实例 id = 节点 ID，memberId 指回成员模板（模型 / 提示词 / 工具 / 设置都从成员来）。不在画布上的成员仍以成员 ID 出现，只能私聊。 */
-  function teamAgents(id,team){team=team||teamLoad(id);const out=[];for(const m of teamMembers(id)){const ks=teamMemberNodes(team,m.id);if(!ks.length){out.push({...m,memberId:m.id,nodeId:null,onBoard:false,baseName:m.name,nodeIndex:0,nodeCount:0});continue;}ks.forEach((k,i)=>out.push({...m,id:k,memberId:m.id,nodeId:k,onBoard:true,baseName:m.name,nodeIndex:i+1,nodeCount:ks.length,name:ks.length>1?m.name+'#'+(i+1):m.name}));}return out;}
+  function teamAgents(id,team,members){team=team||teamPeek(id);const out=[];for(const m of (members||teamMembers(id))){const ks=teamMemberNodes(team,m.id);if(!ks.length){out.push({...m,memberId:m.id,nodeId:null,onBoard:false,baseName:m.name,nodeIndex:0,nodeCount:0});continue;}ks.forEach((k,i)=>out.push({...m,id:k,memberId:m.id,nodeId:k,onBoard:true,baseName:m.name,nodeIndex:i+1,nodeCount:ks.length,name:ks.length>1?m.name+'#'+(i+1):m.name}));}return out;}
   /** 名字 → 实例：「名字#n」精确命中；只写「名字」时落到这位成员的第 1 个节点 */
   function teamAgentByName(list,name){name=String(name||'').trim();return list.find(a=>a.name===name)||list.find(a=>a.baseName===name&&a.nodeIndex<=1)||null;}
   function teamMentions(text,members){const tags=[];for(const m of members){tags.push(['@'+m.name,m]);if(m.baseName&&m.baseName!==m.name&&m.nodeIndex===1)tags.push(['@'+m.baseName,m]);}tags.sort((a,b)=>b[0].length-a[0].length);const found=[];let rest=String(text);for(const [tag,m] of tags){if(!rest.includes(tag))continue;/* 「@名字」不能吃掉「@名字#2」 */const re=new RegExp(tag.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?!#\\d)','g');if(!re.test(rest))continue;if(!found.includes(m))found.push(m);rest=rest.replace(re,' ');}return found;}
@@ -1577,11 +1596,12 @@ export function registerAutomationWorkbench(context,bridge,output){
     session.onDidClose(()=>{entry.closed=true;});canvasShots.set(tab.id,entry);return entry;}
   /** 画布可见且处于浏览器预览页签时，约每 2.5 秒给每个标签截一张小图（最多 6 个），只在内存里保留最新一张（allde-browser-20261210：5 秒 → 2.5 秒）。 */
   async function canvasShootAll(){if(canvasShotBusy||Date.now()-canvasWanted>12000)return;canvasShotBusy=true;let changed=false;try{const br=canvasConsole.backend?.browser;if(!br?.available())return;
-    for(const t of br.list().slice(0,6)){const prev=canvasShots.get(t.id);if(prev?.at&&Date.now()-prev.at<2200)continue;
+    const ownedTabs=br.list().filter(t=>{const o=canvasConsole.tabOwner(t.id);return Boolean(o&&!String(o).startsWith('local:'));});
+    for(const t of ownedTabs.slice(0,6)){const prev=canvasShots.get(t.id);if(prev?.at&&Date.now()-prev.at<2200)continue;
       try{const c=await canvasCdp(t);let r;try{r=await c.send('Page.captureScreenshot',{format:'jpeg',quality:45,fromSurface:true});}catch(first){/* 会话组可能是浏览器级：先附加到页面 target 再截图 */if(!c.pageSession){const targets=await c.send('Target.getTargets');const page=(targets.targetInfos||[]).find(x=>x.type==='page');if(!page)throw first;const att=await c.send('Target.attachToTarget',{targetId:page.targetId,flatten:true});c.pageSession=att.sessionId;}r=await c.send('Page.captureScreenshot',{format:'jpeg',quality:45,fromSurface:true},c.pageSession);}
         if(r?.data){c.shot='data:image/jpeg;base64,'+r.data;c.at=Date.now();c.error='';changed=true;}}
       catch(error){const c=canvasShots.get(t.id)||{};c.error=String(error?.message||error).slice(0,160);c.at=Date.now();canvasShots.set(t.id,c);}}
-    const live=new Set(br.list().map(t=>t.id));for(const [id,c] of canvasShots)if(!live.has(id)){try{c.session?.close();}catch{}canvasShots.delete(id);changed=true;}}finally{canvasShotBusy=false;}
+    const live=new Set(ownedTabs.map(t=>t.id));for(const [id,c] of canvasShots)if(!live.has(id)){try{c.session?.close();}catch{}canvasShots.delete(id);changed=true;}}finally{canvasShotBusy=false;}
     if(changed){const mainP=panels.get('collaboration');if(mainP)safePost(mainP,{type:'canvasState',value:canvasSnapshot(false)});for(const entry of standaloneCollabPanels.values()){if(entry?.panel)safePost(entry.panel,{type:'canvasState',value:scopedCanvasSnapshot(entry.teamId,entry.channel,false)});}}}
   const canvasShotTimer=setInterval(()=>{void canvasShootAll();},2500);context.subscriptions.push({dispose:()=>{clearInterval(canvasShotTimer);for(const c of canvasShots.values()){try{c.session?.close();}catch{}}}});
   function canvasBrowserView(){const br=canvasConsole.backend?.browser;if(!br)return {available:false,tabs:[]};if(!br.available())return {available:false,reason:br.reason(),tabs:[]};
@@ -1733,8 +1753,8 @@ export function registerAutomationWorkbench(context,bridge,output){
   }
   /** 内部 API 成员：在哪个项目画布上、是否在发言/执行任务（来自 teamBusy 与原生协作 worker）。 */
   function canvasMembers(onlyPid=null){const out=[],seen=new Set(),projects=canvasProjects(),order=(onlyPid?[onlyPid]:[selected.collaboration,...projects.map(p=>p.id)]).filter((x,i,a)=>x&&a.indexOf(x)===i);const chat=[],extraChanges=[],teamKeys=new Set();
-    const activeTasks=new Set([...(workers.active?.keys?.()||[])]);
-    for(const pid of order){let team,members,agents;try{team=teamLoad(pid);members=teamMembers(pid);agents=teamAgents(pid,team);}catch{continue;}
+    const activeTasks=new Set([...(workers.active?.keys?.()||[])]);const teamsByPid=new Map();
+    for(const pid of order){let team,members,agents;try{team=teamPeek(pid);teamsByPid.set(pid,team);members=teamMembers(pid);agents=teamAgents(pid,team,members);}catch{continue;}
       for(const m of members)if(m?.id)teamKeys.add('member:'+m.id);
       for(const a of agents)if(a?.id)teamKeys.add('member:'+a.id);
       for(const sa of team.subagents||[])if(sa?.id){teamKeys.add('member:sub:'+sa.id);teamKeys.add('sub:'+sa.id);}
@@ -1755,8 +1775,8 @@ export function registerAutomationWorkbench(context,bridge,output){
         extraChanges.push(...ext.changes);
       }
     }
-    return {members:out,chat,extraChanges,links:canvasMemberLinks(order),teamKeys};}
-  function canvasMemberLinks(order){const links=[];for(const pid of order){let team;try{team=teamLoad(pid);}catch{continue;}if(!Object.keys(team.nodes||{}).length)continue;
+    return {members:out,chat,extraChanges,links:canvasMemberLinks(order,teamsByPid),teamKeys};}
+  function canvasMemberLinks(order,teamsByPid=null){const links=[];for(const pid of order){let team;try{team=teamsByPid?.get(pid)||teamPeek(pid);}catch{continue;}if(!Object.keys(team.nodes||{}).length)continue;
     for(const e of team.edges||[])if(e.type==='manage'&&e.from!==e.to&&teamOnCanvas(team,e.from)&&teamOnCanvas(team,e.to)&&!links.some(l=>l.from==='member:'+e.from&&l.to==='member:'+e.to))links.push({from:'member:'+e.from,to:'member:'+e.to,kind:'manage',count:1,at:0});
     for(const m of team.chat.slice(-300))if(m.kind==='task'&&(m.assigneeNode||m.assignee)&&m.from&&m.from!==(m.assigneeNode||m.assignee)&&m.from!=='user'&&m.from!=='system')links.push({from:'member:'+m.from,to:'member:'+(m.assigneeNode||m.assignee),kind:'dispatch',count:1,at:Date.parse(m.time)||0});}
     return links;}
@@ -1817,7 +1837,7 @@ export function registerAutomationWorkbench(context,bridge,output){
     view.failed=(view.activity||[]).filter(e=>e.status==='error').length;
     if(wantBrowser)canvasWanted=Date.now();
     const browser=canvasBrowserView();
-    if(browser&&Array.isArray(browser.tabs))browser.tabs=browser.tabs.filter(t=>!t.ai||allowedKeys.has(t.ai));
+    if(browser&&Array.isArray(browser.tabs))browser.tabs=browser.tabs.filter(t=>t.ai&&allowedKeys.has(t.ai));
     return {...view,current:selected.collaboration,layout:canvasLayoutLoad(),browser,teamBusy:[...teamBusy.keys()]};
   }
   /** 独立协作对话页专用画布/活动快照：100% 仅包含 (teamId, channel) 自身的参与者、活动、文件变更、待处理与网页标签，杜绝全局/其他会话串扰。 */
