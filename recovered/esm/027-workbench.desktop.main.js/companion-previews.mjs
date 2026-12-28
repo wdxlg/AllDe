@@ -60,8 +60,13 @@ export function createStage(body) {
     };
     async function prepare() {
       if (item.kind === 'page') {
+        if (!item.input?.model && typeof item.ensureReady === 'function') {
+          await item.ensureReady();
+          if (dead) return;
+        }
         // Remote projections expose frames, not a native Electron view.
         if (typeof item.input?.model?.layout !== 'function') {
+          if (!item.surface) { fail(); return; }
           stop = attachSurface(node,item);
           ready();
           return;

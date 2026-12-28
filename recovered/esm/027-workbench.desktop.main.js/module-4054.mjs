@@ -24,7 +24,9 @@ var OVERLAY_DEFINITIONS = [
   // AllDe browser-overlay-dock: 拖动窗口时的蓝框/方块整层盖住全窗口，内置浏览器要让位（它是原生视图，z-index 盖不住）
   { className: "oc-ae-dock", type: "ocDrag" },
   // 浮动面板
-  { className: "oc-ae-float", type: "unknown" /* Unknown */ }
+  { className: "oc-ae-float", type: "unknown" /* Unknown */ },
+  // 辅助侧栏预览选择框下拉菜单：展开时让原生 BrowserView 临时让位，避免被遮挡
+  { className: "oc-companion-picker-menu", type: "menu" /* Menu */ }
 ];
 
 var HIT_TEST_EXCLUDED_CLASSES = [

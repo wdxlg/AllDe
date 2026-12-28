@@ -4,6 +4,10 @@ import { makeSurface } from './companion-surface.mjs';
 import { createStage } from './companion-previews.mjs';
 import { createCompanionBar } from './companion-live.mjs';
 import { bindOutputs, browserGroup, mediaKey, selectPreview } from './companion-content.mjs';
+import { IEditorService } from './module-0934.mjs';
+import { IEditorGroupsService } from './module-0933.mjs';
+import { IBrowserViewWorkbenchService } from './module-1243.mjs';
+import { BrowserEditorInput } from './module-1490.mjs';
 export { markPreviewResource } from './companion-content.mjs';
 
 export const companionViewId = 'allde.companion.view';
@@ -121,6 +125,29 @@ function pageInfo(tab) {
     host,
     icon: fresh ? rawIcon : cached || (keepCurrent ? tab.icon : undefined)
   };
+}
+function isDevicePage(item) {
+  return Boolean(item?.input?.arenaDevice || item?.input?.model?.isArenaDevice);
+}
+const previewCategoryOrder = [
+  { id: 'browser', label: '浏览器' },
+  { id: 'device', label: '模拟器' },
+  { id: 'html', label: 'HTML 页面' },
+  { id: 'image', label: '图片' },
+  { id: 'video', label: '视频' },
+  { id: 'audio', label: '音频' },
+  { id: 'text', label: '文本与代码' }
+];
+function previewCategoryOf(item) {
+  if (!item) return 'text';
+  if (item.kind === 'page') return isDevicePage(item) ? 'device' : 'browser';
+  if (item.kind === 'html' || item.kind === 'image' || item.kind === 'video' || item.kind === 'audio' || item.kind === 'text') return item.kind;
+  return 'text';
+}
+function isItemAlive(item) {
+  if (!item || item.closed) return false;
+  if (item.kind === 'page' && item.input?.isDisposed?.()) return false;
+  return true;
 }
 function refreshBusy(s) {
   // Concurrent subagents can have separate drivers in one conversation.
@@ -365,31 +392,254 @@ export function syncBrowserDisclosure(tpl, element, key, current, height, open) 
 }
 
 // Manual selection is immediate and scoped to this chat, never a persistent pin.
-export function mountCompanionPane(container) {
+export function mountCompanionPane(container, instantiationService) {
   const doc = container.ownerDocument;
   const root = el(doc,'div','display:flex;flex-direction:column;width:100%;height:100%;overflow:hidden;isolation:isolate;');
-  const bar = createCompanionBar(root);
+  let browserViewService, editorService, editorGroupsService;
+  try {
+    instantiationService?.invokeFunction(accessor => {
+      browserViewService = accessor.get(IBrowserViewWorkbenchService);
+      editorService = accessor.get(IEditorService);
+      editorGroupsService = accessor.get(IEditorGroupsService);
+    });
+  } catch {}
+  const externalPages = new Map();
+  const externalSubs = new Map();
+  let globalManual;
+  let visible = false;
+  let disposed = false;
+
+  function syncExternalBrowser(input) {
+    if (!input || input.isDisposed?.()) return undefined;
+    const id = input.id;
+    if (!id) return undefined;
+    let tab = externalPages.get(id);
+    if (!tab) {
+      tab = {
+        id,
+        kind: 'page',
+        input,
+        editors: editorService,
+        external: true,
+        order: ++sequence,
+        reveal: () => editorService?.openEditor?.(input, { pinned: true, revealIfOpened: true }),
+        close: () => { try { input.dispose(true); } catch {} },
+        ensureReady: async () => {
+          if (!input.model && typeof input.resolve === 'function') {
+            try { await input.resolve(); } catch {}
+          }
+        }
+      };
+      externalPages.set(id, tab);
+      const subs = [
+        input.onDidChangeLabel?.(() => {
+          if (externalPages.get(id) === tab) {
+            Object.assign(tab, pageInfo(tab));
+            render();
+          }
+        }),
+        input.onDidResolveModel?.(() => {
+          if (externalPages.get(id) === tab) {
+            Object.assign(tab, pageInfo(tab));
+            render();
+          }
+        }),
+        input.onWillDispose?.(() => {
+          tab.closed = true;
+          const list = externalSubs.get(id);
+          if (list) { list.forEach(d => d.dispose?.()); externalSubs.delete(id); }
+          if (externalPages.get(id) === tab) externalPages.delete(id);
+          if (globalManual === tab) globalManual = undefined;
+          for (const chatState of chats.values()) {
+            if (chatState.manual === tab) chatState.manual = undefined;
+          }
+          render();
+        })
+      ].filter(Boolean);
+      externalSubs.set(id, subs);
+    }
+    Object.assign(tab, pageInfo(tab));
+    if (!tab.title || tab.title === '网页') {
+      const fallbackName = typeof input.getName === 'function' ? input.getName() : '';
+      if (fallbackName) tab.title = String(fallbackName).slice(0, 180);
+    }
+    return tab;
+  }
+
+  function collectKnownBrowserInputs() {
+    const found = new Map();
+    try {
+      const known = browserViewService?.getKnownBrowserViews?.();
+      if (known) {
+        for (const input of known.values()) {
+          if (input && !input.isDisposed?.() && input.id) found.set(input.id, input);
+        }
+      }
+    } catch {}
+    try {
+      const groups = editorGroupsService?.getGroups?.() || [];
+      for (const group of groups) {
+        for (const editor of group.editors || []) {
+          if (editor instanceof BrowserEditorInput && !editor.isDisposed?.() && editor.id && !found.has(editor.id)) {
+            found.set(editor.id, editor);
+          }
+        }
+      }
+    } catch {}
+    for (const [id, tab] of [...externalPages.entries()]) {
+      if (!found.has(id) || tab.input?.isDisposed?.()) {
+        tab.closed = true;
+        const list = externalSubs.get(id);
+        if (list) { list.forEach(d => d.dispose?.()); externalSubs.delete(id); }
+        externalPages.delete(id);
+      }
+    }
+    return [...found.values()];
+  }
+
+  function collectGroups(currentChatState) {
+    const buckets = new Map(previewCategoryOrder.map(c => [c.id, []]));
+    const seenPageIds = new Set();
+    const seenMediaKeys = new Set();
+    const visibleEditors = editorService?.visibleEditors || [];
+
+    const pushPage = (tab, isCurrentChat) => {
+      if (!isItemAlive(tab) || !tab.id || seenPageIds.has(tab.id)) return;
+      seenPageIds.add(tab.id);
+      Object.assign(tab, pageInfo(tab));
+      const cat = previewCategoryOf(tab);
+      const inEditor = Boolean(tab.input && visibleEditors.includes(tab.input));
+      const subParts = [];
+      if (tab.working && tab.caption) subParts.push(tab.caption);
+      if (tab.host) subParts.push(tab.host);
+      if (inEditor) subParts.push('主编辑区');
+      else if (!isCurrentChat && !tab.external) subParts.push('其他对话');
+      buckets.get(cat)?.push({
+        item: tab,
+        title: tab.title || tab.host || (cat === 'device' ? '模拟器' : '网页'),
+        subtitle: subParts.join(' · '),
+        icon: tab.icon,
+        order: tab.order || 0,
+        priority: isCurrentChat ? 2 : tab.external ? 1 : 0
+      });
+    };
+
+    if (currentChatState) {
+      for (const tab of currentChatState.tabs.values()) pushPage(tab, true);
+    }
+    for (const [chatKey, chatState] of chats.entries()) {
+      if (chatKey === selected) continue;
+      for (const tab of chatState.tabs.values()) pushPage(tab, false);
+    }
+    for (const input of collectKnownBrowserInputs()) {
+      if (seenPageIds.has(input.id)) continue;
+      const wrapped = syncExternalBrowser(input);
+      if (wrapped) pushPage(wrapped, false);
+    }
+
+    const pushMedia = (medium, isCurrentChat) => {
+      if (!isItemAlive(medium)) return;
+      const dedupeKey = medium.uri ? `uri:${mediaKey(medium.uri)}` : medium.src ? `src:${medium.src}` : `id:${medium.id}`;
+      if (seenMediaKeys.has(dedupeKey)) return;
+      seenMediaKeys.add(dedupeKey);
+      const cat = previewCategoryOf(medium);
+      let subtitle = '';
+      if (medium.uri?.path) {
+        const parts = String(medium.uri.path).split('/').filter(Boolean);
+        if (parts.length > 1) subtitle = parts.slice(-2, -1)[0] || '';
+      }
+      if (!isCurrentChat) subtitle = subtitle ? `${subtitle} · 其他对话` : '其他对话';
+      buckets.get(cat)?.push({
+        item: medium,
+        title: medium.title || '预览内容',
+        subtitle,
+        icon: undefined,
+        order: medium.order || 0,
+        priority: isCurrentChat ? 1 : 0
+      });
+    };
+
+    if (currentChatState) {
+      const currentMedia = [...currentChatState.media.values()].sort((a, b) => b.order - a.order);
+      for (const m of currentMedia) pushMedia(m, true);
+    }
+    for (const [chatKey, chatState] of chats.entries()) {
+      if (chatKey === selected) continue;
+      const otherMedia = [...chatState.media.values()].sort((a, b) => b.order - a.order);
+      for (const m of otherMedia) pushMedia(m, false);
+    }
+
+    const groups = [];
+    for (const cat of previewCategoryOrder) {
+      const list = buckets.get(cat.id);
+      if (!list?.length) continue;
+      list.sort((a, b) => b.priority - a.priority || b.order - a.order);
+      groups.push({ id: cat.id, label: cat.label, items: list });
+    }
+    return groups;
+  }
+
+  function chooseItem(chosen) {
+    if (!isItemAlive(chosen)) return;
+    if (chosen.kind === 'page') {
+      chosen.touch?.();
+      if (!chosen.input?.model && typeof chosen.ensureReady === 'function') {
+        void chosen.ensureReady().then(() => { if (!disposed) render(); });
+      }
+    }
+    const s = chats.get(selected);
+    if (s) {
+      s.manual = chosen;
+      globalManual = undefined;
+    } else {
+      globalManual = chosen;
+    }
+    render();
+  }
+
+  const bar = createCompanionBar(root, {
+    onSelect: chooseItem,
+    onOpenMenu: () => collectGroups(chats.get(selected))
+  });
   const body = el(doc,'div','position:relative;flex:1;min-height:0;min-width:0;overflow:hidden;');
   const stage = createStage(body);
-  let visible = false;
   root.append(body);
   container.append(root);
   const render = changed => {
-    if (!visible || (changed && changed !== selected)) return;
+    if (disposed || !visible) return;
     const s = chats.get(selected);
+    if (s?.manual && !isItemAlive(s.manual)) s.manual = undefined;
+    if (globalManual && !isItemAlive(globalManual)) globalManual = undefined;
+    const groups = collectGroups(s);
     const all = s ? [...s.tabs.values(), ...s.media.values()] : [];
-    const item = s?.manual || s?.busy || (all.includes(s?.choice) ? s.choice : all.sort((a,b) => b.order-a.order)[0]);
-    bar.update(item);
+    const allOptions = groups.flatMap(g => g.items.map(x => x.item));
+    let item = s?.manual || (!s?.busy && globalManual) || s?.busy || (all.includes(s?.choice) ? s.choice : all.sort((a,b) => b.order-a.order)[0]);
+    if (!isItemAlive(item)) item = allOptions[0];
+    if (item?.kind === 'page' && !item.input?.model && typeof item.ensureReady === 'function') {
+      void item.ensureReady().then(() => { if (!disposed) render(); });
+    }
+    bar.update(item, groups);
     stage.show(selected,item);
   };
   observers.add(render);
+  const serviceSubs = [
+    browserViewService?.onDidChangeBrowserViews?.(() => render()),
+    editorService?.onDidEditorsChange?.(() => render()),
+    editorService?.onDidVisibleEditorsChange?.(() => render())
+  ].filter(Boolean);
   return {setVisible(value) {
     visible = value;
-    if (value) render(); else { stage.clear(); bar.update(undefined); }
+    if (value) render(); else { stage.clear(); bar.update(undefined, []); }
   },dispose() {
+    disposed = true;
     observers.delete(render);
+    serviceSubs.forEach(sub => sub.dispose?.());
+    for (const list of externalSubs.values()) list.forEach(d => d.dispose?.());
+    externalSubs.clear();
+    externalPages.clear();
     stage.clear();
-    bar.update(undefined);
+    bar.update(undefined, []);
+    bar.dispose?.();
     root.remove();
   }};
 }

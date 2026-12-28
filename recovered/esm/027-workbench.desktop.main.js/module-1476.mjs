@@ -5371,7 +5371,7 @@ import { mountCompanionPane, companionViewId } from './allde-companion.mjs';
 class AllDeCompanionPane extends ViewPane {
   renderBody(container) {
     super.renderBody(container);
-    const pane = this._register(mountCompanionPane(container));
+    const pane = this._register(mountCompanionPane(container, this.instantiationService));
     pane.setVisible(this.isBodyVisible());
     this._register(this.onDidChangeBodyVisibility(visible => pane.setVisible(visible)));
   }
