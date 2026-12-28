@@ -317,9 +317,12 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
       const convSt=(team().convStates||{})['dm:'+m.id]||(team().convStates||{})['dm:'+m.memberId]||null;
       const activeChSt=speaking?(team().convStates?.[busy?.channel||'group']||null):null;
       const isConvAsk=convSt?.color==='amber'||activeChSt?.color==='amber';
-      const failedTask=(data.tasks||[]).some(t=>(t.status==='failed'||t.status==='error'||t.status==='blocked'||t.status==='paused')&&taskOwnedBy(t.id,m));
+      const ownedTasks=(data.tasks||[]).filter(t=>taskOwnedBy(t.id,m)).sort((a,b)=>(Date.parse(b.updatedAt||b.createdAt||0)||0)-(Date.parse(a.updatedAt||a.createdAt||0)||0));
+      const latestTask=ownedTasks[0]||null;
+      const failedTask=Boolean(latestTask&&(latestTask.status==='failed'||latestTask.status==='error'||latestTask.status==='blocked'||latestTask.status==='paused'));
       const liveMeta=window.__ocLiveMeta?.get?.(m.id,m.name)||window.__ocLiveMeta?.get?.(m.memberId,m.name)||null;
-      const isErr=Boolean(failedTask||liveMeta?.error||convSt?.color==='red');
+      // 工具活动流中的单次历史报错不应将已完成/空闲成员永久标成「阻塞」；仅当最新任务本身受阻/失败或私聊会话处于异常时才显示阻塞。
+      const isErr=Boolean(failedTask||convSt?.color==='red');
       const isDone=Boolean(!speaking&&!working&&!askBanner&&!isConvAsk&&!isErr&&convSt?.color==='green');
       const stTxt=!m.enabled?'已停用':(askBanner?(askBanner.kind==='confirm'?'待授权':'询问'):isConvAsk?'待处理':speaking?'发言中':working?'执行任务':isErr?'阻塞':isDone?'已完成':queued?'排队中':ro?'只读':'');
       const tone=!m.enabled?'idle':(askBanner||isConvAsk)?'ask':(speaking||working)?'running':isErr?'error':isDone?'done':queued?'queued':'idle';
@@ -2728,8 +2731,11 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
       for (const k of keys) {
         const b = ensureBucket(k);
         if (label && !b.text) b.text = label;
-        if (ev.status === 'running' || ev.status === 'in_progress') b.active = true;
-        if (ev.status === 'error' || ev.status === 'failed') b.error = true;
+        if (!b.statusSet) {
+          b.statusSet = true;
+          if (ev.status === 'running' || ev.status === 'in_progress') b.active = true;
+          if (ev.status === 'error' || ev.status === 'failed') b.error = true;
+        }
         if (UC?.detectVisualKind && isArtifactProducerEvent(ev)) {
           for (const p of paths) {
             const rp = resolveArtifactPath(p, ev.project);
@@ -2777,7 +2783,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     }
     const mgr = ensureCollabVisualMgr();
     if (mgr) mgr.sync(visualItems, nodePosMap);
-    const sig = JSON.stringify([...byKey.entries()].map(([k, b]) => [k, b.text, b.active ? 1 : 0, b.artifacts.length]));
+    const sig = JSON.stringify([...byKey.entries()].map(([k, b]) => [k, b.text, b.active ? 1 : 0, b.error ? 1 : 0, b.artifacts.length]));
     window.__ocLiveMeta = {
       sig,
       get(memberId, name) {
