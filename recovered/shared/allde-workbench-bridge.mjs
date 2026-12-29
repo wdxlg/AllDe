@@ -289,8 +289,7 @@ const BRIDGE_CSS = `
 .monaco-workbench.vs .ad-fluent-tooltip,
 .monaco-workbench.hc-light .ad-fluent-tooltip,
 .monaco-workbench.vs ~ .ad-fluent-tooltip,
-.monaco-workbench.hc-light ~ .ad-fluent-tooltip,
-body:has(.monaco-workbench.vs, .monaco-workbench.hc-light) .ad-fluent-tooltip {
+.monaco-workbench.hc-light ~ .ad-fluent-tooltip {
   color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground, #1E293B));
   background: color-mix(in srgb, var(--vscode-editorHoverWidget-background, #FFFFFF) 94%, transparent);
   border-color: rgba(15, 23, 42, 0.10);
@@ -662,12 +661,18 @@ function el(doc, tag, className, text) {
 }
 
 // ==================== 2. AI 来信元数据持久化读写（IStorageService） ====================
+const peerStoreCache = new WeakMap();
+
 function loadPeerStore(storageService) {
   if (!storageService) return {};
   try {
     const raw = storageService.get(AI_PEER_STORAGE_KEY, -1 /* APPLICATION */, "{}");
+    const cached = peerStoreCache.get(storageService);
+    if (cached && cached.raw === raw) return cached.map;
     const parsed = JSON.parse(raw || "{}");
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    const out = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    peerStoreCache.set(storageService, { raw, map: out });
+    return out;
   } catch {
     return {};
   }
@@ -678,7 +683,9 @@ function savePeerStore(storageService, map) {
   try {
     const entries = Object.entries(map || {});
     const trimmed = entries.length > 800 ? Object.fromEntries(entries.slice(entries.length - 800)) : map;
-    storageService.store(AI_PEER_STORAGE_KEY, JSON.stringify(trimmed), -1 /* APPLICATION */, 1 /* MACHINE */);
+    const raw = JSON.stringify(trimmed);
+    peerStoreCache.set(storageService, { raw, map: trimmed });
+    storageService.store(AI_PEER_STORAGE_KEY, raw, -1 /* APPLICATION */, 1 /* MACHINE */);
   } catch {}
 }
 

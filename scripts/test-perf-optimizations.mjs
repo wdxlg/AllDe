@@ -801,3 +801,136 @@ class Host {
     try { fs.rmSync(area, { recursive: true, force: true }); } catch {}
   }
 });
+
+test("Chat, preview, session-open, IPC polling, and checkpoint performance guardrails", async () => {
+  const ROOT = path.resolve(import.meta.dirname, "..");
+  const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
+
+  // 1. Live unit test: allde-workbench-bridge loadPeerStore raw-string cache avoids repeated JSON.parse per chat row
+  const { recordAiPeerTurnMeta, resolveAiPeerMetaForRequest } = await import("../recovered/shared/allde-workbench-bridge.mjs");
+  let backing = new Map();
+  let getCalls = 0;
+  const mockStorage = {
+    get(key, _scope, fb) {
+      getCalls++;
+      return backing.has(key) ? backing.get(key) : fb;
+    },
+    store(key, val) {
+      backing.set(key, String(val));
+    }
+  };
+  recordAiPeerTurnMeta(mockStorage, "vscode-chat-session://local/abc", "req-1", "hello peer", { surface: "collab", surfaceLabel: "协作", name: "小助" });
+  const origParse = JSON.parse;
+  let parseCount = 0;
+  JSON.parse = (...args) => { parseCount++; return origParse(...args); };
+  try {
+    for (let i = 0; i < 200; i++) {
+      const hit = resolveAiPeerMetaForRequest({ sessionResource: "vscode-chat-session://local/abc", requestId: "req-1" }, mockStorage);
+      assert.equal(hit?.name, "小助");
+    }
+    assert.equal(parseCount, 0, "cached loadPeerStore must perform 0 JSON.parse calls on unchanged storage raw value");
+    // External mutation invalidates cache immediately
+    const cur = origParse(backing.get("allde.aiPeerMessages.v1"));
+    cur["vscode-chat-session://local/abc::req::req-2"] = { surface: "chat", surfaceLabel: "AI", name: "外部写入" };
+    backing.set("allde.aiPeerMessages.v1", JSON.stringify(cur));
+    const hit2 = resolveAiPeerMetaForRequest({ sessionResource: "vscode-chat-session://local/abc", requestId: "req-2" }, mockStorage);
+    assert.equal(hit2?.name, "外部写入");
+    assert.equal(parseCount, 1, "external storage update must trigger exactly 1 re-parse");
+  } finally {
+    JSON.parse = origParse;
+  }
+
+  // 2. Live unit test: StepCheckpointStore writes compact JSON and stat-caches readIndex
+  const { StepCheckpointStore } = await import("../recovered/shared/step-checkpoints.mjs");
+  const cpDir = fs.mkdtempSync(path.join(os.tmpdir(), "allde-cp-perf-"));
+  const wsDir = path.join(cpDir, "ws");
+  fs.mkdirSync(wsDir, { recursive: true });
+  try {
+    const cpStore = new StepCheckpointStore(path.join(cpDir, "store"));
+    const sampleIdx = {
+      version: 1,
+      seq: 50,
+      steps: Array.from({ length: 120 }, (_, i) => ({ id: `step-${i}`, seq: i + 1, tool: "edit_file", file: `src/f${i}.ts`, ts: 1700000000000 + i }))
+    };
+    cpStore.writeIndex(wsDir, sampleIdx);
+    const rawDisk = fs.readFileSync(cpStore.indexFile(wsDir), "utf8");
+    assert.ok(!rawDisk.includes("\n  "), "StepCheckpointStore index.json must be compact JSON without pretty-print indentation bloat");
+    const first = cpStore.readIndex(wsDir);
+    assert.equal(first.steps.length, 120);
+    const t0 = performance.now();
+    for (let i = 0; i < 50; i++) {
+      const hit = cpStore.readIndex(wsDir);
+      assert.equal(hit.seq, 50);
+    }
+    const dt = performance.now() - t0;
+    assert.ok(dt < 50, `50 stat-cached readIndex calls should take < 50ms, got ${dt.toFixed(2)}ms`);
+  } finally {
+    try { fs.rmSync(cpDir, { recursive: true, force: true }); } catch {}
+  }
+
+  // 3. Static & architectural guardrails for P0/P1 chat, preview, and IPC fixes
+  const mod2501 = read("recovered/esm/027-workbench.desktop.main.js/module-2501.mjs");
+  assert.doesNotMatch(mod2501, /setInterval\(\(\) => \{\s*if \(!this\.shuttingDown\) void this\.ocPollExternalSessions\(\);\s*\}, 900\)/, "ChatSessionStore must not unconditionally poll all directories every 900ms");
+  assert.match(mod2501, /this\._ocDirtyScopes/, "ChatSessionStore must track per-directory dirty scopes to avoid full-dir lstat storms");
+  assert.match(mod2501, /this\._ocPendingWriteBySession/, "ChatSessionStore readSession must only await writes for the same sessionId");
+  assert.match(mod2501, /const PROBE_BYTES = 65536;/, "ocDiskHasRequests must probe first 64KB before reading multi-MB session files");
+  assert.match(mod2501, /structuredClone\(snapData\)/, "readSession must prefer structuredClone over JSON.parse(JSON.stringify)");
+
+  const mod2502 = read("recovered/esm/027-workbench.desktop.main.js/module-2502.mjs");
+  assert.match(mod2502, /delete cleanMeta\.toolContext;/, "ocTrimRequestObjectForHub must strip result.metadata.toolContext (15MB+ payload)");
+  assert.match(mod2502, /new RunOnceScheduler\(\(\) => \{\s*void this\.flush\(\);\s*\}, 1200\)/, "AllDeSharedChat must coalesce streaming publishes to >= 1200ms baseline");
+
+  const mod0185 = read("recovered/esm/000-extension.js/module-0185.mjs");
+  assert.match(mod0185, /this\.atomic\(this\.file\("windows", this\.windowId\), safe, \{ sync: false \}\)/, "publishWindow heartbeat must not force fsync on every 5s tick");
+  assert.match(mod0185, /const nameSet = new Set\(names\);/, "listChats must prune summaryCache in O(N) using a Set");
+
+  const mod2765 = read("recovered/esm/027-workbench.desktop.main.js/module-2765.mjs");
+  assert.doesNotMatch(mod2765, /observer\.observe\(part, \{ childList: true, subtree: true, characterData: true \}\)/, "module-2765 must not attach a dead subtree+characterData MutationObserver for disabled ocTagModeTab");
+
+  const animCont = read("recovered/esm/027-workbench.desktop.main.js/allde-anim-continuity.mjs");
+  assert.doesNotMatch(animCont, /new\s+(?:[\w$.]+\.)?MutationObserver/, "allde-anim-continuity must use animationstart only (zero document-wide MutationObserver)");
+  assert.doesNotMatch(animCont, /getAnimations\(\{\s*subtree:\s*true\s*\}\)/, "allde-anim-continuity must never call subtree getAnimations style recalcs");
+
+  const badge = read("recovered/esm/027-workbench.desktop.main.js/allde-chat-taskbar-badge.mjs");
+  assert.match(badge, /_collectPassWidgetState\(\)/, "AllDeChatTaskbarBadge must precompute foreground/waiting widgets once per _update pass");
+  assert.match(badge, /_scheduleSaveReplyTaskCache\(\)/, "AllDeChatTaskbarBadge must debounce localStorage reply task cache writes");
+  assert.doesNotMatch(badge, /Array\.from\(\{ length: 33 \}/, "AllDeChatTaskbarBadge must not synchronously rasterize all 33 pixel sizes");
+
+  const roundPrev = read("recovered/shared/allde-round-preview.mjs");
+  assert.doesNotMatch(roundPrev, /\.innerText\b/, "allde-round-preview must use textContent instead of layout-forcing innerText");
+  assert.match(roundPrev, /const req = last\(model\);\s*if \(!req\?\.response\?\.isComplete\) return false;/, "watchRoundWidget must bail in O(1) during streaming before reading DOM layout");
+
+  for (const rel of [
+    "recovered/esm/027-workbench.desktop.main.js/allde-file-preview.mjs",
+    "recovered/esm/018-sessions.desktop.main.js/allde-file-preview.mjs"
+  ]) {
+    const fp = read(rel);
+    assert.match(fp, /var OC_FP_TEXT_LIMIT = 2 \* 1024 \* 1024;/, `${rel} must cap text preview reads to 2 MB`);
+    assert.doesNotMatch(fp, /\.oc-fp-backdrop\{[^}]*backdrop-filter:blur/, `${rel} must not apply full-screen backdrop-filter blur on preview modal`);
+    assert.match(fp, /new IntersectionObserver/, `${rel} PDF preview must lazy-render pages via IntersectionObserver`);
+  }
+  assert.doesNotMatch(read("recovered/esm/027-workbench.desktop.main.js/allde-file-preview.mjs"), /attachObserver\.observe\(doc\.documentElement/, "inline HTML preview must not attach per-row documentElement MutationObservers");
+
+  const replyEnh = read("recovered/shared/allde-reply-enhance.mjs");
+  assert.doesNotMatch(replyEnh, /this\._attachObs\.observe\(this\.doc\.documentElement/, "OcInlineWidgetPart must not attach per-widget documentElement MutationObservers");
+  assert.match(replyEnh, /this\._renderTimer = setTimeout/, "OcDocCardPart must throttle streaming _render updates");
+
+  const quotes = read("recovered/esm/027-workbench.desktop.main.js/chat-message-quotes.mjs");
+  assert.doesNotMatch(quotes, /\.innerText\b/, "chat-message-quotes must not force layout via innerText");
+  assert.match(quotes, /blockquote:not\(\[data-severity\]\)/, "chat-message-quotes must skip callout blockquotes");
+
+  const comp = read("recovered/esm/027-workbench.desktop.main.js/allde-companion.mjs");
+  assert.match(comp, /let resizeObserved = false;/, "allde-companion must only attach ResizeObserver while browser disclosure slot is visible");
+
+  const mod1566 = read("recovered/esm/027-workbench.desktop.main.js/module-1566.mjs");
+  assert.match(mod1566, /t\.ocEmptyDirty/, "PartLayout.layout must only probe empty title when title DOM actually mutated");
+
+  for (const cssRel of [
+    "assets/resources/app/out/vs/workbench/workbench.desktop.main.css",
+    "assets/resources/app/out/vs/sessions/sessions.desktop.main.css"
+  ]) {
+    const css = read(cssRel);
+    assert.doesNotMatch(css, /\.monaco-hover\s*\{[^}]*backdrop-filter:\s*blur/, `${cssRel} must not apply backdrop-filter blur on .monaco-hover (stalls chat preview hover)`);
+    assert.doesNotMatch(css, /\.interactive-session details\[open\] > :not\(summary\)\s*\)\s*\{\s*animation:/, `${cssRel} must not animate all details[open] children in chat`);
+  }
+});

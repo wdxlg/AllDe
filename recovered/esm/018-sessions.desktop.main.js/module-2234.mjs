@@ -865,11 +865,23 @@ function ocHideInlineDupMedia(part) {
   if (!part._ocDupMediaObs) {
     const win = root.ownerDocument?.defaultView;
     if (!win?.MutationObserver) return;
-    let queued = false;
-    const obs = new win.MutationObserver(() => { if (queued) return; queued = true; win.requestAnimationFrame(() => { queued = false; part._ocDupMediaApply?.(); }); });
+    let timer = 0;
+    const hasRelevant = (records) => {
+      for (const rec of records) {
+        for (const n of rec.addedNodes) {
+          if (n.nodeType !== 1) continue;
+          if (n.tagName === "A" || n.tagName === "IMG" || n.tagName === "VIDEO" || n.tagName === "AUDIO" || n.querySelector?.("a, img, video, audio")) return true;
+        }
+      }
+      return false;
+    };
+    const obs = new win.MutationObserver((records) => {
+      if (timer || !hasRelevant(records)) return;
+      timer = win.setTimeout(() => { timer = 0; part._ocDupMediaApply?.(); }, 120);
+    });
     obs.observe(root, { childList: true, subtree: true });
     part._ocDupMediaObs = obs;
-    part._register?.({ dispose: () => { obs.disconnect(); part._ocDupMediaObs = void 0; part._ocDupMediaApply = void 0; } });
+    part._register?.({ dispose: () => { if (timer) win.clearTimeout(timer); obs.disconnect(); part._ocDupMediaObs = void 0; part._ocDupMediaApply = void 0; } });
   }
   part._ocDupMediaApply = apply;
 }

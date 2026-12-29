@@ -98,7 +98,7 @@ function versionTag(sha) {
 function atomicWriteJson(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + "\n", "utf8");
+  fs.writeFileSync(tmp, JSON.stringify(data), "utf8");
   fs.renameSync(tmp, file);
 }
 
@@ -364,16 +364,38 @@ export class StepCheckpointStore {
   }
 
   readIndex(root) {
-    const raw = readJsonSafe(this.indexFile(root), () => ({ version: 1, seq: 0, steps: [] }));
-    return {
-      version: 1,
-      seq: Number.isInteger(raw.seq) && raw.seq >= 0 ? raw.seq : 0,
-      steps: Array.isArray(raw.steps) ? raw.steps : []
-    };
+    const file = this.indexFile(root);
+    const cache = this._indexCache ?? (this._indexCache = new Map());
+    try {
+      const st = fs.statSync(file);
+      const hit = cache.get(file);
+      if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) {
+        return hit.data;
+      }
+      const raw = readJsonSafe(file, () => ({ version: 1, seq: 0, steps: [] }));
+      const normalized = {
+        version: 1,
+        seq: Number.isInteger(raw.seq) && raw.seq >= 0 ? raw.seq : 0,
+        steps: Array.isArray(raw.steps) ? raw.steps : []
+      };
+      cache.set(file, { mtimeMs: st.mtimeMs, size: st.size, data: normalized });
+      return normalized;
+    } catch {
+      cache.delete(file);
+      return { version: 1, seq: 0, steps: [] };
+    }
   }
 
   writeIndex(root, idx) {
-    atomicWriteJson(this.indexFile(root), idx);
+    const file = this.indexFile(root);
+    atomicWriteJson(file, idx);
+    const cache = this._indexCache ?? (this._indexCache = new Map());
+    try {
+      const st = fs.statSync(file);
+      cache.set(file, { mtimeMs: st.mtimeMs, size: st.size, data: idx });
+    } catch {
+      cache.delete(file);
+    }
   }
 
   readTrash(root) {

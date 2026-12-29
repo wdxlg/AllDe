@@ -173,24 +173,12 @@ var PartLayout = class _PartLayout {
       ocTitleHidden = this.ocTitleHiddenLast;
     } else try {
       const t = this.contentArea?.parentElement?.querySelector(":scope > .composite.title");
-      // AllDe ae-fix30: 标题行既没有可见标题也没有可见按钮时（聊天/Bridge 上方那条空白）直接收起
+      // AllDe ae-fix30 / perf-20261229: 仅在首次或标题栏 DOM 真正变化时探测空标题，避免每次 PartLayout.layout() 触发强制回流
       if (t) {
-        const vis = (el) => !!el && el.offsetWidth > 0 && el.offsetHeight > 0;
-        const hasLabel = [...t.querySelectorAll(".title-label")].some((l) => vis(l) && l.textContent.trim());
-        const hasAction = [...t.querySelectorAll(".action-item")].some((i) => vis(i) && i.getBoundingClientRect().width > 0);
-        const wasEmpty = t.dataset.ocEmptyTitle === "1";
-        if (!wasEmpty && !hasLabel && !hasAction && t.offsetWidth > 0) {
-          t.dataset.ocEmptyTitle = "1";
-          t.style.display = "none";
-        } else if (wasEmpty) {
-          t.style.display = "";
-          const lab = [...t.querySelectorAll(".title-label")].some((l) => vis(l) && l.textContent.trim());
-          const act = [...t.querySelectorAll(".action-item")].some((i) => vis(i));
-          if (!lab && !act) t.style.display = "none";
-          else delete t.dataset.ocEmptyTitle;
-        }
         if (!t.ocEmptyObs) {
+          t.ocEmptyDirty = true;
           t.ocEmptyObs = new t.ownerDocument.defaultView.MutationObserver(() => {
+            t.ocEmptyDirty = true;
             if (t.ocEmptyPending) return;
             t.ocEmptyPending = true;
             t.ownerDocument.defaultView.setTimeout(() => {
@@ -199,11 +187,30 @@ var PartLayout = class _PartLayout {
             }, 50);
           });
           t.ocEmptyObs.observe(t, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "aria-hidden"] });
-          t.ownerDocument.defaultView.setTimeout(() => { try { this.ocOwner?.relayout?.(); } catch {} }, 400);
-          t.ownerDocument.defaultView.setTimeout(() => { try { this.ocOwner?.relayout?.(); } catch {} }, 2000);
+          t.ownerDocument.defaultView.setTimeout(() => { t.ocEmptyDirty = true; try { this.ocOwner?.relayout?.(); } catch {} }, 400);
+          t.ownerDocument.defaultView.setTimeout(() => { t.ocEmptyDirty = true; try { this.ocOwner?.relayout?.(); } catch {} }, 2000);
         }
+        const wasEmpty = t.dataset.ocEmptyTitle === "1";
+        if (t.ocEmptyDirty) {
+          t.ocEmptyDirty = false;
+          const vis = (el) => !!el && el.offsetWidth > 0 && el.offsetHeight > 0;
+          if (!wasEmpty) {
+            const hasLabel = [...t.querySelectorAll(".title-label")].some((l) => vis(l) && l.textContent.trim());
+            const hasAction = [...t.querySelectorAll(".action-item")].some((i) => vis(i));
+            if (!hasLabel && !hasAction && t.offsetWidth > 0) {
+              t.dataset.ocEmptyTitle = "1";
+              t.style.display = "none";
+            }
+          } else {
+            t.style.display = "";
+            const lab = [...t.querySelectorAll(".title-label")].some((l) => vis(l) && l.textContent.trim());
+            const act = [...t.querySelectorAll(".action-item")].some((i) => vis(i));
+            if (!lab && !act) t.style.display = "none";
+            else delete t.dataset.ocEmptyTitle;
+          }
+        }
+        ocTitleHidden = t.dataset.ocEmptyTitle === "1" || t.style.display === "none";
       }
-      ocTitleHidden = !!t && t.ownerDocument.defaultView.getComputedStyle(t).display === "none";
     } catch {
     }
     this.ocTitleHiddenLast = ocTitleHidden;

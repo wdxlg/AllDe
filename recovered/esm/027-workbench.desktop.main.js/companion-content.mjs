@@ -63,7 +63,8 @@ export function bindOutputs(parent, s, turn, {pick, height, alive, publish, inli
   // Inline results and footer cards are separate click targets, even for the same file.
   function registerMedia() {
     for (const media of parent.querySelectorAll('.rendered-markdown :is(img,video,audio),.chat-generated-image-result img,.oc-inline-img-thumb img')) {
-      if (media.closest('.oc-turn-files,.oc-chat-artifacts') || !media.getClientRects().length) continue;
+      if (media.closest('.oc-turn-files,.oc-chat-artifacts')) continue;
+      if (!(media.offsetWidth > 0 || media.offsetHeight > 0)) continue;
       const found = resolve(media);
       if (!found?.direct) continue;
       media.style.cursor = 'pointer';
@@ -76,7 +77,7 @@ export function bindOutputs(parent, s, turn, {pick, height, alive, publish, inli
       frame = 0;
       if (!alive() || !parent.isConnected) return;
       registerMedia();
-      if (dirty && parent.getClientRects().length) { dirty = false; height(); }
+      if (dirty && (parent.offsetWidth > 0 || parent.offsetHeight > 0)) { dirty = false; height(); }
     });
   }
   function choose(event) {
@@ -109,16 +110,26 @@ export function bindOutputs(parent, s, turn, {pick, height, alive, publish, inli
       stage.append(cover);
     }
   }
+  const relevantSel = 'img,video,audio,.oc-preview-target,.oc-turn-files,.oc-chat-artifacts-list,.oc-activity-inline-visual,.chat-generated-image-result,.oc-inline-live-html';
+  const hasRelevantNode = (n) => n && n.nodeType === 1 && (n.matches(relevantSel) || Boolean(n.querySelector(relevantSel)));
   const observer = new win.MutationObserver(records => {
     if (!alive()) return;
+    let relevant = false;
     for (const change of records) {
       if (change.target.closest?.('.oc-reply-browser-slot')) continue;
-      for (const n of change.addedNodes) accept(n);
-      for (const n of change.removedNodes) if (n.nodeType === 1) {
-        resize.unobserve(n); n.querySelectorAll(tracked).forEach(el => resize.unobserve(el));
+      for (const n of change.addedNodes) {
+        if (n.nodeType !== 1) continue;
+        accept(n);
+        if (!relevant && hasRelevantNode(n)) relevant = true;
       }
-      if ([...change.addedNodes,...change.removedNodes].some(n => n.nodeType === 1)) schedule(false);
+      for (const n of change.removedNodes) {
+        if (n.nodeType !== 1) continue;
+        resize.unobserve(n);
+        n.querySelectorAll(tracked).forEach(el => resize.unobserve(el));
+        if (!relevant && hasRelevantNode(n)) relevant = true;
+      }
     }
+    if (relevant) schedule(false);
   });
   const loaded = e => { if (e.target?.matches?.('img,video,audio') && !e.target.closest(excluded)) schedule(true); };
   const mediaEvents = ['load','loadedmetadata','error'], clicks = ['mousedown','auxclick','click'];

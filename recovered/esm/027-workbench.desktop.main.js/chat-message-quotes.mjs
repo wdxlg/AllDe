@@ -208,12 +208,15 @@ export function bindReplyQuotes(root, widget, item, changed) {
   if (!vm || !session || session !== scope(widget) || !root?.ownerDocument?.defaultView) return { dispose() {} };
   const targets = new WeakMap();
   const win = root.ownerDocument.defaultView;
-  let frame;
+  let frame, timer;
   function decorate() {
     frame = undefined;
     if (vm !== widget.viewModel || session !== scope(widget) || item.errorDetails?.responseIsFiltered) return;
-    const blocks = root.querySelectorAll('blockquote');
-    if (!blocks.length) return;
+    const blocks = root.querySelectorAll('blockquote:not([data-severity])');
+    if (!blocks.length) {
+      if (item.isComplete) observer?.disconnect();
+      return;
+    }
     const items = vm.getItems();
     const end = items.indexOf(item);
     if (end < 0) return;
@@ -222,7 +225,7 @@ export function bindReplyQuotes(root, widget, item, changed) {
     const saved = item.result?.metadata?.alldeQuoteSources;
     let resized = false;
     for (const block of blocks) {
-      const text = compact(block.innerText || block.textContent);
+      const text = compact(block.textContent);
       const savedRef = Array.isArray(saved) && saved.find(ref => ref?.text === text);
       const source = savedRef ? users.find(u => u.id === savedRef.requestId && !u.isSystemInitiated && compact(u.messageText || '').includes(text)) : uniqueQuoteSource(users, text, attached, session);
       if (!source || block.closest('pre, code') || block.querySelector('blockquote, a, button, pre, img, input')) {
@@ -247,7 +250,7 @@ export function bindReplyQuotes(root, widget, item, changed) {
   function activate(e) {
     const block = e.target.closest?.('blockquote');
     const ref = targets.get(block);
-    if (!ref || item.errorDetails?.responseIsFiltered || block.querySelector('a, button, pre, img, input') || compact(block.innerText || block.textContent) !== ref.text ||
+    if (!ref || item.errorDetails?.responseIsFiltered || block.querySelector('a, button, pre, img, input') || compact(block.textContent) !== ref.text ||
         (e.type === 'keydown' ? e.key !== 'Enter' && e.key !== ' ' : win.getSelection()?.isCollapsed === false)) return;
     e.preventDefault();
     e.stopPropagation();
@@ -257,16 +260,33 @@ export function bindReplyQuotes(root, widget, item, changed) {
       changed();
     });
   }
-  const refresh = () => { frame ??= win.requestAnimationFrame(decorate); };
-  const observer = new win.MutationObserver(refresh);
-  const listener = !item.isComplete ? item.onDidChange?.(() => { if (item.isComplete) refresh(); }) : undefined;
-  observer.observe(root, { childList:true, subtree:true, characterData:true });
+  const runDecorate = () => { frame ??= win.requestAnimationFrame(decorate); };
+  const refresh = () => {
+    if (!item.isComplete) {
+      if (timer !== undefined) return;
+      timer = win.setTimeout(() => { timer = undefined; runDecorate(); }, 350);
+      return;
+    }
+    runDecorate();
+  };
+  let observer;
+  const listener = !item.isComplete ? item.onDidChange?.(() => {
+    if (item.isComplete) {
+      if (timer !== undefined) { win.clearTimeout(timer); timer = undefined; }
+      runDecorate();
+    }
+  }) : undefined;
   root.addEventListener('click', activate);
   root.addEventListener('keydown', activate);
   decorate();
+  if (!item.isComplete || root.querySelector('blockquote:not([data-severity])')) {
+    observer = new win.MutationObserver(refresh);
+    observer.observe(root, { childList:true, subtree:true });
+  }
   return { dispose() {
-    observer.disconnect();
+    observer?.disconnect();
     listener?.dispose();
+    if (timer !== undefined) win.clearTimeout(timer);
     if (frame !== undefined) win.cancelAnimationFrame(frame);
     root.removeEventListener('click', activate);
     root.removeEventListener('keydown', activate);

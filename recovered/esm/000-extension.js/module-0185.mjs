@@ -321,7 +321,7 @@ var WorkspaceHubStore = class {
       userDataDir: typeof value.userDataDir === "string" ? value.userDataDir.slice(0, 4096) : void 0,
       pid: Number.isSafeInteger(value.pid) && value.pid > 0 ? value.pid : void 0
     };
-    await this.atomic(this.file("windows", this.windowId), safe);
+    await this.atomic(this.file("windows", this.windowId), safe, { sync: false });
   }
   async listWindows() {
     const entries = await fs3.readdir(import_node_path33.default.join(this.root, "windows"));
@@ -394,7 +394,8 @@ var WorkspaceHubStore = class {
       } catch {
       }
     }
-    for (const key of this.summaryCache.keys()) if (!names.includes(`${key}.json`)) {
+    const nameSet = new Set(names);
+    for (const key of this.summaryCache.keys()) if (!nameSet.has(`${key}.json`)) {
       this.summaryCache.delete(key);
       this.headerCache.delete(key);
       this.summaryDirty = true;

@@ -88,7 +88,7 @@ export async function ocAskToOpenPresentedExe(ev,uri,insta) {
 var OC_FP_ID = "allde.previewFile";
 // AllDe doc-card: reply documents (long markdown / text code blocks) are previewed from a read-only in-memory file system.
 var OC_DOC_SCHEME = "allde-doc";
-var OC_FP_TEXT_LIMIT = 100 * 1024 * 1024;
+var OC_FP_TEXT_LIMIT = 2 * 1024 * 1024;
 var OC_FP_IMAGE = /\.(png|jpe?g|gif|webp|bmp|ico|avif|apng)$/i;
 var OC_FP_VIDEO = /\.(mp4|webm|ogv|mov|m4v)$/i;
 var OC_FP_AUDIO = /\.(mp3|wav|ogg|oga|flac|m4a|aac|opus)$/i;
@@ -765,7 +765,7 @@ function ocFpEnsureStyle(doc) {
   const st = doc.createElement("style");
   st.id = "oc-fp-style";
   st.textContent = `
-.oc-fp-backdrop{position:fixed;inset:0;z-index:2540;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.46);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);animation:oc-fp-in .14s ease-out;user-select:none}
+.oc-fp-backdrop{position:fixed;inset:0;z-index:2540;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.56);animation:oc-fp-in .14s ease-out;user-select:none}
 .oc-fp-panel{position:relative;display:flex;flex-direction:column;width:min(1140px,86vw);height:min(840px,86vh);border-radius:12px;overflow:hidden;background:var(--vscode-editor-background,#1e1e1e);border:1px solid var(--vscode-widget-border,rgba(255,255,255,.14));box-shadow:0 22px 68px rgba(0,0,0,.6),0 2px 12px rgba(0,0,0,.35);user-select:text}
 .oc-fp-panel.oc-fp-media{width:min(1120px,86vw);height:min(820px,85vh);min-width:340px}
 .oc-fp-panel.oc-fp-fit{width:min(1080px,86vw);height:auto;min-width:440px;max-height:85vh}
@@ -861,11 +861,46 @@ try{
   msg.remove();
   window.__ocVsApi?.postMessage({type:"oc-fp-meta",meta:"共 "+doc.numPages+" 页"});
   const dpr=window.devicePixelRatio||1;
+  const firstPage=await doc.getPage(1);
+  const firstVp1=firstPage.getViewport({scale:1});
+  const baseCss=Math.min(window.innerWidth-36,980)/firstVp1.width;
+  const estW=Math.floor(firstVp1.width*baseCss),estH=Math.floor(firstVp1.height*baseCss);
+  const rendered=new Set(),rendering=new Set();
+  const renderPage=async(num,slot)=>{
+    if(rendered.has(num)||rendering.has(num))return;
+    rendering.add(num);
+    try{
+      const page=num===1?firstPage:await doc.getPage(num);
+      const w1=page.getViewport({scale:1}).width;
+      const css=Math.min(window.innerWidth-36,980)/w1;
+      const vp=page.getViewport({scale:css*dpr});
+      const c=document.createElement("canvas");
+      c.width=Math.floor(vp.width);c.height=Math.floor(vp.height);
+      c.style.width=Math.floor(vp.width/dpr)+"px";c.style.height=Math.floor(vp.height/dpr)+"px";
+      slot.style.width=c.style.width;slot.style.height=c.style.height;
+      slot.replaceChildren(c);
+      await page.render({canvasContext:c.getContext("2d"),viewport:vp}).promise;
+      rendered.add(num);
+    }finally{rendering.delete(num);}
+  };
+  const slots=[];
   for(let i=1;i<=doc.numPages;i++){
-    const page=await doc.getPage(i);const w1=page.getViewport({scale:1}).width;
-    const css=Math.min(window.innerWidth-36,980)/w1;const vp=page.getViewport({scale:css*dpr});
-    const c=document.createElement("canvas");c.width=Math.floor(vp.width);c.height=Math.floor(vp.height);c.style.width=Math.floor(vp.width/dpr)+"px";c.style.height=Math.floor(vp.height/dpr)+"px";
-    pages.append(c);await page.render({canvasContext:c.getContext("2d"),viewport:vp}).promise;
+    const slot=document.createElement("div");
+    slot.dataset.page=String(i);
+    slot.style.cssText="width:"+estW+"px;height:"+estH+"px;background:rgba(128,128,128,.12);border-radius:4px;display:flex;align-items:center;justify-content:center";
+    pages.append(slot);slots.push(slot);
+  }
+  const io=new IntersectionObserver((entries)=>{
+    for(const en of entries){
+      if(!en.isIntersecting)continue;
+      const num=Number(en.target.dataset.page);
+      io.unobserve(en.target);
+      void renderPage(num,en.target);
+    }
+  },{rootMargin:"600px 0px"});
+  for(let i=0;i<slots.length;i++){
+    if(i<3)await renderPage(i+1,slots[i]);
+    else io.observe(slots[i]);
   }
 }catch(e){msg.textContent="PDF 显示失败："+(e&&e.message||e)+"。中键点文件可在编辑器中打开。";}
 </script></body></html>`;

@@ -72,17 +72,18 @@ function ocTrimRequestObjectForHub(req, compactAllParts) {
   let out = req;
   if (req.result && typeof req.result === "object" && req.result.metadata && typeof req.result.metadata === "object") {
     const meta = req.result.metadata;
-    if ("alldeToolContext" in meta || "alldeToolReplay" in meta || "alldeReplay" in meta) {
+    if ("toolContext" in meta || "alldeToolContext" in meta || "alldeToolReplay" in meta || "alldeReplay" in meta) {
       const cleanMeta = { ...meta };
+      delete cleanMeta.toolContext;
       delete cleanMeta.alldeToolContext;
       delete cleanMeta.alldeToolReplay;
       delete cleanMeta.alldeReplay;
       out = { ...out, result: { ...req.result, metadata: cleanMeta } };
     }
   }
-  if (Array.isArray(req.response) && (compactAllParts || req.response.length > 20)) {
+  if (Array.isArray(req.response) && (compactAllParts || req.response.length > 8)) {
     const respLen = req.response.length;
-    const fullTail = compactAllParts ? 0 : 16;
+    const fullTail = compactAllParts ? 0 : 6;
     let changed = false;
     const nextResp = new Array(respLen);
     for (let pIdx = 0; pIdx < respLen; pIdx++) {
@@ -112,7 +113,7 @@ function ocFinalizeSharedChatData(data, extraPatch) {
   delete data.inputState;
   delete data.pendingRequests;
   if (Array.isArray(data.requests) && data.requests.length > 0) {
-    const keepFull = Math.min(2, data.requests.length);
+    const keepFull = Math.min(1, data.requests.length);
     const cutoff = data.requests.length - keepFull;
     for (let i = 0; i < data.requests.length; i++) {
       data.requests[i] = ocTrimRequestObjectForHub(data.requests[i], i < cutoff);
@@ -153,10 +154,11 @@ var AllDeSharedChat = class extends Disposable {
     this.tracked = /* @__PURE__ */ new Map();
     this.flushing = false;
     this.lastWarning = "";
-    // webui-smooth-20261124: publish ~every 200ms while a reply streams (was effectively ~1.3s), back off when serializing is slow or publishing fails
+    // perf-20261229: coalesce streaming Hub publishes to 1200ms baseline (with size/cost backoff) so
+    // renderer main thread doesn't stringify multi-MB transcripts 5x/sec while streaming.
     this.scheduler = this._register(new RunOnceScheduler(() => {
       void this.flush();
-    }, 200));
+    }, 1200));
     this.flushCost = 0;
     this.flushFailed = false;
     this._register(autorun((reader) => {
@@ -259,7 +261,7 @@ var AllDeSharedChat = class extends Disposable {
     let data;
     if (typeof model.toExport === "function" && Array.isArray(model.getRequests?.())) {
       const liveReqs = model.getRequests();
-      const keepFull = Math.min(2, liveReqs.length);
+      const keepFull = Math.min(1, liveReqs.length);
       const cutoff = liveReqs.length - keepFull;
       const exportedReqs = new Array(liveReqs.length);
       for (let i = 0; i < liveReqs.length; i++) {
@@ -365,9 +367,9 @@ var AllDeSharedChat = class extends Disposable {
     } finally {
       this.flushing = false;
       if ([...this.tracked.values()].some((v2) => v2.dirty)) {
-        const costBackoff = this.flushCost > 25 ? Math.min(6000, this.flushCost * 10) : 0;
-        const sizeBackoff = maxFrameChars > 8 * 1024 * 1024 ? 4000 : maxFrameChars > 2 * 1024 * 1024 ? 1800 : maxFrameChars > 512 * 1024 ? 800 : this.flushCost > 15 ? 400 : 200;
-        const delay = this.flushFailed ? 1500 : Math.max(costBackoff, sizeBackoff);
+        const costBackoff = this.flushCost > 25 ? Math.min(6000, this.flushCost * 12) : 0;
+        const sizeBackoff = maxFrameChars > 8 * 1024 * 1024 ? 5000 : maxFrameChars > 2 * 1024 * 1024 ? 2500 : maxFrameChars > 512 * 1024 ? 1500 : 1200;
+        const delay = this.flushFailed ? 2000 : Math.max(costBackoff, sizeBackoff);
         this.scheduler.schedule(delay);
       }
     }

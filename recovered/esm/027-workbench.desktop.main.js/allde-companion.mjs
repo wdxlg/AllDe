@@ -351,7 +351,7 @@ export function syncBrowserDisclosure(tpl, element, key, current, height, open) 
     });
   };
   const resize = new doc.defaultView.ResizeObserver(remeasure);
-  resize.observe(row);
+  let resizeObserved = false;
   const render = changed => {
     if (changed && key !== changed) return;
     const tabs = [...s.history.values()].filter(t => t.turns.has(turn));
@@ -360,7 +360,10 @@ export function syncBrowserDisclosure(tpl, element, key, current, height, open) 
     if (last === signature) return;
     last = signature;
     const was = !row.hidden;
-    row.hidden = !tabs.length;
+    const nextHidden = !tabs.length;
+    row.hidden = nextHidden;
+    if (!nextHidden && !resizeObserved) { resize.observe(row); resizeObserved = true; }
+    else if (nextHidden && resizeObserved) { resize.unobserve(row); resizeObserved = false; }
     head.setAttribute('aria-expanded',String(expanded));
     const active = tabs.some(t => !t.closed && t.activeTurn === turn && (t.working || !element.isComplete));
     group.update(tabs,expanded,active,turn);

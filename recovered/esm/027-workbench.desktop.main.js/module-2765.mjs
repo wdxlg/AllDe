@@ -1128,42 +1128,19 @@ var ChatViewPane = class extends ViewPane {
       const toBridge = tab.getAttribute("data-oc-mode") !== "bridge";
       void this.commandService.executeCommand(toBridge ? "allde.bridge.openSession" : "_allde.bridge.showChat");
     }, true));
-    const Observer = doc.defaultView?.MutationObserver;
-    if (Observer) {
-      const observer = new Observer(() => this.ocScheduleTagModeTab());
-      for (const part of doc.querySelectorAll(".part.auxiliarybar, .part.sidebar, .part.panel")) {
-        observer.observe(part, { childList: true, subtree: true, characterData: true });
-      }
-      this._register(toDisposable(() => observer.disconnect()));
-    }
-    this.ocScheduleTagModeTab();
+    // AllDe perf-20261229: ocTagModeTab is disabled (bridge-switch-step09), so run a single
+    // one-time cleanup instead of attaching a permanent subtree+characterData MutationObserver
+    // across .part.auxiliarybar / .part.sidebar / .part.panel that queried the whole DOM every frame.
+    this.ocTagModeTab();
   }
   ocScheduleTagModeTab() {
-    const doc = this.ocModeTabDoc;
-    const win = doc?.defaultView;
-    if (!win || this.ocModeTabFrame) return;
-    this.ocModeTabFrame = win.requestAnimationFrame(() => {
-      this.ocModeTabFrame = 0;
-      this.ocTagModeTab();
-    });
+    this.ocTagModeTab();
   }
   ocTagModeTab() {
     const doc = this.ocModeTabDoc;
     if (!doc) return;
     // AllDe bridge-switch-step09: 不再把容器标签/标题改造成切换按钮（左右两边长得不一样）；统一用视图标题栏按钮
     for (const label of doc.querySelectorAll("[data-oc-mode]")) label.removeAttribute("data-oc-mode");
-    return;
-    const chatTitle = localize(12705, null);
-    const bridgeTitle = localize(12704, null);
-    for (const label of doc.querySelectorAll(".composite-bar .action-item a.action-label, .part > .composite.title .title-label h2, .pane-header h3.title")) {
-      const text = (label.textContent || "").trim();
-      const mode = text === bridgeTitle ? "bridge" : text === chatTitle ? "chat" : void 0;
-      if (!mode) {
-        if (label.hasAttribute("data-oc-mode")) label.removeAttribute("data-oc-mode");
-        continue;
-      }
-      if (label.getAttribute("data-oc-mode") !== mode) label.setAttribute("data-oc-mode", mode);
-    }
   }
   updateContainerTitle(title) {
     const viewContainer5 = this.viewDescriptorService.getViewContainerByViewId(this.id);

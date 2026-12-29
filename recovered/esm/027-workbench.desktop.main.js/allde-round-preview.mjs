@@ -191,7 +191,9 @@ export class RoundPreviewBody {
     } catch { this.fail(); }
   }
   observeRows() {
-    this.rows.observe(this.container, { childList: true, subtree: true, characterData: true });
+    if (this._observingRows || !this.container) return;
+    this._observingRows = true;
+    this.rows.observe(this.container, { childList: true, subtree: true });
   }
   checkRows() {
     if (!this.visible || this.failed || this.frame) return;
@@ -201,21 +203,32 @@ export class RoundPreviewBody {
       const bounds = this.root.getBoundingClientRect();
       if (!bounds.width || !bounds.height) return;
       const painted = Array.from(this.container.querySelectorAll('.monaco-list-row')).some(row => {
+        if (!(row.offsetHeight > 0)) return false;
         const box = row.getBoundingClientRect();
         return box.height && box.bottom > bounds.top && box.top < bounds.bottom &&
-          (row.innerText?.trim() || row.querySelector('img,video,canvas,.monaco-editor'));
+          (row.textContent?.trim() || row.querySelector('img,video,canvas,.monaco-editor'));
       });
       this.empty = !painted;
-      if (painted) this.notice.hidden = true;
-      else this.status('暂无可预览的消息，可打开对话查看。');
+      if (painted) {
+        this.notice.hidden = true;
+        if (this._observingRows) {
+          this.rows.disconnect();
+          this._observingRows = false;
+        }
+      } else {
+        this.status('暂无可预览的消息，可打开对话查看。');
+      }
     });
   }
   refresh() {
     this.update = undefined;
     if (!this.visible || this.failed || !this.list) return;
     this.dirty = false;
-    try { this.list.refresh(); this.checkRows(); }
-    catch { this.fail(); }
+    try {
+      if (this.empty) this.observeRows();
+      this.list.refresh();
+      this.checkRows();
+    } catch { this.fail(); }
   }
   fail() {
     if (this.disposed) return;
@@ -225,6 +238,7 @@ export class RoundPreviewBody {
   }
   hide() {
     this.visible = false;
+    this._observingRows = false;
     this.rows.disconnect();
     this.resize.disconnect();
     clearTimeout(this.update);
@@ -382,20 +396,20 @@ export function watchRoundWidget(widget, model) {
   let intersecting = false;
   let readyRequestId;
   const visible = () => {
-    if (!widget.visible || widget.viewModel?.model !== model || !widget.domNode.isConnected ||
-        doc.visibilityState !== 'visible' || !doc.hasFocus() || !widget.domNode.getClientRects().length) return false;
-    if (!intersecting) {
-      const rect = widget.domNode.getBoundingClientRect();
-      if (!(rect.width > 8 && rect.height > 8)) return false;
-    }
-    // 不再强要求滚到最底像素（长回复在顶部/中部阅读时 isScrolledToBottom 为 false，会导致绿色未读状态永远清不掉）
+    // Fast O(1) bail during streaming before touching any DOM layout APIs.
     const req = last(model);
-    return Boolean(req?.response?.isComplete);
+    if (!req?.response?.isComplete) return false;
+    if (!widget.visible || widget.viewModel?.model !== model || !widget.domNode.isConnected ||
+        doc.visibilityState !== 'visible' || !doc.hasFocus()) return false;
+    if (intersecting) return true;
+    if (!widget.domNode.getClientRects().length) return false;
+    const rect = widget.domNode.getBoundingClientRect();
+    return rect.width > 8 && rect.height > 8;
   };
   const reader = { key, visible, ready: false };
   readers.add(reader);
   bus()?.postMessage({ type: 'lookup', key });
-  let timer;
+  let timer, scrollTimer;
   const markReady = (id) => {
     if (!readers.has(reader) || id !== last(model)?.id || !visible()) return;
     reader.ready = true;
@@ -406,21 +420,34 @@ export function watchRoundWidget(widget, model) {
     globalThis.__ocRefreshSessionStateColors?.();
   };
   const check = () => {
-    clearTimeout(timer);
-    const id = last(model)?.id;
-    if (!id || !visible()) {
+    const req = last(model);
+    const id = req?.id;
+    if (!id || !req?.response?.isComplete) {
+      if (timer) { clearTimeout(timer); timer = undefined; }
       reader.ready = false;
       if (!id || id !== readyRequestId) readyRequestId = undefined;
       return;
     }
-    if (readyRequestId === id && reader.ready) return;
+    if (readyRequestId === id && reader.ready && visible()) return;
+    clearTimeout(timer);
+    if (!visible()) {
+      reader.ready = false;
+      return;
+    }
     timer = setTimeout(() => markReady(id), 200);
+  };
+  const onScroll = () => {
+    if (scrollTimer) return;
+    scrollTimer = setTimeout(() => {
+      scrollTimer = undefined;
+      check();
+    }, 120);
   };
   const onInteract = () => {
     const id = last(model)?.id;
     if (id && visible()) markReady(id);
   };
-  const scroll = widget.listWidget?.onDidScroll(check), change = model.onDidChange(check);
+  const scroll = widget.listWidget?.onDidScroll(onScroll), change = model.onDidChange(check);
   const viewChange = widget.viewModel?.onDidChange?.(check);
   const observer = new win.IntersectionObserver(entries => {
     intersecting = entries.at(-1)?.isIntersecting === true;
@@ -432,7 +459,7 @@ export function watchRoundWidget(widget, model) {
   widget.domNode.addEventListener('keydown', onInteract, true);
   doc.addEventListener('visibilitychange', check); check();
   return { dispose() {
-    clearTimeout(timer); readers.delete(reader); observer.disconnect();
+    clearTimeout(timer); clearTimeout(scrollTimer); readers.delete(reader); observer.disconnect();
     win.removeEventListener('focus', check); win.removeEventListener('blur', check);
     widget.domNode.removeEventListener('pointerdown', onInteract, true);
     widget.domNode.removeEventListener('keydown', onInteract, true);

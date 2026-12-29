@@ -957,10 +957,8 @@ var GLYPHS = {
   "+": glyph(0.48, 0.62, gLine(0.24, 0.08, 0.24, 0.92), gLine(0.00, 0.50, 0.48, 0.50))
 };
 function clampOverlaySize(size) { return size < 16 ? 16 : size > 64 ? 64 : size; }
-// One frame per pixel size 16..48 (every monitor scale up to 300%, custom scales included); the
-// main process's native host picks the frame equal to GetSystemMetricsForDpi(SM_CXSMICON) for the
-// window's monitor, exactly like 模型助手, so Windows never rescales it.
-var OVERLAY_FRAME_SIZES = Array.from({ length: 33 }, (_, i) => 16 + i);
+// Standard Windows DPI overlay icon sizes (100%..300%); current monitor's exact DPR size is always added dynamically.
+var OVERLAY_FRAME_SIZES = [16, 20, 24, 28, 32, 36, 40, 48];
 function overlayPixelSize() {
   const dpr = safeCall(() => mainWindow.devicePixelRatio, 1) || 1;
   return clampOverlaySize(Math.round(16 * dpr));
@@ -1207,6 +1205,11 @@ var AllDeChatTaskbarBadge = class extends Disposable {
     this._register(toDisposable(() => mainWindow.clearInterval(interval)));
     this._register(toDisposable(() => {
       if (this._timer !== void 0) mainWindow.clearTimeout(this._timer);
+      if (this._replyTaskSaveTimer !== void 0) {
+        mainWindow.clearTimeout(this._replyTaskSaveTimer);
+        this._replyTaskSaveTimer = void 0;
+        this._flushReplyTaskCacheNow();
+      }
       if (this._lastKey !== "none") this._apply(void 0);
     }));
     void this._refreshBridgeTasks(true);
@@ -1241,10 +1244,25 @@ var AllDeChatTaskbarBadge = class extends Disposable {
     if (!m || this._boundModels.has(m)) return;
     this._boundModels.add(m);
     safeCall(() => {
+      let lastSig = "";
+      const computeModelSig = () => {
+        const reqs = safeCall(() => m.getRequests?.(), []) ?? [];
+        const len = Array.isArray(reqs) ? reqs.length : 0;
+        const last = len ? reqs[len - 1] : void 0;
+        const st = last?.response?.stateT?.value ?? (last?.response?.isComplete ? 1 : 0);
+        const inProg = Boolean(safeCall(() => m.requestInProgress?.get?.(), false));
+        const needsInput = Boolean(safeCall(() => m.requestNeedsInput?.get?.(), false));
+        return `${len}:${last?.id || ""}:${st}:${inProg ? 1 : 0}:${needsInput ? 1 : 0}`;
+      };
+      lastSig = computeModelSig();
       if (typeof m.onDidChange === "function") {
         this._register(m.onDidChange(() => {
+          // Skip high-frequency streaming token chunks; autorun + state-transition signature handle real transitions.
+          const sig = computeModelSig();
+          if (sig === lastSig) return;
+          lastSig = sig;
           this._captureForegroundSeenForResource(resource, m);
-          this._schedule(true);
+          this._schedule(false);
         }));
       }
       this._register(autorun((reader) => {
@@ -1254,8 +1272,9 @@ var AllDeChatTaskbarBadge = class extends Disposable {
         const lastReq = m.lastRequestObs?.read?.(reader);
         lastReq?.response?.isComplete?.read?.(reader);
         lastReq?.response?.isInProgress?.read?.(reader);
+        lastSig = computeModelSig();
         this._captureForegroundSeenForResource(resource, m);
-        this._schedule(true);
+        this._schedule(false);
       }));
     }, void 0);
   }
@@ -1276,8 +1295,13 @@ var AllDeChatTaskbarBadge = class extends Disposable {
   _isElementActuallyVisible(dom) {
     if (!dom || !dom.isConnected) return false;
     return safeCall(() => {
-      const r = dom.getBoundingClientRect();
-      if (!(r.width > 8 && r.height > 8)) return false;
+      if (dom.style?.display === "none" || dom.style?.visibility === "hidden") return false;
+      if (typeof dom.offsetWidth === "number" && typeof dom.offsetHeight === "number") {
+        if (!(dom.offsetWidth > 8 && dom.offsetHeight > 8)) return false;
+      } else {
+        const r = dom.getBoundingClientRect();
+        if (!(r.width > 8 && r.height > 8)) return false;
+      }
       const cs = dom.ownerDocument?.defaultView?.getComputedStyle?.(dom);
       return !cs || (cs.display !== "none" && cs.visibility !== "hidden");
     }, false);
@@ -1295,6 +1319,7 @@ var AllDeChatTaskbarBadge = class extends Disposable {
   }
   _isWidgetCarouselWaiting(key) {
     if (!key) return false;
+    if (this._passWaitingWidgetKeys) return this._passWaitingWidgetKeys.has(key);
     for (const widget of safeCall(() => this._chatWidgetService.getAllWidgets(), []) ?? []) {
       const res = safeCall(() => widget?.viewModel?.sessionResource, void 0);
       if (!res || sessionKey({ resource: res }) !== key) continue;
@@ -1310,11 +1335,70 @@ var AllDeChatTaskbarBadge = class extends Disposable {
       for (const el of dom.querySelectorAll(".chat-question-carousel-container:not(.chat-question-carousel-used), .chat-tool-confirmation-carousel-container")) {
         if (!el || el.childElementCount === 0 || el.style.display === "none" || el.classList.contains("hidden") || el.classList.contains("oc-qa-receipt") || el.classList.contains("oc-qa-answered")) continue;
         if (el.querySelector(".chat-question-carousel-summary, .oc-qa-receipt")) continue;
-        const r = el.getBoundingClientRect();
-        if (r.width > 4 && r.height > 4) return true;
+        if (el.offsetWidth > 4 && el.offsetHeight > 4) return true;
       }
     }
     return false;
+  }
+  _collectPassWidgetState() {
+    const fgKeys = new Set();
+    const fgResources = new Map();
+    const waitingWidgetKeys = new Set();
+    for (const widget of safeCall(() => this._chatWidgetService.getAllWidgets(), []) ?? []) {
+      const resource = safeCall(() => widget?.viewModel?.sessionResource, void 0);
+      if (!resource) continue;
+      const key = sessionKey({ resource });
+      if (!key) continue;
+      if (this._isWidgetActuallyVisible(widget)) {
+        const doc = safeCall(() => widget.domNode?.ownerDocument, void 0);
+        if (this._isWindowInForeground(doc)) {
+          fgKeys.add(key);
+          fgResources.set(key, resource);
+        }
+      }
+      const wModel = safeCall(() => widget?.viewModel?.model, void 0) ?? safeCall(() => RESOLVE_CHAT_MODEL?.(resource), void 0);
+      let mayWait = true;
+      if (wModel) {
+        const wReqs = safeCall(() => wModel.getRequests?.(), []) ?? [];
+        const wLast = Array.isArray(wReqs) && wReqs.length ? wReqs[wReqs.length - 1] : void 0;
+        const wInProg = Boolean(safeCall(() => wModel.requestInProgress?.get?.(), false));
+        if (!wInProg && (!wLast || wLast.response?.isComplete)) mayWait = false;
+      }
+      if (mayWait && widget?.domNode?.isConnected) {
+        for (const el of widget.domNode.querySelectorAll(".chat-question-carousel-container:not(.chat-question-carousel-used), .chat-tool-confirmation-carousel-container")) {
+          if (!el || el.childElementCount === 0 || el.style.display === "none" || el.classList.contains("hidden") || el.classList.contains("oc-qa-receipt") || el.classList.contains("oc-qa-answered")) continue;
+          if (el.querySelector(".chat-question-carousel-summary, .oc-qa-receipt")) continue;
+          if (el.offsetWidth > 4 && el.offsetHeight > 4) {
+            waitingWidgetKeys.add(key);
+            break;
+          }
+        }
+      }
+    }
+    for (const pane of safeCall(() => this._editorService?.visibleEditorPanes, []) ?? []) {
+      const resource = safeCall(() => pane?.input?.sessionResource, void 0);
+      if (resource) {
+        const container = safeCall(() => pane?.getContainer?.() ?? pane?.widget?.domNode, void 0);
+        if (this._isElementActuallyVisible(container) && this._isWindowInForeground(container?.ownerDocument)) {
+          const key = sessionKey({ resource });
+          if (key) {
+            fgKeys.add(key);
+            if (!fgResources.has(key)) fgResources.set(key, resource);
+          }
+        }
+      }
+      const vt = safeCall(() => pane?.input?.viewType, void 0);
+      if (vt) {
+        const binding = resolveBindingForViewType(vt);
+        if (binding && Array.isArray(binding.activeResources) && binding.activeResources.length) {
+          const container = safeCall(() => pane?.getContainer?.(), void 0);
+          if (this._isElementActuallyVisible(container) && this._isWindowInForeground(container?.ownerDocument)) {
+            for (const resKey of binding.activeResources) fgKeys.add(resKey);
+          }
+        }
+      }
+    }
+    return { fgKeys, fgResources, waitingWidgetKeys };
   }
   _isSurfaceSessionVisibleInForeground(key) {
     if (!key) return false;
@@ -1331,6 +1415,7 @@ var AllDeChatTaskbarBadge = class extends Disposable {
   }
   _isConversationVisibleInForeground(key) {
     if (!key) return false;
+    if (this._passForegroundKeys) return this._passForegroundKeys.has(key);
     if (isSurfaceSessionKey(key)) {
       return this._isSurfaceSessionVisibleInForeground(key);
     }
@@ -1415,9 +1500,20 @@ var AllDeChatTaskbarBadge = class extends Disposable {
     if (seenAuthCount > 0) {
       this._rememberReplyTasks(requestId, sessKey, list);
     } else if (cacheMutated) {
-      safeCall(() => mainWindow.localStorage.setItem(REPLY_TASK_CACHE_KEY, JSON.stringify(cache)), void 0);
+      this._scheduleSaveReplyTaskCache();
     }
     return list;
+  }
+  _scheduleSaveReplyTaskCache() {
+    if (this._replyTaskSaveTimer !== void 0) return;
+    this._replyTaskSaveTimer = mainWindow.setTimeout(() => {
+      this._replyTaskSaveTimer = void 0;
+      this._flushReplyTaskCacheNow();
+    }, 1500);
+  }
+  _flushReplyTaskCacheNow() {
+    if (!this._replyTaskCache) return;
+    safeCall(() => mainWindow.localStorage.setItem(REPLY_TASK_CACHE_KEY, JSON.stringify(this._replyTaskCache)), void 0);
   }
   _loadReplyTaskCache() {
     if (this._replyTaskCache) return this._replyTaskCache;
@@ -1479,7 +1575,7 @@ var AllDeChatTaskbarBadge = class extends Disposable {
         delete cache[requestId];
         changed = true;
       }
-      if (changed) safeCall(() => mainWindow.localStorage.setItem(REPLY_TASK_CACHE_KEY, JSON.stringify(cache)), void 0);
+      if (changed) this._scheduleSaveReplyTaskCache();
       return;
     }
     const prev = cache[requestId];
@@ -1491,7 +1587,7 @@ var AllDeChatTaskbarBadge = class extends Disposable {
       keys.sort((a, b) => (cache[a]?.at ?? 0) - (cache[b]?.at ?? 0));
       for (const k of keys.slice(0, keys.length - REPLY_TASK_CACHE_MAX)) delete cache[k];
     }
-    safeCall(() => mainWindow.localStorage.setItem(REPLY_TASK_CACHE_KEY, JSON.stringify(cache)), void 0);
+    this._scheduleSaveReplyTaskCache();
   }
   async _refreshBridgeTasks(force) {
     if (!this._commandService) return;
@@ -1557,26 +1653,10 @@ var AllDeChatTaskbarBadge = class extends Disposable {
     }, 120);
   }
   // Red/green conversations the user is looking at right now count as seen.
-  _markSeen() {
+  _markSeen(passState) {
     let changed = false;
-    const foregroundResources = new Map();
-    for (const widget of safeCall(() => this._chatWidgetService.getAllWidgets(), []) ?? []) {
-      const resource = safeCall(() => widget.viewModel?.sessionResource, void 0);
-      if (!resource || !this._isWidgetActuallyVisible(widget)) continue;
-      const doc = safeCall(() => widget.domNode?.ownerDocument, void 0);
-      if (!this._isWindowInForeground(doc)) continue;
-      const key = sessionKey({ resource });
-      if (key) foregroundResources.set(key, resource);
-    }
-    for (const pane of safeCall(() => this._editorService?.visibleEditorPanes, []) ?? []) {
-      const resource = safeCall(() => pane?.input?.sessionResource, void 0);
-      if (!resource) continue;
-      const container = safeCall(() => pane?.getContainer?.() ?? pane?.widget?.domNode, void 0);
-      if (!this._isElementActuallyVisible(container)) continue;
-      if (!this._isWindowInForeground(container?.ownerDocument)) continue;
-      const key = sessionKey({ resource });
-      if (key && !foregroundResources.has(key)) foregroundResources.set(key, resource);
-    }
+    const state = passState ?? this._collectPassWidgetState();
+    const foregroundResources = state.fgResources;
     for (const [key, resource] of foregroundResources) {
       const session = safeCall(() => this._agentSessionsService.getSession(resource), void 0);
       if (!session) continue;
@@ -1603,7 +1683,7 @@ var AllDeChatTaskbarBadge = class extends Disposable {
       if (bpKey && !surfaceCandidates.has(bpKey)) surfaceCandidates.set(bpKey, BLUEPRINT_SESSION);
     }
     for (const [sKey, sess] of surfaceCandidates) {
-      if (!this._isSurfaceSessionVisibleInForeground(sKey)) continue;
+      if (!state.fgKeys.has(sKey)) continue;
       const effectiveStatus = resolveEffectiveSessionStatus(sess, void 0);
       const color = sessionStateColor(sess, this._tracker);
       if (color === "red" || color === "green" || effectiveStatus === STATUS_FAILED || effectiveStatus === STATUS_COMPLETED) {
@@ -1624,84 +1704,94 @@ var AllDeChatTaskbarBadge = class extends Disposable {
     const mergedSessions = [];
     const seenKeys = new Set();
     const extraSurfaceColorKeys = [];
-    safeCall(() => {
-      for (const s of this._agentSessionsService.model.sessions) {
-        const k = sessionKey(s);
-        if (k) {
-          seenKeys.add(k);
-          SESSIONS_BY_KEY.set(k, s);
+    const passState = this._collectPassWidgetState();
+    this._passForegroundKeys = passState.fgKeys;
+    this._passWaitingWidgetKeys = passState.waitingWidgetKeys;
+    try {
+      safeCall(() => {
+        for (const s of this._agentSessionsService.model.sessions) {
+          const k = sessionKey(s);
+          if (k) {
+            seenKeys.add(k);
+            SESSIONS_BY_KEY.set(k, s);
+          }
+          this._bindChatModel(s.resource);
+          mergedSessions.push(s);
         }
-        this._bindChatModel(s.resource);
-        mergedSessions.push(s);
-      }
-      for (const cm of this._chatService?.chatModels?.get?.() ?? []) {
-        const res = cm?.sessionResource;
-        if (!res || cm?._ocTemporaryState) continue;
-        this._bindChatModel(res);
-        const k = sessionKey({ resource: res });
-        if (k && !seenKeys.has(k)) {
-          seenKeys.add(k);
-          const fallback = sessionOrLiveFallback(res);
-          if (fallback) mergedSessions.push(fallback);
-        }
-      }
-      for (const src of SURFACE_SOURCES.values()) {
-        for (const [res, sess] of src.sessions) {
-          SESSIONS_BY_KEY.set(res, sess);
-          if (sess.countInTaskbar !== false) {
-            if (!seenKeys.has(res)) {
-              seenKeys.add(res);
-              mergedSessions.push(sess);
-            }
-          } else {
-            const c = sessionStateColor(sess, this._tracker);
-            extraSurfaceColorKeys.push(`${res}=${c ?? ""}:${sess.status ?? ""}`);
+        for (const cm of this._chatService?.chatModels?.get?.() ?? []) {
+          const res = cm?.sessionResource;
+          if (!res || cm?._ocTemporaryState) continue;
+          this._bindChatModel(res);
+          const k = sessionKey({ resource: res });
+          if (k && !seenKeys.has(k)) {
+            seenKeys.add(k);
+            const fallback = sessionOrLiveFallback(res);
+            if (fallback) mergedSessions.push(fallback);
           }
         }
-        for (const [vt] of src.bindings) {
-          const vc = globalThis.__ocSurfaceStateColor(vt);
-          const vr = globalThis.__ocSurfaceIsRunning(vt);
-          extraSurfaceColorKeys.push(`vt:${vt}=${vc ?? ""}:${vr ? 1 : 0}`);
+        for (const src of SURFACE_SOURCES.values()) {
+          for (const [res, sess] of src.sessions) {
+            SESSIONS_BY_KEY.set(res, sess);
+            if (sess.countInTaskbar !== false) {
+              if (!seenKeys.has(res)) {
+                seenKeys.add(res);
+                mergedSessions.push(sess);
+              }
+            } else {
+              const c = sessionStateColor(sess, this._tracker);
+              extraSurfaceColorKeys.push(`${res}=${c ?? ""}:${sess.status ?? ""}`);
+            }
+          }
+          for (const [vt] of src.bindings) {
+            const vc = globalThis.__ocSurfaceStateColor(vt);
+            const vr = globalThis.__ocSurfaceIsRunning(vt);
+            extraSurfaceColorKeys.push(`vt:${vt}=${vc ?? ""}:${vr ? 1 : 0}`);
+          }
         }
-      }
-      if (BLUEPRINT_SESSION) {
-        const bk = sessionKey(BLUEPRINT_SESSION);
-        if (bk && !seenKeys.has(bk) && BLUEPRINT_SESSION.countInTaskbar !== false) {
-          seenKeys.add(bk);
-          SESSIONS_BY_KEY.set(bk, BLUEPRINT_SESSION);
-          mergedSessions.push(BLUEPRINT_SESSION);
+        if (BLUEPRINT_SESSION) {
+          const bk = sessionKey(BLUEPRINT_SESSION);
+          if (bk && !seenKeys.has(bk) && BLUEPRINT_SESSION.countInTaskbar !== false) {
+            seenKeys.add(bk);
+            SESSIONS_BY_KEY.set(bk, BLUEPRINT_SESSION);
+            mergedSessions.push(BLUEPRINT_SESSION);
+          }
         }
+      }, void 0);
+      this._markSeen(passState);
+      const colorKeys = [];
+      const counts = safeCall(() => countChatSessionStates(mergedSessions, this._tracker, colorKeys), void 0);
+      if (!counts) return;
+      if (extraSurfaceColorKeys.length) colorKeys.push(...extraSurfaceColorKeys);
+      const colorsKey = colorKeys.join(";");
+      if (colorsKey !== lastColorsKey) {
+        lastColorsKey = colorsKey;
+        refreshRenderedRows();
+        notifyStateListeners();
       }
-    }, void 0);
-    this._markSeen();
-    const colorKeys = [];
-    const counts = safeCall(() => countChatSessionStates(mergedSessions, this._tracker, colorKeys), void 0);
-    if (!counts) return;
-    if (extraSurfaceColorKeys.length) colorKeys.push(...extraSurfaceColorKeys);
-    const colorsKey = colorKeys.join(";");
-    if (colorsKey !== lastColorsKey) {
-      lastColorsKey = colorsKey;
-      refreshRenderedRows();
-      notifyStateListeners();
+      const selection = selectBadge(counts);
+      const size = overlayPixelSize();
+      const key = selection ? `${selection.color}:${selection.count}@${size}` : "none";
+      if (key === this._lastKey) return;
+      this._lastKey = key;
+      this._size = size;
+      if (!selection) {
+        this._apply(void 0);
+        return;
+      }
+      const iconDataURL = safeCall(() => renderBadgeIcon(selection, size), void 0);
+      const iconDataURLs = {};
+      const frames = new Set(OVERLAY_FRAME_SIZES);
+      frames.add(size);
+      for (const frame of frames) {
+        const url = safeCall(() => renderBadgeIcon(selection, frame), void 0);
+        if (url) iconDataURLs[frame] = url;
+      }
+      const description = describeBadge(counts);
+      this._apply(iconDataURL ? { count: selection.count, description, iconDataURL, iconDataURLs } : { count: selection.count, description });
+    } finally {
+      this._passForegroundKeys = void 0;
+      this._passWaitingWidgetKeys = void 0;
     }
-    const selection = selectBadge(counts);
-    const size = overlayPixelSize();
-    const key = selection ? `${selection.color}:${selection.count}@${size}` : "none";
-    if (key === this._lastKey) return;
-    this._lastKey = key;
-    this._size = size;
-    if (!selection) {
-      this._apply(void 0);
-      return;
-    }
-    const iconDataURL = safeCall(() => renderBadgeIcon(selection, size), void 0);
-    const iconDataURLs = {};
-    for (const frame of OVERLAY_FRAME_SIZES) {
-      const url = safeCall(() => renderBadgeIcon(selection, frame), void 0);
-      if (url) iconDataURLs[frame] = url;
-    }
-    const description = describeBadge(counts);
-    this._apply(iconDataURL ? { count: selection.count, description, iconDataURL, iconDataURLs } : { count: selection.count, description });
   }
   _apply(badge) {
     try {

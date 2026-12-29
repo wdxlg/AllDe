@@ -3051,12 +3051,8 @@ var ChatListItemRenderer = class extends Disposable {
         return;
       }
       const docHidden = ownerDoc?.visibilityState === "hidden";
-      if (!docHidden && clock.isConnected) {
-        const r = clock.getBoundingClientRect();
-        const vh = targetWindow.innerHeight || 1080;
-        if (r.bottom >= -40 && r.top <= vh + 40) {
-          ocPaintClock();
-        }
+      if (!docHidden && clock.isConnected && clock.offsetParent !== null) {
+        ocPaintClock();
         const now = targetWindow.performance.now();
         if (ocLastFetch < 0 || now - ocLastFetch >= 3e3) {
           ocLastFetch = now;
@@ -3064,7 +3060,7 @@ var ChatListItemRenderer = class extends Disposable {
         }
       }
       const focused = !docHidden && (ownerDoc?.hasFocus?.() !== false);
-      handle = targetWindow.setTimeout(tick, focused ? 250 : 1000);
+      handle = targetWindow.setTimeout(tick, focused ? 1000 : 2000);
     };
     tick();
     templateData.allDeRunClockTimer.value = toDisposable(stop);
@@ -4881,7 +4877,7 @@ var ChatListItemRenderer = class extends Disposable {
           const c = el.querySelector(".oc-vsc-prog-clock");
           if (c) c.textContent = "用时 " + ocFmtElapsedSec(Date.now() - (Number(el.dataset.ocProgStartedAt) || Date.now()));
         }
-      }, 250);
+      }, 1000);
       disposers.push(() => win.clearInterval(tid));
     }
     if (slot.isConnected && (!element.isComplete || needPoll)) nextAt = Math.min(nextAt, Date.now() + 700);

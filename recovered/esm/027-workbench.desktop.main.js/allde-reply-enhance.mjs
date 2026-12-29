@@ -1031,9 +1031,9 @@ export class OcInlineWidgetPart {
 
     if (this._stage.isConnected) {
       doMount();
-    } else if (this.win?.MutationObserver && this.doc?.documentElement) {
-      this._attachObs = new this.win.MutationObserver(doMount);
-      this._attachObs.observe(this.doc.documentElement, { childList: true, subtree: true });
+    } else {
+      // Shared lightweight attach waiter instead of per-widget documentElement MutationObserver.
+      this._attachObs = ocWatchWidgetAttach(this._stage, doMount);
     }
   }
 
@@ -1066,6 +1066,36 @@ export class OcInlineWidgetPart {
     this._endAttach();
     this._dropView();
   }
+}
+
+const OC_PENDING_WIDGET_ATTACHES = new Set();
+let ocPendingWidgetAttachTimer = 0;
+function ocWatchWidgetAttach(stage, onConnected) {
+  const entry = { stage, onConnected };
+  OC_PENDING_WIDGET_ATTACHES.add(entry);
+  if (!ocPendingWidgetAttachTimer) {
+    ocPendingWidgetAttachTimer = setInterval(() => {
+      for (const item of [...OC_PENDING_WIDGET_ATTACHES]) {
+        if (item.stage?.isConnected) {
+          OC_PENDING_WIDGET_ATTACHES.delete(item);
+          try { item.onConnected(); } catch {}
+        }
+      }
+      if (!OC_PENDING_WIDGET_ATTACHES.size) {
+        clearInterval(ocPendingWidgetAttachTimer);
+        ocPendingWidgetAttachTimer = 0;
+      }
+    }, 220);
+  }
+  return {
+    disconnect() {
+      OC_PENDING_WIDGET_ATTACHES.delete(entry);
+      if (!OC_PENDING_WIDGET_ATTACHES.size && ocPendingWidgetAttachTimer) {
+        clearInterval(ocPendingWidgetAttachTimer);
+        ocPendingWidgetAttachTimer = 0;
+      }
+    }
+  };
 }
 
 // AllDe doc-card: a long markdown / text code block in a reply renders as a compact document card (icon, title,
@@ -1169,6 +1199,8 @@ export class OcDocCardPart {
     this._onCopy = typeof opts.onCopy === "function" ? opts.onCopy : null;
     this._contextTitle = "";
     this._copyTimer = 0;
+    this._renderTimer = 0;
+    this._lastRenderAt = 0;
     this._disposed = false;
     const doc = opts.doc || globalThis.document;
     const mk = (tag, cls) => { const e = doc.createElement(tag); if (cls) e.className = cls; return e; };
@@ -1218,7 +1250,22 @@ export class OcDocCardPart {
     this._code = String(code ?? "");
     this._metaTitle = ocDocMetaTitle(raw);
     this._complete = isComplete !== false;
-    this._render();
+    if (this._complete) {
+      if (this._renderTimer) { clearTimeout(this._renderTimer); this._renderTimer = 0; }
+      this._render();
+      return;
+    }
+    const now = Date.now();
+    const elapsed = now - (this._lastRenderAt || 0);
+    if (elapsed >= 180) {
+      if (this._renderTimer) { clearTimeout(this._renderTimer); this._renderTimer = 0; }
+      this._render();
+    } else if (!this._renderTimer) {
+      this._renderTimer = setTimeout(() => {
+        this._renderTimer = 0;
+        if (!this._disposed) this._render();
+      }, 180 - elapsed);
+    }
   }
   // The heading (or bold lead-in paragraph) right above the block names it, e.g. "### 1a. 精简版".
   resolveContextTitle(root) {
@@ -1242,6 +1289,7 @@ export class OcDocCardPart {
     }
   }
   _render() {
+    this._lastRenderAt = Date.now();
     const lines = this._code.split(/\r?\n/);
     while (lines.length > 1 && !lines[lines.length - 1].trim()) lines.pop();
     let title = this._metaTitle;
@@ -1306,6 +1354,7 @@ export class OcDocCardPart {
     if (this._disposed) return;
     this._disposed = true;
     clearTimeout(this._copyTimer);
+    if (this._renderTimer) { clearTimeout(this._renderTimer); this._renderTimer = 0; }
     this.element.removeEventListener("click", this._onClick);
     this.element.removeEventListener("keydown", this._onKey);
   }
