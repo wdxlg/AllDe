@@ -1092,7 +1092,7 @@ async function activate(context) {
         const cleanEnv = { ...process.env };
         for (const k of Object.keys(cleanEnv)) if (/^(VSCODE_|ELECTRON_)/i.test(k)) delete cleanEnv[k];
         if (runner.isElectron) cleanEnv.ELECTRON_RUN_AS_NODE = "1";
-        let spawnedPid = await spawnDetachedClean(runner.exe, workerArgs, { cwd: osSync.tmpdir(), env: cleanEnv });
+        let spawnedPid = await spawnDetachedClean(runner.exe, [...workerArgs, '--spawned-clean'], { cwd: osSync.tmpdir(), env: cleanEnv });
         if (!spawnedPid) {
           const child = cpSync.spawn(runner.exe, workerArgs, { cwd: osSync.tmpdir(), env: cleanEnv, detached: true, stdio: "ignore", windowsHide: true });
           await new Promise((resolve, reject) => { child.once('error', reject); child.once('spawn', resolve); });
@@ -2037,7 +2037,7 @@ function killChildProcessTreesSync(reason) {
   }
   try {
     const cp = require("child_process");
-    const script = `$ErrorActionPreference='SilentlyContinue'; Get-CimInstance Win32_Process -Filter "ParentProcessId=${process.pid}" | Where-Object { $_.ProcessId -ne $PID } | ForEach-Object { & taskkill.exe /PID $_.ProcessId /T /F *> $null }`;
+    const script = `$ErrorActionPreference='SilentlyContinue'; Get-CimInstance Win32_Process -Filter "ParentProcessId=${process.pid}" | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -notlike '*apply-live-update*' -and $_.CommandLine -notlike '*allde-switch-*' -and $_.CommandLine -notlike '*--coordinated-update-v2*' } | ForEach-Object { & taskkill.exe /PID $_.ProcessId /T /F *> $null }`;
     cp.execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script], { windowsHide: true, timeout: 8e3, stdio: "ignore", cwd: require("os").tmpdir() });
   } catch {
     /* best effort: never block shutdown */
@@ -2074,7 +2074,7 @@ function killChildProcessTreesSync(reason) {
       "}",
       "'@",
       "$alive = @{}; Get-Process | ForEach-Object { $alive[$_.Id] = 1 }",
-      "Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.Name -notin 'AllDe.exe','explorer.exe' -and -not $alive.ContainsKey([int]$_.ParentProcessId) } | ForEach-Object {",
+      "Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.Name -notin 'AllDe.exe','explorer.exe' -and $_.CommandLine -notlike '*apply-live-update*' -and $_.CommandLine -notlike '*allde-switch-*' -and $_.CommandLine -notlike '*--coordinated-update-v2*' -and -not $alive.ContainsKey([int]$_.ParentProcessId) } | ForEach-Object {",
       "  $c = [OcCwd]::Get([int]$_.ProcessId); $x = [string]$_.ExecutablePath; if (($c -and $c.StartsWith($Root, [StringComparison]::OrdinalIgnoreCase)) -or ($x -and $x.StartsWith($Root, [StringComparison]::OrdinalIgnoreCase))) { & taskkill.exe /PID $_.ProcessId /T /F *> $null }",
       "}"
     ].join("\r\n"), "utf8");

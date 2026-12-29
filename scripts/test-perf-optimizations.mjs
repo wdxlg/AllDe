@@ -667,11 +667,137 @@ test("Windows ExtReaper reaps leaked children while sparing spawn-clean and coor
     assert.equal(alive(pids.a), false, "leaked normal child A must be terminated by ExtReaper");
     assert.equal(alive(pids.b), true, "spawn-clean detached child B must break away from ExtReaper JobObject and survive");
     assert.equal(alive(pids.c), true, "fallback --coordinated-update-v2 updater child C must be spared by ExtReaper");
+
+    // Verify native helper version advertises breakaway and exit-sweep also spares --coordinated-update-v2 children
+    const ver = cp.execFileSync(helper, ["--version"], { encoding: "utf8", windowsHide: true }).trim();
+    assert.match(ver, /\bbreakaway\b/i, "native helper --version must advertise breakaway support");
+    const sweepParent = cp.spawn(process.execPath, ["-e", `
+      const cp = require('node:child_process');
+      const n = cp.spawn(process.execPath, ['-e', 'setInterval(()=>{},60000)'], { detached: true, stdio: 'ignore', windowsHide: true }); n.unref();
+      const u = cp.spawn(process.execPath, ['-e', 'setInterval(()=>{},60000)', '--', '--coordinated-update-v2', 'testdigest'], { detached: true, stdio: 'ignore', windowsHide: true }); u.unref();
+      console.log(JSON.stringify({ n: n.pid, u: u.pid }));
+      setInterval(() => {}, 60000);
+    `], { stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+    let sp = { n: 0, u: 0 };
+    try {
+      sp = await new Promise((resolve, reject) => {
+        let buf = "";
+        const t = setTimeout(() => reject(new Error("timeout waiting for sweepParent")), 8000);
+        sweepParent.stdout.on("data", (d) => {
+          buf += d.toString("utf8");
+          const nl = buf.indexOf("\n");
+          if (nl >= 0) { clearTimeout(t); resolve(JSON.parse(buf.slice(0, nl).trim())); }
+        });
+      });
+      cp.execFileSync(helper, ["exit-sweep", String(sweepParent.pid), os.tmpdir()], { windowsHide: true, timeout: 15000 });
+      await wait(300);
+      assert.equal(alive(sp.n), false, "exit-sweep must kill normal child processes");
+      assert.equal(alive(sp.u), true, "exit-sweep must spare --coordinated-update-v2 live updater processes");
+    } finally {
+      killSafe(sweepParent.pid);
+      killSafe(sp.n);
+      killSafe(sp.u);
+    }
   } finally {
     killSafe(fakeEh.pid);
     killSafe(reaper?.pid);
     killSafe(pids.a);
     killSafe(pids.b);
     killSafe(pids.c);
+  }
+});
+
+test("Windows live updater escapes strict non-breakaway KILL_ON_JOB_CLOSE JobObject and completes coordinated swap", { skip: process.platform !== "win32" }, async () => {
+  const cp = await import("node:child_process");
+  const crypto = await import("node:crypto");
+  const ROOT = path.resolve(import.meta.dirname, "..");
+  const updaterSrc = path.join(ROOT, "scripts", "apply-live-update.cjs");
+  const win = process.env.WINDIR || process.env.SystemRoot || "C:\\Windows";
+  const csc = [
+    path.join(win, "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe"),
+    path.join(win, "Microsoft.NET", "Framework", "v4.0.30319", "csc.exe")
+  ].find((p) => fs.existsSync(p));
+  assert.ok(csc, "csc.exe must exist on Windows");
+
+  const area = fs.mkdtempSync(path.join(os.tmpdir(), "allde-upd-esc-test-"));
+  const fakeSrc = path.join(area, "src");
+  const fakeDst = path.join(area, "dst");
+  const customTmp = path.join(area, "tmp");
+  fs.mkdirSync(customTmp, { recursive: true });
+  const workDir = fs.mkdtempSync(path.join(customTmp, "allde-switch-"));
+  try {
+    fs.mkdirSync(fakeSrc, { recursive: true });
+    fs.mkdirSync(fakeDst, { recursive: true });
+    const mk = (dir, files) => {
+      const entries = [];
+      for (const [rel, text] of Object.entries(files)) {
+        const abs = path.join(dir, rel);
+        const buf = Buffer.from(text, "utf8");
+        fs.writeFileSync(abs, buf);
+        entries.push({ path: rel, rel, bytes: buf.length, sha256: crypto.createHash("sha256").update(buf).digest("hex"), sourceMtimeMs: fs.statSync(abs).mtimeMs });
+      }
+      const rec = { version: "test", packageId: "test", sourceCommit: "test", files: entries };
+      fs.writeFileSync(path.join(dir, "ALLDE-RELEASE.json"), JSON.stringify(rec, null, 2) + "\n", "utf8");
+      return rec;
+    };
+    mk(fakeDst, { "ver.txt": "old\n" });
+    const srcRec = mk(fakeSrc, { "ver.txt": "new\n" });
+    const digest = crypto.createHash("sha256").update(JSON.stringify(srcRec)).digest("hex");
+    const handoffId = crypto.randomUUID();
+    const tmpWorker = path.join(workDir, "update.cjs");
+    fs.copyFileSync(updaterSrc, tmpWorker);
+
+    // Compile tiny strict non-breakaway KILL_ON_JOB_CLOSE host that launches updater inside the job,
+    // waits for ready, writes go, then IMMEDIATELY closes the job handle (killing anything still in the job).
+    const hostCs = path.join(area, "host.cs");
+    const hostExe = path.join(area, "host.exe");
+    fs.writeFileSync(hostCs, `
+using System;
+using System.IO;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+class Host {
+  [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)] static extern IntPtr CreateJobObject(IntPtr a, string n);
+  [DllImport("kernel32.dll", SetLastError=true)] static extern bool AssignProcessToJobObject(IntPtr j, IntPtr p);
+  [DllImport("kernel32.dll", SetLastError=true)] static extern bool SetInformationJobObject(IntPtr j, int cls, IntPtr buf, uint len);
+  [DllImport("kernel32.dll", SetLastError=true)] static extern bool CloseHandle(IntPtr h);
+  static int Main(string[] args) {
+    string node = args[0], worker = args[1], src = args[2], dst = args[3], digest = args[4], handoff = args[5], tmp = args[6], workDir = args[7];
+    IntPtr job = CreateJobObject(IntPtr.Zero, null);
+    IntPtr buf = Marshal.AllocHGlobal(144);
+    for (int i = 0; i < 144; i++) Marshal.WriteByte(buf, i, 0);
+    Marshal.WriteInt32(buf, 16, 0x2000); // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE only (no breakaway)
+    SetInformationJobObject(job, 9, buf, 144);
+    Marshal.FreeHGlobal(buf);
+    var psi = new ProcessStartInfo(node, "\\"" + worker + "\\" --source \\"" + src + "\\" --target \\"" + dst + "\\" --coordinated-update-v2 " + digest + " --no-relaunch");
+    psi.UseShellExecute = false; psi.CreateNoWindow = true; psi.WorkingDirectory = tmp;
+    psi.EnvironmentVariables["TEMP"] = tmp; psi.EnvironmentVariables["TMP"] = tmp;
+    var p = Process.Start(psi);
+    AssignProcessToJobObject(job, p.Handle);
+    string ready = Path.Combine(workDir, "ready");
+    string goTmp = Path.Combine(workDir, "go.tmp");
+    string go = Path.Combine(workDir, "go");
+    for (int i = 0; i < 150 && !File.Exists(ready); i++) System.Threading.Thread.Sleep(100);
+    if (!File.Exists(ready)) { CloseHandle(job); return 2; }
+    File.WriteAllText(goTmp, "{\\"digest\\":\\"" + digest + "\\",\\"id\\":\\"" + handoff + "\\"}");
+    File.Move(goTmp, go);
+    CloseHandle(job); // Immediately terminates everything still inside the job!
+    return 0;
+  }
+}
+`);
+    cp.execFileSync(csc, ["/nologo", "/target:exe", `/out:${hostExe}`, hostCs], { windowsHide: true });
+    cp.execFileSync(hostExe, [process.execPath, tmpWorker, fakeSrc, fakeDst, digest, handoffId, customTmp, workDir], { windowsHide: true, timeout: 25000 });
+
+    const deadline = Date.now() + 15000;
+    while (Date.now() < deadline && fs.readFileSync(path.join(fakeDst, "ver.txt"), "utf8").trim() !== "new") {
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    assert.equal(fs.readFileSync(path.join(fakeDst, "ver.txt"), "utf8").trim(), "new", "escaped updater must survive KILL_ON_JOB_CLOSE and complete atomic swap");
+    const dstRec = JSON.parse(fs.readFileSync(path.join(fakeDst, "ALLDE-RELEASE.json"), "utf8"));
+    assert.equal(dstRec.updateHandoffId, handoffId, "updated receipt must record matching handoffId");
+  } finally {
+    await new Promise((r) => setTimeout(r, 400));
+    try { fs.rmSync(area, { recursive: true, force: true }); } catch {}
   }
 });

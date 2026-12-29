@@ -51,7 +51,7 @@ static class OcNativeHelper
             string cmd = args.Length > 0 ? args[0] : "";
             switch (cmd)
             {
-                case "--version": Out.WriteLine("allde-native-helper 1"); return 0;
+                case "--version": Out.WriteLine("allde-native-helper 2 breakaway"); return 0;
                 case "overlay": return Overlay();
                 case "reaper": return Reaper(int.Parse(args[1]), args[2]);
                 case "cleanup": return Cleanup(int.Parse(args[1]), args[2]);
@@ -184,12 +184,14 @@ static class OcNativeHelper
         catch { }
     }
 
-    // Like taskkill /T /F: the descendants first, then the process itself.
-    static void KillTree(int id, Dictionary<int, List<P>> kids, HashSet<int> seen, int self)
+    // Like taskkill /T /F: the descendants first, then the process itself (never kills a live updater tree).
+    static void KillTree(int id, Dictionary<int, List<P>> kids, Dictionary<int, P> byId, HashSet<int> seen, int self)
     {
         if (id == self || !seen.Add(id)) return;
+        P info;
+        if (byId != null && byId.TryGetValue(id, out info) && IsUpdaterCmd(info.Cmd)) return;
         List<P> l;
-        if (kids.TryGetValue(id, out l)) foreach (var c in l) KillTree(c.Id, kids, seen, self);
+        if (kids.TryGetValue(id, out l)) foreach (var c in l) KillTree(c.Id, kids, byId, seen, self);
         Kill(id);
     }
 
@@ -253,7 +255,7 @@ static class OcNativeHelper
             foreach (var x in all) liveIds.Add(x.Id);
             foreach (var x in all)
             {
-                if (x.Id == self || x.Id == mainPid || hit.Contains(x.Id) || protect.Contains(x.Id)) continue;
+                if (x.Id == self || x.Id == mainPid || hit.Contains(x.Id) || protect.Contains(x.Id) || IsUpdaterCmd(x.Cmd)) continue;
                 if (x.Created < mainStart.AddSeconds(-1) || x.Created > exitAt) continue;
                 if (string.Equals(x.Name, "explorer.exe", StringComparison.OrdinalIgnoreCase)) continue;
                 if (liveIds.Contains(x.Parent) && !hit.Contains(x.Parent)) continue;
@@ -302,7 +304,7 @@ static class OcNativeHelper
             return 0;
         }
         var hit = new List<int>();
-        foreach (var x in all) if (x.Id != pid && x.Id != self && !protect.Contains(x.Id) && StartsWithI(x.Exe, dir) && StartedBefore(x.Id, ocStarted)) hit.Add(x.Id);
+        foreach (var x in all) if (x.Id != pid && x.Id != self && !protect.Contains(x.Id) && !IsUpdaterCmd(x.Cmd) && StartsWithI(x.Exe, dir) && StartedBefore(x.Id, ocStarted)) hit.Add(x.Id);
         if (hit.Count > 0)
         {
             LogReap("cleanup-kill", pid, all, hit, protect);
@@ -365,9 +367,11 @@ static class OcNativeHelper
             List<P> all = null;
             try { all = Snapshot(); } catch { }
             var kids = all != null ? Kids(all) : new Dictionary<int, List<P>>();
+            var byId = new Dictionary<int, P>();
+            if (all != null) foreach (var x in all) byId[x.Id] = x;
             var seen = new HashSet<int>();
             LogReap("tunnel-guard", hostPid, all, targets, null);
-            foreach (int id in targets) KillTree(id, kids, seen, self);
+            foreach (int id in targets) KillTree(id, kids, byId, seen, self);
             Thread.Sleep(500);
             foreach (int id in targets) { try { if (!watched[id].HasExited) watched[id].Kill(); } catch { } }
         }
@@ -383,9 +387,13 @@ static class OcNativeHelper
             int self = SelfId();
             var all = Snapshot();
             var kids = Kids(all);
+            var byId = new Dictionary<int, P>();
+            foreach (var x in all) byId[x.Id] = x;
             var seen = new HashSet<int>();
             List<P> l;
-            if (kids.TryGetValue(pid, out l)) foreach (var c in l) KillTree(c.Id, kids, seen, self);
+            if (kids.TryGetValue(pid, out l))
+                foreach (var c in l)
+                    if (!IsUpdaterCmd(c.Cmd)) KillTree(c.Id, kids, byId, seen, self);
         }
         catch { }
     }
@@ -401,12 +409,14 @@ static class OcNativeHelper
             foreach (var p in Process.GetProcesses()) { alive.Add(p.Id); p.Dispose(); }
             var all = Snapshot();
             var kids = Kids(all);
+            var byId = new Dictionary<int, P>();
+            foreach (var x in all) byId[x.Id] = x;
             var seen = new HashSet<int>();
             foreach (var x in all)
             {
-                if (x.Id == self || string.Equals(x.Name, "AllDe.exe", StringComparison.OrdinalIgnoreCase) || string.Equals(x.Name, "explorer.exe", StringComparison.OrdinalIgnoreCase) || alive.Contains(x.Parent)) continue;
+                if (x.Id == self || IsUpdaterCmd(x.Cmd) || string.Equals(x.Name, "AllDe.exe", StringComparison.OrdinalIgnoreCase) || string.Equals(x.Name, "explorer.exe", StringComparison.OrdinalIgnoreCase) || alive.Contains(x.Parent)) continue;
                 string cwd = Cwd(x.Id);
-                if (StartsWithI(cwd, root) || StartsWithI(x.Exe, root)) KillTree(x.Id, kids, seen, self);
+                if (StartsWithI(cwd, root) || StartsWithI(x.Exe, root)) KillTree(x.Id, kids, byId, seen, self);
             }
         }
         catch { }

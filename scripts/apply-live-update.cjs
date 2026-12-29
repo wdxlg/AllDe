@@ -14,7 +14,6 @@ const cp = require('node:child_process');
 
 const RECEIPT_NAME = 'ALLDE-RELEASE.json';
 const PROTECTED_TOP = new Set(['data', 'user-data', 'userdata', '.recovery-profile', '.allde-data', 'extensions-user', 'logs', '.git']);
-const LOG_PATH = path.join(os.tmpdir(), 'allde-live-update.log');
 
 const argv = process.argv.slice(2);
 const getArg = (flag, def = '') => {
@@ -22,6 +21,30 @@ const getArg = (flag, def = '') => {
   return i >= 0 && i + 1 < argv.length ? argv[i + 1] : def;
 };
 const hasFlag = (flag) => argv.includes(flag);
+const marker = name => path.join(__dirname, name);
+
+// When re-launched via Explorer COM / WMI to escape a legacy non-breakaway JobObject,
+// restore sanitized session env vars (TEMP/ALLDE_DATA_ROOT/etc.) before computing LOG_PATH.
+if (hasFlag('--job-escaped')) {
+  try {
+    const envFile = marker('escape-env.json');
+    if (fs.existsSync(envFile)) {
+      const savedEnv = JSON.parse(fs.readFileSync(envFile, 'utf8'));
+      try { fs.unlinkSync(envFile); } catch {}
+      if (savedEnv && typeof savedEnv === 'object') {
+        for (const k of ['TEMP', 'TMP', 'ALLDE_DATA_ROOT', 'VSCODE_PORTABLE', 'APPDATA', 'LOCALAPPDATA', 'USERPROFILE', 'HOME']) {
+          if (typeof savedEnv[k] === 'string' && savedEnv[k]) process.env[k] = savedEnv[k];
+        }
+      }
+    }
+  } catch {}
+  try {
+    const cmdFile = marker('run-escaped.cmd');
+    if (fs.existsSync(cmdFile)) fs.unlinkSync(cmdFile);
+  } catch {}
+}
+
+const LOG_PATH = path.join(os.tmpdir(), 'allde-live-update.log');
 
 const sourceDir = path.resolve(getArg('--source', path.join(path.resolve(__dirname, '..'), 'allde')));
 const targetDir = path.resolve(getArg('--target', ''));
@@ -33,12 +56,220 @@ const helperExeArg = getArg('--helper', '');
 const waitPids = getArg('--wait-pids', '').split(',').map(s => Number(s.trim())).filter(n => Number.isSafeInteger(n) && n > 0 && n !== process.pid);
 const coordinated = hasFlag('--coordinated-update-v2');
 const expectedDigest = getArg('--coordinated-update-v2');
-const marker = name => path.join(__dirname, name);
 const digestOf = receipt => crypto.createHash('sha256').update(JSON.stringify(receipt)).digest('hex');
 let offline = false;
 let handoffId;
 let claimed = false;
+let handedOff = false;
 let rollbackIncomplete = false;
+
+const JOB_ESCAPE_CS = String.raw`using System;
+using System.IO;
+using System.Text;
+using System.Management;
+static class OcJobEscape
+{
+    static string Quote(string a)
+    {
+        if (a.Length > 0 && a.IndexOfAny(new[] { ' ', '\t', '"' }) < 0) return a;
+        var sb = new StringBuilder("\"");
+        int bs = 0;
+        foreach (char c in a)
+        {
+            if (c == '\\') { bs++; continue; }
+            if (c == '"') { sb.Append('\\', bs * 2 + 1); sb.Append('"'); bs = 0; continue; }
+            sb.Append('\\', bs); bs = 0; sb.Append(c);
+        }
+        sb.Append('\\', bs * 2); sb.Append('"');
+        return sb.ToString();
+    }
+    [STAThread]
+    static int Main(string[] args)
+    {
+        if (args.Length < 2) return 2;
+        string cwd = args[0], exe = args[1];
+        var argSb = new StringBuilder();
+        for (int i = 2; i < args.Length; i++)
+        {
+            if (i > 2) argSb.Append(' ');
+            argSb.Append(Quote(args[i]));
+        }
+        string argStr = argSb.ToString();
+        try
+        {
+            Type t = Type.GetTypeFromCLSID(new Guid("9BA05972-F6A8-11CF-A442-00A0C90A8F39"));
+            dynamic sw = Activator.CreateInstance(t);
+            object missing = Type.Missing;
+            object hwnd = 0;
+            dynamic desktop = sw.FindWindowSW(ref missing, ref missing, 8, out hwnd, 1);
+            if (desktop != null)
+            {
+                dynamic app = desktop.Document.Application;
+                app.ShellExecute(exe, argStr, string.IsNullOrEmpty(cwd) ? null : cwd, "open", 0);
+                Console.WriteLine("explorer");
+                return 0;
+            }
+        }
+        catch { }
+        try
+        {
+            using (var mc = new ManagementClass("Win32_Process"))
+            using (var startup = new ManagementClass("Win32_ProcessStartup"))
+            using (var si = startup.CreateInstance())
+            {
+                si["ShowWindow"] = (ushort)0;
+                using (var inParams = mc.GetMethodParameters("Create"))
+                {
+                    inParams["CommandLine"] = Quote(exe) + (argStr.Length > 0 ? " " + argStr : "");
+                    if (!string.IsNullOrEmpty(cwd)) inParams["CurrentDirectory"] = cwd;
+                    inParams["ProcessStartupInformation"] = si;
+                    using (var outParams = mc.InvokeMethod("Create", inParams, null))
+                    {
+                        uint rv = Convert.ToUInt32(outParams["ReturnValue"]);
+                        if (rv == 0)
+                        {
+                            Console.WriteLine("wmi " + outParams["ProcessId"]);
+                            return 0;
+                        }
+                    }
+                }
+            }
+        }
+        catch { }
+        return 1;
+    }
+}
+`;
+
+function quoteWinArg(a) {
+  const s = String(a);
+  if (s.length > 0 && !/[ \t"]/.test(s)) return s;
+  let out = '"', bs = 0;
+  for (const ch of s) {
+    if (ch === '\\') { bs++; continue; }
+    if (ch === '"') { out += '\\'.repeat(bs * 2 + 1) + '"'; bs = 0; continue; }
+    out += '\\'.repeat(bs) + ch; bs = 0;
+  }
+  return out + '\\'.repeat(bs * 2) + '"';
+}
+
+function hasBreakawayHelper() {
+  if (!hasFlag('--spawned-clean') || !helperExeArg || !fs.existsSync(helperExeArg)) return false;
+  try {
+    const ver = cp.execFileSync(helperExeArg, ['--version'], { encoding: 'utf8', windowsHide: true, timeout: 3000 }).trim();
+    return /\bbreakaway\b/i.test(ver);
+  } catch {
+    return false;
+  }
+}
+
+function ensureJobEscapeExe() {
+  const hash = crypto.createHash('sha256').update(JOB_ESCAPE_CS).digest('hex').slice(0, 12);
+  const dirs = [
+    path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'AllDe', 'helper'),
+    os.tmpdir()
+  ];
+  const win = process.env.WINDIR || process.env.SystemRoot || 'C:\\Windows';
+  const csc = [
+    path.join(win, 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe'),
+    path.join(win, 'Microsoft.NET', 'Framework', 'v4.0.30319', 'csc.exe')
+  ].find(p => fs.existsSync(p));
+  for (const dir of dirs) {
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      const exe = path.join(dir, `allde-job-escape-${hash}.exe`);
+      if (fs.existsSync(exe)) return exe;
+      if (!csc) return null;
+      const src = exe.replace(/\.exe$/i, '.cs');
+      const tmp = `${exe}.${process.pid}.${Date.now()}.tmp.exe`;
+      fs.writeFileSync(src, JOB_ESCAPE_CS, 'utf8');
+      try {
+        cp.execFileSync(csc, [
+          '/nologo', '/optimize+', '/target:winexe', '/platform:anycpu',
+          '/r:Microsoft.CSharp.dll', '/r:System.Management.dll',
+          `/out:${tmp}`, src
+        ], { windowsHide: true, timeout: 30000, stdio: 'pipe' });
+        try { fs.renameSync(tmp, exe); } catch {
+          try { fs.unlinkSync(tmp); } catch {}
+          if (!fs.existsSync(exe)) continue;
+        }
+        return exe;
+      } catch {
+        try { fs.unlinkSync(tmp); } catch {}
+      }
+    } catch {}
+  }
+  return null;
+}
+
+// Escape legacy non-breakaway JobObjects (e.g. helper 4c7a2f91858e attaching a nested job onto Chromium's
+// utilityProcess, which disables SILENT_BREAKAWAY_OK so Chromium terminates trapped updaters on extHost exit).
+// Re-launches this exact script out-of-job via Explorer COM ShellWindows (interactive desktop) or WMI fallback.
+function tryEscapeJobObject() {
+  if (process.platform !== 'win32' || !coordinated || hasFlag('--job-escaped') || hasBreakawayHelper()) return false;
+  if (fs.existsSync(marker('owner'))) return false;
+  const savedEnv = {};
+  for (const k of ['TEMP', 'TMP', 'ALLDE_DATA_ROOT', 'VSCODE_PORTABLE', 'APPDATA', 'LOCALAPPDATA', 'USERPROFILE', 'HOME']) {
+    if (typeof process.env[k] === 'string' && process.env[k]) savedEnv[k] = process.env[k];
+  }
+  const envFile = marker('escape-env.json');
+  fs.writeFileSync(envFile, JSON.stringify(savedEnv), 'utf8');
+  const nextArgs = [...process.argv.slice(1), '--job-escaped'];
+  let launchExe = process.execPath;
+  let launchArgs = nextArgs;
+  let cmdFile = '';
+  if (process.env.ELECTRON_RUN_AS_NODE === '1') {
+    cmdFile = marker('run-escaped.cmd');
+    const cmdLine = [quoteWinArg(process.execPath), ...nextArgs.map(quoteWinArg)].join(' ');
+    fs.writeFileSync(cmdFile, `@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n${cmdLine}\r\n`, 'utf8');
+    launchExe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'cmd.exe');
+    launchArgs = ['/d', '/c', cmdFile];
+  }
+  let method = '';
+  const escExe = ensureJobEscapeExe();
+  if (escExe) {
+    try {
+      method = cp.execFileSync(escExe, [os.tmpdir(), launchExe, ...launchArgs], {
+        encoding: 'utf8', windowsHide: true, timeout: 15000
+      }).trim();
+    } catch (e) {
+      log('job-escape helper failed: ' + (e.message || e));
+    }
+  }
+  if (!method) {
+    try {
+      const fullCmd = [quoteWinArg(launchExe), ...launchArgs.map(quoteWinArg)].join(' ');
+      const ps = "$s = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly; $s.ShowWindow = 0; $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $env:OC_ESC_CMD; CurrentDirectory = $env:OC_ESC_CWD; ProcessStartupInformation = $s }; if ($r.ReturnValue -eq 0) { Write-Output ('ps-wmi ' + $r.ProcessId) } else { exit 1 }";
+      method = cp.execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], {
+        env: { ...process.env, OC_ESC_CMD: fullCmd, OC_ESC_CWD: os.tmpdir() },
+        encoding: 'utf8', windowsHide: true, timeout: 15000
+      }).trim();
+    } catch (e) {
+      log('job-escape powershell fallback failed: ' + (e.message || e));
+    }
+  }
+  if (!method) {
+    try { fs.unlinkSync(envFile); } catch {}
+    if (cmdFile) try { fs.unlinkSync(cmdFile); } catch {}
+    return false;
+  }
+  const until = Date.now() + 8000;
+  while (Date.now() < until) {
+    checkCancelled();
+    if (fs.existsSync(marker('owner'))) {
+      const newPid = fs.readFileSync(marker('owner'), 'utf8').trim();
+      log(`escaped JobObject (${method}) -> detached updater pid=${newPid}`);
+      handedOff = true;
+      return true;
+    }
+    if (fs.existsSync(marker('failed'))) return false;
+    sleepSync(60);
+  }
+  log(`job-escape (${method}) did not claim owner within 8s; continuing in-place`);
+  try { fs.unlinkSync(envFile); } catch {}
+  if (cmdFile) try { fs.unlinkSync(cmdFile); } catch {}
+  return false;
+}
 
 function checkCancelled() {
   if (coordinated && fs.existsSync(marker('cancel'))) throw new Error('更新已取消');
@@ -292,10 +523,11 @@ function relaunchAllDe() {
 }
 
 function main() {
-  log(`START source=${sourceDir} target=${targetDir}`);
+  log(`START source=${sourceDir} target=${targetDir}${hasFlag('--job-escaped') ? ' [job-escaped]' : ''}`);
   if (coordinated) {
     if (!/^[a-f0-9]{64}$/.test(expectedDigest) || !/^allde-switch-[a-zA-Z0-9]+$/.test(path.basename(__dirname)) ||
         normPath(path.dirname(__dirname)) !== normPath(os.tmpdir())) throw new Error('无效的安全更新参数');
+    if (tryEscapeJobObject()) return;
     // A timed-out launcher can still have spawned us. At most one worker may swap.
     fs.writeFileSync(marker('owner'), String(process.pid), { flag: 'wx' });
     claimed = true;
@@ -428,15 +660,6 @@ function main() {
       // Preparation is read-only with respect to the running installation. Neither
       // a timeout nor disappearance of the parent is authorization to proceed.
       authorizeSwitch();
-      // Migration guard: helper 4c7a2f91858e (ext-reaper v1) created a JobObject without
-      // JOB_OBJECT_LIMIT_BREAKAWAY_OK, which would terminate this updater 1.5s after extHost exits.
-      // Ending that legacy helper before waitForTargetOffline closes its job handle harmlessly.
-      if (process.platform === 'win32' && /allde-native-helper-4c7a2f91858e\.exe$/i.test(helperExeArg)) {
-        try {
-          cp.spawnSync('taskkill.exe', ['/F', '/IM', 'allde-native-helper-4c7a2f91858e.exe'], { windowsHide: true, timeout: 4000, stdio: 'ignore' });
-          log('disarmed legacy ext-reaper helper 4c7a2f91858e before target shutdown');
-        } catch {}
-      }
       waitForTargetOffline();
       noLinks(dstReceiptPath);
       if (digestOf(JSON.parse(fs.readFileSync(dstReceiptPath, 'utf8'))) !== digestOf(dstReceipt)) throw new Error('运行目录已被另一更新更改');
@@ -504,7 +727,7 @@ function main() {
 
 try {
   main();
-  relaunchAllDe();
+  if (!handedOff) relaunchAllDe();
 } catch (err) {
   log('FATAL: ' + (err && err.stack || err));
   if (claimed) try { fs.writeFileSync(marker('failed'), '1', { flag: 'wx' }); } catch {}
@@ -513,7 +736,7 @@ try {
   process.exitCode = 1;
 } finally {
   if (claimed && (offline || fs.existsSync(marker('cancel')))) {
-    for (const file of ['ready.tmp', 'ready', 'go.tmp', 'go', 'cancel', 'failed', 'owner', 'update.cjs']) {
+    for (const file of ['ready.tmp', 'ready', 'go.tmp', 'go', 'cancel', 'failed', 'owner', 'escape-env.json', 'run-escaped.cmd', 'update.cjs']) {
       try { fs.unlinkSync(marker(file)); } catch {}
     }
     try { fs.rmdirSync(__dirname); } catch {}
