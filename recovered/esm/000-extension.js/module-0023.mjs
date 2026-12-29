@@ -1401,9 +1401,9 @@ async function activate(context) {
       await bridgeReady;
       return bridge.tunnelProxy.removeTimedOutNodes();
     }),
-    vscode22.commands.registerCommand("allde.bridge.tunnelProxy.test", async () => {
+    vscode22.commands.registerCommand("allde.bridge.tunnelProxy.test", async (options) => {
       await bridgeReady;
-      return bridge.tunnelProxy.testLatency();
+      return bridge.tunnelProxy.testLatency(options && typeof options === "object" ? options : void 0);
     }),
     vscode22.commands.registerCommand("allde.bridge.tunnelProxy.resolveCloudProxy", async (input) => {
       await bridgeReady;

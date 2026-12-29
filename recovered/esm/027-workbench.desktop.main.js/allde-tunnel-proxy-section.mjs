@@ -354,6 +354,8 @@ var AllDeTunnelProxySection = class extends Disposable {
     this.disposed = false;
     this.pollTimer = void 0;
     this.rowOrder = [];
+    this._lastPageNames = [];
+    this._lastFilteredNames = [];
     // proxy-ui-20261128: 纯界面状态（筛选、勾选、分页），不发任何命令。
     this.view = { q: "", source: "", proto: "", status: "", sort: "delay", sortDir: "asc", region: "", page: 0, pageSize: readPageSize(), regionsOpen: false };
     this.selected = new Set();
@@ -389,7 +391,7 @@ var AllDeTunnelProxySection = class extends Disposable {
     this.testButton = this._register(new Button(controls, { ...defaultButtonStyles, supportIcons: true, title: "测系统代理、直连和每个节点到隧道会用到的每个地址（Cloudflare 边缘、快速隧道 API、Tailscale 控制面、Tailscale DERP）的延迟" }));
     this.testButton.element.classList.add("oc-tp-primary");
     this.testButton.label = `$(${Codicon.pulse.id}) 测速`;
-    this._register(this.testButton.onDidClick(() => void this.run(TUNNEL_PROXY_TEST)));
+    this._register(this.testButton.onDidClick(() => void this.run(TUNNEL_PROXY_TEST, this.buildTestOptions())));
 
     // ── 代理方式卡
     const modeCard = append(field, $(".oc-tp-card.oc-tp-mode-card"));
@@ -710,6 +712,19 @@ var AllDeTunnelProxySection = class extends Disposable {
     this.pollTimer = setTimeout(() => { this.pollTimer = void 0; void this.refresh(); }, 700);
   }
 
+  /** 测速优先级：当前选择的节点源 + 当前页面从上到下，再测当前筛选列表其余节点。 */
+  buildTestOptions() {
+    const seen = new Set();
+    const priorityNames = [];
+    for (const name of [...(this._lastPageNames ?? []), ...(this._lastFilteredNames ?? [])]) {
+      if (name && !seen.has(name)) {
+        seen.add(name);
+        priorityNames.push(name);
+      }
+    }
+    return { sourceId: this.view.source || "", priorityNames };
+  }
+
   async run(command, ...args) {
     if (this.busy) return void 0;
     this.busy = true;
@@ -1014,6 +1029,8 @@ var AllDeTunnelProxySection = class extends Disposable {
     if (view.page >= pages) view.page = pages - 1;
     if (view.page < 0) view.page = 0;
     const pageRows = list.slice(view.page * pageSize, view.page * pageSize + pageSize);
+    this._lastPageNames = pageRows.map((r) => r.name);
+    this._lastFilteredNames = list.map((r) => r.name);
     this.matchText.textContent = list.length === nodes.length ? `${nodes.length} 个节点` : `${list.length} 个匹配节点（共 ${nodes.length}）`;
     this.pageText.textContent = `${view.page + 1} / ${pages}`;
     this.prevPage.disabled = view.page <= 0;

@@ -20,14 +20,14 @@ export const TUNNEL_PROXY_SYSTEM = "系统代理";
 export const TUNNEL_PROXY_DIRECT = "DIRECT";
 const CLOUD_PROBE_SLOTS = 6;
 const CLOUD_WINNER_TTL_MS = 5 * 60 * 1000;
-const V2RAYN_SCHEMA_VER = 2;
+const V2RAYN_SCHEMA_VER = 3;
 const UPLOAD_PROBE_BYTES = 262144;
 const UPLOAD_PROBE_BUF = crypto.randomBytes(UPLOAD_PROBE_BYTES);
 const UPLOAD_PROBE_HEAD = Buffer.from(
   `POST /__up HTTP/1.1\r\nHost: speed.cloudflare.com\r\nContent-Length: ${UPLOAD_PROBE_BYTES}\r\nContent-Type: application/octet-stream\r\nConnection: close\r\n\r\n`,
   "utf8"
 );
-const SS_CIPHER_RE = /^(aes-(128|192|256)-(gcm|cfb|ctr)|chacha20-ietf-poly1305|xchacha20-ietf-poly1305|2022-blake3-(aes-128-gcm|aes-256-gcm|chacha20-poly1305)|rc4-md5|none)$/i;
+const SS_CIPHER_RE = /^(aes-(128|192|256)-(gcm|cfb|ctr|ocb)|chacha20-ietf-poly1305|xchacha20-ietf-poly1305|chacha20-ietf|2022-blake3-(aes-128-gcm|aes-192-gcm|aes-256-gcm|chacha20-poly1305)|rc4-md5|none|plain)$/i;
 const DUMMY_NODE_RE = /剩余流量|套餐到期|到期时间|距离下次重置|流量重置|官网|网址|过期|expire|traffic\s*left/i;
 const NEARBY_REGION_RE = /香港|台湾|台灣|台北|日本|东京|東京|大阪|新加坡|狮城|獅城|韩国|韓國|首尔|首爾|\b(HK|TW|JP|SG|KR|Hong[\s-]?Kong|Taiwan|Tokyo|Osaka|Singapore|Seoul)\b/i;
 // tunnel-proxy-import-step01: 列出隧道代理实际影响的全部连接（ngrok 不走隧道代理，不列）。
@@ -353,32 +353,83 @@ export function readClashDirectory(dir) {
 
 function v2rayNProtocol(configType) {
   const value = String(configType ?? "").trim();
-  // v2rayN EConfigType: 1=VMess, 2=Custom(compat SS), 3=Shadowsocks, 4=SOCKS, 5=VLESS, 6=Trojan, 7=Hysteria2, 8=TUIC, 9=WireGuard, 10=HTTP
-  const map = { 1: "vmess", 2: "ss", 3: "ss", 4: "socks5", 5: "vless", 6: "trojan", 7: "hysteria2", 8: "tuic", 9: "wireguard", 10: "http" };
+  // v2rayN EConfigType: 1=VMess, 2=Custom(compat SS), 3=Shadowsocks, 4=SOCKS, 5=VLESS, 6=Trojan, 7=Hysteria2, 8=TUIC, 9=WireGuard, 10=HTTP, 11=AnyTLS
+  const map = { 1: "vmess", 2: "ss", 3: "ss", 4: "socks5", 5: "vless", 6: "trojan", 7: "hysteria2", 8: "tuic", 9: "wireguard", 10: "http", 11: "anytls" };
   if (map[value]) return map[value];
   const s = value.toLowerCase();
-  return s === "shadowsocks" ? "ss" : s === "socks" ? "socks5" : ["vmess", "vless", "trojan", "ss", "http", "socks5", "hysteria2"].includes(s) ? s : void 0;
+  if (s === "shadowsocks") return "ss";
+  if (s === "socks" || s === "socks5") return "socks5";
+  if (s === "hy2" || s === "hysteria2") return "hysteria2";
+  if (s === "hy" || s === "hysteria") return "hysteria";
+  return ["vmess", "vless", "trojan", "ss", "http", "https", "socks5", "hysteria2", "hysteria", "tuic", "wireguard", "anytls"].includes(s) ? s : void 0;
 }
 
 /** v2rayN 节点（ProfileItem 行）转 mihomo 节点；不支持的协议 / 传输返回 undefined。与 Arena 模型助手 ToClash 同口径。 */
 export function v2rayNToMihomo(row, name) {
-  const type = v2rayNProtocol(row.ConfigType);
+  const rawType = v2rayNProtocol(row.ConfigType);
   const port = Number(row.Port);
   const str = (key) => (row[key] === null || row[key] === void 0 ? "" : String(row[key]).trim());
-  if (!type || !["ss", "vmess", "vless", "trojan", "http", "socks5", "hysteria2"].includes(type) || !str("Address") || !(port > 0 && port < 65536)) return void 0;
-  const entry = { name, type, server: str("Address"), port, udp: false };
+  if (!rawType || !str("Address") || !(port > 0 && port < 65536)) return void 0;
+  const type = rawType === "https" ? "http" : rawType;
+  const entry = { name, type, server: str("Address"), port, udp: rawType === "wireguard" };
+  const extraRaw = str("Extra");
+  let extraObj = null;
+  if (extraRaw.startsWith("{") && extraRaw.endsWith("}")) {
+    try { extraObj = JSON.parse(extraRaw); } catch { }
+  }
   if (type === "http" || type === "socks5") {
     if (str("Id")) entry.username = str("Id");
     if (str("Security")) entry.password = str("Security");
+    if (rawType === "https") {
+      entry.tls = true;
+      entry["skip-cert-verify"] = /^(true|1)$/i.test(str("AllowInsecure"));
+      if (str("Sni")) entry.sni = str("Sni");
+    }
   } else if (type === "ss") {
     const cipher = str("Security");
     const pwd = str("Id");
     if (!pwd || !SS_CIPHER_RE.test(cipher)) return void 0;
     entry.cipher = cipher.toLowerCase();
     entry.password = pwd;
-  } else if (type === "trojan" || type === "hysteria2") {
+  } else if (type === "trojan" || type === "hysteria2" || type === "anytls") {
     if (!str("Id")) return void 0;
     entry.password = str("Id");
+    if (type === "hysteria2") {
+      if (str("Ports")) entry.ports = str("Ports");
+      const hyObfs = str("HeaderType").toLowerCase();
+      if (hyObfs === "salamander" && str("Path")) {
+        entry.obfs = "salamander";
+        entry["obfs-password"] = str("Path");
+      }
+    }
+  } else if (type === "hysteria") {
+    if (str("Id")) entry["auth-str"] = str("Id");
+    entry.up = "50 Mbps";
+    entry.down = "100 Mbps";
+    if (str("Path")) entry.obfs = str("Path");
+  } else if (type === "tuic") {
+    if (!str("Id")) return void 0;
+    entry.uuid = str("Id");
+    if (str("Security") && str("Security").toLowerCase() !== "none") entry.password = str("Security");
+    const cc = str("HeaderType").toLowerCase();
+    entry["congestion-controller"] = ["cubic", "new_reno", "bbr"].includes(cc) ? cc : "bbr";
+    entry["udp-relay-mode"] = "native";
+  } else if (type === "wireguard") {
+    if (!str("Id") || !str("PublicKey")) return void 0;
+    entry["private-key"] = str("Id");
+    entry["public-key"] = str("PublicKey");
+    const localAddrs = str("RequestHost").split(",").map((s) => s.trim()).filter(Boolean);
+    const ipv4 = localAddrs.find((a) => !a.includes(":"));
+    const ipv6 = localAddrs.find((a) => a.includes(":"));
+    entry.ip = ipv4 || "10.0.0.2/32";
+    if (ipv6) entry.ipv6 = ipv6;
+    const mtu = Number(str("HeaderType"));
+    if (mtu > 0) entry.mtu = mtu;
+    if (str("ShortId")) {
+      const res = str("ShortId").split(",").map((s) => Number(s.trim())).filter((n) => Number.isInteger(n) && n >= 0 && n <= 255);
+      if (res.length === 3) entry.reserved = res;
+    }
+    return entry;
   } else {
     if (!str("Id")) return void 0;
     entry.uuid = str("Id");
@@ -389,21 +440,40 @@ export function v2rayNToMihomo(row, name) {
     }
     if (str("Flow")) entry.flow = str("Flow");
   }
-  const security = str("StreamSecurity");
-  if (security === "tls" || security === "reality") {
+  const security = str("StreamSecurity").toLowerCase();
+  const alwaysTls = type === "hysteria2" || type === "hysteria" || type === "tuic" || type === "anytls" || type === "trojan";
+  if (security === "tls" || security === "reality" || alwaysTls) {
     if (security === "reality" && !str("PublicKey")) return void 0;
-    entry.tls = true;
+    if (!alwaysTls || security === "tls" || security === "reality") entry.tls = true;
     entry["skip-cert-verify"] = /^(true|1)$/i.test(str("AllowInsecure"));
     if (str("Sni")) entry[type === "vmess" || type === "vless" ? "servername" : "sni"] = str("Sni");
     if (str("Alpn")) entry.alpn = str("Alpn").split(",").map((s) => s.trim()).filter(Boolean);
     if (str("Fingerprint")) entry["client-fingerprint"] = str("Fingerprint");
   }
   if (security === "reality") entry["reality-opts"] = { "public-key": str("PublicKey"), "short-id": str("ShortId") };
+  if (type === "hysteria2" || type === "hysteria" || type === "tuic" || type === "anytls" || type === "http" || type === "socks5") {
+    return entry;
+  }
   const network = str("Network").toLowerCase();
   if (network === "ws") { entry.network = "ws"; entry["ws-opts"] = { path: str("Path") || "/", ...(str("RequestHost") ? { headers: { Host: str("RequestHost") } } : {}) }; }
   else if (network === "httpupgrade") { entry.network = "ws"; entry["ws-opts"] = { path: str("Path") || "/", "v2ray-http-upgrade": true, ...(str("RequestHost") ? { headers: { Host: str("RequestHost") } } : {}) }; }
+  else if (network === "xhttp" || network === "splithttp") {
+    entry.network = "xhttp";
+    const xOpts = { path: str("Path") || "/" };
+    if (str("RequestHost")) xOpts.host = str("RequestHost");
+    const mode = str("HeaderType") || (typeof extraObj?.mode === "string" ? extraObj.mode.trim() : "");
+    if (mode && mode.toLowerCase() !== "none") xOpts.mode = mode;
+    entry["xhttp-opts"] = xOpts;
+  }
   else if (network === "h2" || network === "http") { entry.network = "h2"; entry["h2-opts"] = { path: str("Path") || "/", ...(str("RequestHost") ? { host: str("RequestHost").split(",").map((s) => s.trim()).filter(Boolean) } : {}) }; }
   else if (network === "grpc") { entry.network = "grpc"; entry["grpc-opts"] = { "grpc-service-name": str("Path") }; }
+  else if ((network === "tcp" || network === "raw" || !network) && str("HeaderType").toLowerCase() === "http") {
+    entry.network = "http";
+    entry["http-opts"] = {
+      path: [str("Path") || "/"],
+      ...(str("RequestHost") ? { headers: { Host: str("RequestHost").split(",").map((s) => s.trim()).filter(Boolean) } } : {})
+    };
+  }
   else if (network && network !== "tcp" && network !== "raw") return void 0;
   return entry;
 }
@@ -415,7 +485,7 @@ export async function readV2rayNDirectory(dir) {
   if (!fs.existsSync(db)) throw new Error(`没找到 v2rayN 节点库：${path.join(dir, "guiConfigs", "guiNDB.db")}（请选 v2rayN 程序目录）`);
   let sqlite;
   try { sqlite = await import("node:sqlite"); } catch (error) { throw new Error(`当前运行环境不能读取 SQLite：${error instanceof Error ? error.message : String(error)}`); }
-  const columns = ["IndexId", "Subid", "Remarks", "ConfigType", "Address", "Port", "Security", "Network", "StreamSecurity", "AllowInsecure", "Path", "RequestHost", "Sni", "Alpn", "Flow", "Fingerprint", "PublicKey", "ShortId", "Id", "AlterId"];
+  const columns = ["IndexId", "Subid", "Remarks", "ConfigType", "Address", "Port", "Ports", "Security", "Network", "HeaderType", "StreamSecurity", "AllowInsecure", "Path", "RequestHost", "Sni", "Alpn", "Flow", "Fingerprint", "PublicKey", "ShortId", "SpiderX", "Extra", "Id", "AlterId"];
   const query = (file) => {
     const database = new sqlite.DatabaseSync(file, { readOnly: true });
     try {
@@ -536,6 +606,50 @@ export function discoverArenaProxyPool(customPath = "") {
   throw new Error("未找到 Arena 模型助手节点源（节点源.dpapi）。请先在模型助手中导入节点源，或在「添加 → 模型助手」中手动选择数据目录。");
 }
 
+/** 将 Arena 模型助手中多行 YAML 格式的 RawClashProxy 规范化为 proxies: 下的单个列表项并重写 name。 */
+function normalizeRawClashProxyYaml(raw, finalName) {
+  const rawLines = raw.replace(/\r\n?/g, "\n").split("\n").filter((l) => l.trim().length > 0);
+  if (!rawLines.length) return void 0;
+  if (/^\s*proxies\s*:\s*$/i.test(rawLines[0])) rawLines.shift();
+  if (!rawLines.length) return void 0;
+  const joined = rawLines.join("\n");
+  if (!/(?:^|\n)\s*(?:-\s*)?server\s*:/m.test(joined) || !/(?:^|\n)\s*(?:-\s*)?type\s*:/m.test(joined)) return void 0;
+  const firstDash = rawLines[0].match(/^(\s*)-\s*(.*)$/);
+  let baseIndent;
+  if (firstDash) {
+    const restIndents = rawLines.slice(1).map((l) => l.match(/^(\s*)/)?.[1].length ?? 0);
+    baseIndent = restIndents.length ? Math.min(...restIndents) : firstDash[1].length + 2;
+  } else {
+    baseIndent = Math.min(...rawLines.map((l) => l.match(/^(\s*)/)?.[1].length ?? 0));
+  }
+  const bodyLines = [];
+  if (firstDash) {
+    if (firstDash[2].trim()) bodyLines.push(firstDash[2].trim());
+    for (let i = 1; i < rawLines.length; i++) {
+      const line = rawLines[i];
+      const indent = line.match(/^(\s*)/)?.[1].length ?? 0;
+      const rel = Math.max(0, indent - baseIndent);
+      bodyLines.push(" ".repeat(rel) + line.trimStart());
+    }
+  } else {
+    for (const line of rawLines) {
+      const indent = line.match(/^(\s*)/)?.[1].length ?? 0;
+      const rel = Math.max(0, indent - baseIndent);
+      bodyLines.push(" ".repeat(rel) + line.trimStart());
+    }
+  }
+  let replacedName = false;
+  for (let i = 0; i < bodyLines.length; i++) {
+    if (/^name\s*:/.test(bodyLines[i])) {
+      bodyLines[i] = `name: ${JSON.stringify(finalName)}`;
+      replacedName = true;
+      break;
+    }
+  }
+  if (!replacedName) bodyLines.unshift(`name: ${JSON.stringify(finalName)}`);
+  return bodyLines.map((l, idx) => (idx === 0 ? `  - ${l}` : `    ${l}`)).join("\n");
+}
+
 /** 将 Arena 模型助手代理池中的单个节点转为 mihomo 出站对象。 */
 function arenaNodeToMihomo(node, finalName) {
   if (!node || typeof node !== "object") return void 0;
@@ -551,6 +665,8 @@ function arenaNodeToMihomo(node, finalName) {
         }
       } catch { }
     }
+    const yamlBlock = normalizeRawClashProxyYaml(raw, finalName);
+    if (yamlBlock) return { __rawYaml: yamlBlock };
   }
   return v2rayNToMihomo({
     ConfigType: node.Kind,
@@ -560,6 +676,7 @@ function arenaNodeToMihomo(node, finalName) {
     AlterId: node.AlterId,
     Security: node.Security,
     Network: node.Network,
+    HeaderType: node.HeaderType,
     StreamSecurity: node.StreamSecurity,
     AllowInsecure: node.AllowInsecure,
     Path: node.Path,
@@ -569,7 +686,9 @@ function arenaNodeToMihomo(node, finalName) {
     Flow: node.Flow,
     Fingerprint: node.Fingerprint,
     PublicKey: node.PublicKey,
-    ShortId: node.ShortId
+    ShortId: node.ShortId,
+    Ports: node.Ports,
+    Extra: node.Extra
   }, finalName);
 }
 
@@ -643,7 +762,7 @@ export function readArenaProxyPool(customPath = "", targetSourceId = "") {
       name: String(src?.Name ?? "").trim() || `模型助手 · ${originLabel}`,
       originType,
       detail,
-      content: "proxies:\n" + entries.map((e) => `  - ${JSON.stringify(e)}`).join("\n") + "\n",
+      content: "proxies:\n" + entries.map((e) => (e && typeof e.__rawYaml === "string" ? e.__rawYaml : `  - ${JSON.stringify(e)}`)).join("\n") + "\n",
       count: entries.length,
       skipped,
       seededDelays,
@@ -1057,6 +1176,9 @@ export class TunnelProxyManager {
 
   async getState() {
     this.syncProvider();
+    if (this.state.sources.some((s) => (s.kind === "v2rayn" || s.kind === "clash" || s.kind === "arena") && s.directory && Number(s.schemaVer) !== V2RAYN_SCHEMA_VER)) {
+      await this.refreshModifiedDirectorySources(false).catch(() => void 0);
+    }
     const system = this.resolveSystemProxy();
     let nodes = [];
     if (this.state.sources.length && this.coreAvailable()) {
@@ -1378,11 +1500,11 @@ export class TunnelProxyManager {
 
   /** 测速：系统代理、直连和全部节点，各自到每个目标。tunnel-proxy-stream-step01：后台进行、立即返回，
    *  结果边测边写进 state.delays，界面轮询 getState 流式刷新。 */
-  async testLatency() {
+  async testLatency(options) {
     if (!this.testing) {
       this.progress = { done: 0, total: 0 };
       this.testError = "";
-      this.testing = this.runLatency()
+      this.testing = this.runLatency(options)
         .catch((error) => { this.testError = `测速失败：${error instanceof Error ? error.message : String(error)}`; this.log(`[tunnel-proxy] ${this.testError}`); })
         .finally(() => { this.testing = void 0; });
       await new Promise((r) => setTimeout(r, 50));
@@ -1390,15 +1512,41 @@ export class TunnelProxyManager {
     return await this.getState();
   }
 
-  async runLatency() {
+  async runLatency(options = {}) {
     await this.ensureCore();
     await this.reloadCore().catch(() => void 0); // 系统代理地址可能变了
     // tunnel-proxy-latency-fix-step01: 订阅 / 目录里的节点属于 proxy-provider，mihomo 的 /proxies/{name}/delay 找不到它们（404，
     // 以前因此全部显示超时）；改走 /providers/proxies/{provider}/{name}/healthcheck。DIRECT 与系统代理仍走 /proxies。
-    const items = [{ name: TUNNEL_PROXY_DIRECT }];
-    if (systemProxyToMihomo(this.resolveSystemProxy())) items.push({ name: TUNNEL_PROXY_SYSTEM });
-    const seen = new Set(items.map((i) => i.name));
-    for (const node of await this.listNodes()) if (!seen.has(node.name)) { seen.add(node.name); items.push({ name: node.name, provider: node.provider }); }
+    const fixedItems = [{ name: TUNNEL_PROXY_DIRECT }];
+    if (systemProxyToMihomo(this.resolveSystemProxy())) fixedItems.push({ name: TUNNEL_PROXY_SYSTEM });
+    const seen = new Set(fixedItems.map((i) => i.name));
+    const rawNodes = [];
+    for (const node of await this.listNodes()) {
+      if (!seen.has(node.name)) {
+        seen.add(node.name);
+        rawNodes.push({ name: node.name, provider: node.provider, sourceId: node.sourceId });
+      }
+    }
+    // 优先测当前选择的节点源与当前页面（从上到下），再测同节点源其余节点，最后测其它节点源。
+    const selectedSourceId = typeof options?.sourceId === "string" ? options.sourceId.trim() : "";
+    const priorityRank = new Map();
+    if (Array.isArray(options?.priorityNames)) {
+      for (const n of options.priorityNames) {
+        if (typeof n === "string" && n && !priorityRank.has(n)) priorityRank.set(n, priorityRank.size);
+      }
+    }
+    const nodeItems = rawNodes.map((n, idx) => ({ n, idx })).sort((a, b) => {
+      const pa = priorityRank.has(a.n.name) ? priorityRank.get(a.n.name) : Number.POSITIVE_INFINITY;
+      const pb = priorityRank.has(b.n.name) ? priorityRank.get(b.n.name) : Number.POSITIVE_INFINITY;
+      if (pa !== pb) return pa - pb;
+      if (selectedSourceId) {
+        const sa = a.n.sourceId === selectedSourceId ? 0 : 1;
+        const sb = b.n.sourceId === selectedSourceId ? 0 : 1;
+        if (sa !== sb) return sa - sb;
+      }
+      return a.idx - b.idx;
+    }).map((x) => x.n);
+    const items = [...fixedItems, ...nodeItems];
     const delays = {};
     this.state.delays = delays; // 边测边显示：新结果直接进状态
     this.progress = { done: 0, total: items.length * TUNNEL_PROXY_TARGETS.length };
@@ -1422,21 +1570,27 @@ export class TunnelProxyManager {
       this.progress.done++;
       return value;
     };
-    const runJobs = async (jobs) => {
-      let next = 0;
-      const worker = async () => { while (next < jobs.length) { const job = jobs[next++]; await measure(job.item, job.target); } };
-      await Promise.all(Array.from({ length: Math.min(DELAY_CONCURRENCY, jobs.length) }, worker));
-    };
-    // 先全部测第一个目标；节点连第一个目标都不通的视为不可用，其余目标直接记超时，省掉大量 5 秒等待。
+    // 先测直连与系统代理，再按当前节点源 / 当前页面从上到下逐个节点测完所有目标（首个目标不通则其余目标直接记超时）。
     const [first, ...rest] = TUNNEL_PROXY_TARGETS;
-    for (const item of items) if (!item.provider) await measure(item, first);
-    await runJobs(items.filter((item) => item.provider).map((item) => ({ item, target: first })));
-    const later = [];
-    for (const item of items) {
-      const alive = !item.provider || delays[item.name]?.[first.key] > 0;
-      for (const target of rest) if (alive) later.push({ item, target }); else { delays[item.name][target.key] = -1; this.progress.done++; }
-    }
-    await runJobs(later);
+    await Promise.all(fixedItems.map(async (item) => {
+      for (const target of TUNNEL_PROXY_TARGETS) await measure(item, target);
+    }));
+    let next = 0;
+    const worker = async () => {
+      while (next < nodeItems.length) {
+        const item = nodeItems[next++];
+        const firstMs = await measure(item, first);
+        if (firstMs > 0) {
+          for (const target of rest) await measure(item, target);
+        } else {
+          for (const target of rest) {
+            (delays[item.name] ??= {})[target.key] = -1;
+            this.progress.done++;
+          }
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(DELAY_CONCURRENCY, nodeItems.length) }, worker));
     this.state.testedAt = new Date().toISOString();
     await this.saveState();
     return await this.getState();
@@ -1446,7 +1600,7 @@ export class TunnelProxyManager {
     if (!this.state.sources.length) return false;
     let updatedAny = false;
     for (const source of this.state.sources) {
-      if ((source.kind !== "v2rayn" && source.kind !== "clash") || !source.directory) continue;
+      if ((source.kind !== "v2rayn" && source.kind !== "clash" && source.kind !== "arena") || !source.directory) continue;
       const diskMs = latestDirectoryMtimeMs(source);
       if (!diskMs) continue;
       const savedMs = Date.parse(source.updatedAt || "") || 0;
